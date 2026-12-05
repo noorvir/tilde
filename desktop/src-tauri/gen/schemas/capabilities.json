@@ -1,1 +1,0 @@
-{"default":{"identifier":"default","description":"Default capability for Tilde desktop windows","local":true,"windows":["hud","settings","overlay","comment","preview","drawing","browser"],"permissions":["core:default"]}}

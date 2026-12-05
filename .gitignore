@@ -12,4 +12,5 @@ tools/drawing/node_modules/
 desktop/node_modules/
 desktop/dist/
 desktop/public/drawing/
+desktop/src-tauri/gen/
 proxy/dist/

@@ -147,7 +147,7 @@ impl PlatformBackend for LinuxBackend {
 
         let mut out = Vec::new();
         for win in wins {
-            let Ok(geom) = conn.get_geometry(win).and_then(|c| c.reply()) else {
+            let Some(geom) = conn.get_geometry(win).ok().and_then(|c| c.reply().ok()) else {
                 continue;
             };
             let coords = conn
