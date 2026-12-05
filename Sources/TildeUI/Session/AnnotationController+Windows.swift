@@ -1,0 +1,244 @@
+import TildeCore
+import AppKit
+import os
+
+extension AnnotationController {
+    // MARK: - Windows and the keyboard
+
+    /// The HUD goes in the browser's toolbar while the session is limited to the browser, and
+    /// floats over the screen otherwise.
+    func placeHUD() {
+        guard session != nil, isOpen else {
+            return
+        }
+        hud.place(inBrowser: scope.isBrowser, isPicking: isPickingWindow)
+    }
+
+    func toggleList() {
+        if scope.isBrowser {
+            browser.showsNotes.toggle()
+        } else {
+            hud.showsList.toggle()
+        }
+    }
+
+    /// Opens the browser's notes panel with a note selected, such as from its card on the page.
+    func showNoteInPanel(_ id: Draft.ID) {
+        browser.showsNotes = true
+        browser.selectedNote = id
+    }
+
+    /// One overlay per screen above everything, or one on the scoped window just above it.
+    /// While choosing a source, every screen has one.
+    func layoutOverlays() {
+        let isNew = overlays.layout(on: isPickingWindow ? nil : scope.window)
+        if isNew {
+            applyPause()
+        }
+    }
+
+    /// Puts the overlays in step with `overlayTakesInput`, and lets the pointer through them
+    /// while the tool is down; without input, nothing is hovered and a pick in progress is
+    /// dropped.
+    func updateOverlayInput() {
+        let takesInput = overlayTakesInput && !isToolDown
+        overlays.takesInput = takesInput
+        if !takesInput {
+            hoverPicker.stop()
+        }
+    }
+
+    /// Puts the overlays in step with the pause state; every start, resume and scope change
+    /// goes through here. Resuming puts the overlay back above its window, which a click in
+    /// that window (such as on the browser's Annotate button) raised over it.
+    func applyPause() {
+        if pauses.isEmpty {
+            notices.clearPause()
+        }
+        hoverPicker.logNext()
+        log.notice("annotating \(self.pauses.isEmpty ? "on" : "paused", privacy: .public) (\(String(describing: self.pauses), privacy: .public), overlays \(self.overlays.count))")
+        hover = nil
+        if isDrawing {
+            drawing.setPaused(!pauses.isEmpty)
+            // The canvas takes the keyboard when it resumes; an open comment keeps it.
+            if pauses.isEmpty, commentBox.pending != nil {
+                commentBox.focus()
+            }
+        }
+        overlays.orderAbove(scope.window?.number)
+        makeOverlayKey()
+    }
+
+    /// The overlays cover every screen while choosing, and the floating HUD shows the picker.
+    func pickingChanged() {
+        guard isOpen, !overlays.isEmpty else {
+            return
+        }
+        layoutOverlays()
+        placeHUD()
+        makeOverlayKey()
+    }
+
+    /// A click on the floating HUD gives Tilde the keyboard, so Esc and ↩ reach it next: the
+    /// overlay, or in Draw and Wireframe the canvas, which has their keys. The HUD is a
+    /// non-activating panel: without this, keys stay with the app in front.
+    func takeKeyboard() {
+        guard session != nil else {
+            return
+        }
+        // Before Tilde comes forward: macOS shows a Space with a window of the app it activates.
+        overlays.moveToShownSpace()
+        // In recording mode the overlay takes the keys (Space records) without Tilde coming
+        // forward: an app that is not active shows no hover effects in the clip.
+        if recording != nil {
+            overlays.makeKey()
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        if !focusCanvas() {
+            overlays.makeKey()
+        }
+    }
+
+    /// Gives keyboard focus (Esc, ⌘↩) to the overlay under the pointer, unless the comment box
+    /// or the preview has it or annotating is paused. In recording mode too, after a source is
+    /// chosen, so Space records: the overlay takes keys there but not the pointer.
+    func makeOverlayKey() {
+        guard overlayTakesInput || recording != nil, commentBox.pending == nil, previewCard.id == nil else {
+            return
+        }
+        if !focusCanvas() {
+            overlays.makeKey()
+        }
+    }
+
+    /// In Draw and Wireframe the canvas, not the overlay, takes the keyboard and so the
+    /// pointer's moves: the cursor ring shows at once, and the screen behind shows no hover
+    /// highlight. False when the canvas is not open, or is paused.
+    @discardableResult
+    func focusCanvas() -> Bool {
+        guard isDrawing, !isDrawingPaused else {
+            return false
+        }
+        drawing.panel.focus()
+        return true
+    }
+
+    /// A change of Space, such as to an app in full screen, makes the front app of the new
+    /// Space key. Tilde's panels are on every Space: while the session takes the keyboard, the
+    /// one that had it takes it back, so Esc and Tilde's keys never reach that app, as on the
+    /// Space before.
+    func activeSpaceChanged() {
+        guard overlayTakesInput else {
+            return
+        }
+        if commentBox.pending != nil {
+            commentBox.focus()
+        } else if previewCard.id != nil {
+            previewCard.focus()
+        } else {
+            makeOverlayKey()
+        }
+    }
+
+    // MARK: - Source and scope
+
+    /// The frontmost app changed: pause or resume, and put the overlay back above its window.
+    func frontmostAppChanged(to pid: pid_t?) {
+        let waits = SessionScope.autoPauses(frontmost: pid, scopePID: scope.window?.pid, ownPID: ProcessInfo.processInfo.processIdentifier)
+        if waits != pauses.contains(.otherApp) {
+            log.notice("\(waits ? "auto-paused" : "auto-resumed", privacy: .public) for frontmost pid \(pid ?? 0, privacy: .public)")
+            dispatch(waits ? .otherAppInFront : .scopeAppInFront)
+        }
+        overlays.orderAbove(scope.window?.number)
+    }
+
+    /// The choice of what the next clip records, in the picker or by a click on screen.
+    func choose(_ source: RecordingSource) {
+        dispatch(.choose, with: [.applySource: { [self] in
+            scope.choose(source)
+        }])
+        bringSpaceForward(of: source)
+    }
+
+    /// A window in full screen on a Space that does not show: its app comes forward with that
+    /// Space, so the clip, a capture of the display, has the window.
+    private func bringSpaceForward(of source: RecordingSource) {
+        guard case .window(let window) = source, !ElementPicker.isOnScreen(window.number),
+              let app = NSRunningApplication(processIdentifier: window.pid)
+        else {
+            return
+        }
+        ElementPicker.bringToFront(app)
+    }
+
+    func openPicker() {
+        sourcePicker.tab = .screens
+        sourcePicker.openApp = nil
+        hover = nil
+        sourcePicker.load(browserWindow: browser.windowNumber)
+    }
+
+    /// The session has another source: the front app now counts for the new window, and the
+    /// overlays and the HUD go where it is.
+    func sourceChanged() {
+        dispatch(.scopeAppInFront)
+        hover = nil
+        if isOpen, !overlays.isEmpty {
+            layoutOverlays()
+        }
+        placeHUD()
+        saver.saveSoon()
+    }
+
+    /// The scoped window was checked: what is on it goes along when it moved.
+    func scopeChecked(movedBy delta: CGVector?) {
+        guard let window = scope.window else {
+            return
+        }
+        if let delta {
+            hover = hover?.moved(by: delta)
+        }
+        overlays.follow(window)
+        if delta != nil {
+            tracker.windowMoved()
+            clips.follow(windowFrame: window.frame)
+        }
+    }
+
+    /// The scoped window closed: annotations cover everything again, with no mode on.
+    func scopeEnded() {
+        dispatch(.windowClosed)
+        scope.set(nil)
+        notices.show(.windowClosed)
+    }
+
+    /// Opens `url` (or just the browser) in Tilde's browser and limits the session to its
+    /// window.
+    func openBrowser(at url: URL?) {
+        browser.show(url)
+        // With no page yet, the address field takes the keyboard instead of a blank page.
+        if url == nil, !browser.hasPage {
+            browser.openLocation(nil)
+        }
+        scope.limitToBrowser()
+    }
+
+    /// The browser accessory bar shows only while annotating outside Tilde's browser, and comes
+    /// back there.
+    var showsBrowserAccessory: Bool {
+        browserOffer.url != nil && !isRecordMode && !isPickingWindow && !hud.isInBrowser
+    }
+
+    /// The browser accessory bar's open button: Tilde's browser opens the page and limits the
+    /// session to it, as for an agent's start_annotation with a url. The notes stay.
+    func openBrowserFromAccessory() {
+        guard let url = browserOffer.take() else {
+            return
+        }
+        dispatch(.openBrowser, with: [.openBrowser: { [self] in
+            openBrowser(at: url)
+        }])
+    }
+
+}

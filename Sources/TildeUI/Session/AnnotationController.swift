@@ -1,0 +1,645 @@
+import TildeCore
+import AppKit
+import Combine
+import os
+
+/// The session on screen. It sends every event to `SessionFlow` and runs the effects, keeps
+/// the session's notes, and starts, stops and joins the parts that do the work: each part
+/// tells the controller what happened, and the controller tells the other parts. A view
+/// observes it for the flow, the session and the notes, and each part whose state it shows.
+@MainActor
+final class AnnotationController: ObservableObject {
+    typealias PauseReason = SessionFlow.PauseReason
+
+    // MARK: - The session and its notes
+
+    /// What the session on screen does; every change goes through `dispatch(_:)`.
+    @Published private(set) var flow = SessionFlow(mode: .idle) {
+        didSet {
+            updateOverlayInput()
+            tracker.isPaused = !pauses.isEmpty
+            camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
+        }
+    }
+    /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
+    private var isClipBusy: Bool {
+        switch recording {
+        case .starting, .recording, .finishing: true
+        default: false
+        }
+    }
+    var mode: SessionFlow.Mode { flow.mode }
+    /// A session is on screen, also while its report is being made.
+    var isOpen: Bool { flow.session != nil }
+    /// Why annotating is paused; empty while annotating and in the other modes.
+    var pauses: Set<PauseReason> {
+        guard let open = flow.session, open.activity == .annotating else {
+            return []
+        }
+        return open.pauses
+    }
+    /// The clip of recording mode, or nil in any other mode.
+    var recording: SessionFlow.Clip? { flow.clip }
+    var isPickingWindow: Bool { flow.isPicking }
+    /// Recording mode, also while choosing its next clip's source.
+    var isRecordMode: Bool { flow.isRecordMode }
+    /// While choosing, the source picker is open in place of the source dropdown, and clicks
+    /// on screen choose nothing.
+    var isSourcePickerOpen: Bool {
+        if case .picking(isPickerOpen: true) = flow.session?.activity {
+            return true
+        }
+        return false
+    }
+    /// A question in the pill, waiting for the user.
+    var confirmation: SessionFlow.Question? { flow.session?.question }
+    /// Annotation mode: annotating, with no pause and no canvas.
+    var isAnnotating: Bool { flow.isAnnotating }
+    /// Draw mode or Wireframe mode: the canvas is open.
+    var isDrawing: Bool { flow.session?.isDrawing ?? false }
+    var isWireframe: Bool { flow.isWireframe }
+    /// Draw or Wireframe with no tool, after Esc: nothing draws, and the pointer goes through to
+    /// the apps behind, except where the canvas has something to take.
+    var isToolDown: Bool {
+        guard isDrawing else {
+            return false
+        }
+        return isWireframe ? wireframe.tool == nil : drawing.isToolDown
+    }
+    /// Draw or Wireframe paused: what was drawn stays on screen, and the tools wait.
+    var isDrawingPaused: Bool { isDrawing && !pauses.isEmpty }
+    /// Whether the overlay takes the pointer (hover, picks, clicks, the crosshair) and the
+    /// keyboard: while annotating, and while choosing a window in any mode.
+    var overlayTakesInput: Bool { flow.overlayTakesInput }
+    /// The confirmation after Send, such as "Sent to Codex", while it shows.
+    var sentConfirmation: String? {
+        if case .sent = mode {
+            return notices.sentText
+        }
+        return nil
+    }
+
+    @Published var session: SessionStore.Session?
+    /// Whether the session holds the keyboard, and so takes Esc system-wide (`HotKeys`): from
+    /// its start, after Esc or Done, and in every mode. Not after the user paused, which gives
+    /// the keyboard to the app in front, nor while another app in front pauses the session.
+    @Published var holdsKeyboard = false
+    /// The user paused, and the app in front has the keyboard until the session goes on.
+    var gaveKeyboardBack = false
+    @Published var drafts: [Draft] = [] {
+        didSet {
+            if let session, drafts.count != oldValue.count {
+                store.updateNoteCount(drafts.count, for: session.id)
+            }
+            browser.anchors = Dictionary(uniqueKeysWithValues: drafts.compactMap { draft in draft.anchor.map { (draft.id, $0) } })
+            tracker.notes = drafts
+            saver.saveSoon()
+        }
+    }
+    /// The saved session that the restore question offers.
+    var restoreRecord: SessionRecord?
+    /// A saved session whose notes the next session starts with.
+    var pendingRestore: SessionRecord?
+
+    // MARK: - The HUD
+
+    /// The icon of the agent app with this display name, for the HUD; nil when unknown.
+    var clientIcon: (String) -> NSImage? = { _ in nil }
+    /// The status of the remote machine with this name, for the HUD's machine icon.
+    var machineDot: (String) -> NodeSetup.Dot = { _ in .grey }
+    /// A screen's name as the system gives it; pictures of the HUD give a stand-in, so that
+    /// they never show the name of the Mac that drew them.
+    var screenName: (CGDirectDisplayID) -> String = SourcePickerModel.name(of:)
+    /// The icon of the app with this process, as the source picker shows it; pictures of the
+    /// HUD give a stand-in.
+    var appIcon: (pid_t) -> NSImage? = { NSRunningApplication(processIdentifier: $0)?.icon }
+
+    // MARK: - Parts
+
+    /// What the session annotates and records, and the window it is limited to.
+    let scope: SessionScope
+    /// Where each note is on screen now, and whether it shows.
+    let tracker: NoteTracker
+    /// The element under the pointer.
+    let hoverPicker: HoverPicker
+    var hover: Picked? {
+        get { hoverPicker.picked }
+        set { hoverPicker.picked = newValue }
+    }
+    /// Draw mode: the canvas, and the notes that shapes become.
+    let drawing: DrawingNotes
+    /// Wireframe mode, on Draw's canvas: its tool, its window and the note of its components.
+    let wireframe: WireframeMode
+    let wireframes: WireframeSwitch
+    /// The camera bubble of recording mode.
+    let camera: CameraBubble
+    /// The backgrounds that saved videos can sit on.
+    let backgrounds: VideoBackgrounds
+    /// Each clip's layout on its saved video, by the clip's video, once the preview changed it.
+    @Published var layouts: [URL: ClipLayout] = [:]
+    /// The clip of recording mode.
+    lazy var clips: ClipRecorder = {
+        let clips = ClipRecorder()
+        clips.dispatch = { [weak self] event, data in
+            self?.dispatch(event, with: data)
+        }
+        clips.keep = { [weak self] draft in
+            self?.keepClip(draft)
+        }
+        clips.camera = self.camera
+        return clips
+    }()
+    /// The source picker under the HUD while choosing.
+    let sourcePicker = SourcePickerModel()
+    /// What the HUD says for a moment: a notice, the note after a pause, the confirmation after Send.
+    let notices = Notices()
+    /// The bar under the HUD that offers Tilde's browser for a page in another browser.
+    let browserOffer = BrowserOffer()
+    /// The preview's Save video and its toast.
+    lazy var savedVideos = SavedVideos(notices: notices)
+    /// Where sessions are saved while in progress and kept afterwards.
+    let archive: SessionArchive
+    let saver: SessionSaver
+    var sender = ReportSender()
+    /// Comments typed into the preview or the browser's notes panel, until typing pauses.
+    let typedComments = TypedComments()
+    /// A change to the wireframe saves its draft once changes pause.
+    let wireframeSaveTime = Countdown()
+    /// A change to Draw's shapes saves them once changes pause.
+    let drawSaveTime = Countdown()
+    /// Draw's shapes with no comment yet, as the saved record has them.
+    var liveDrawGroup: SessionRecord.Note?
+    /// Changes when the live group is taken, so a read of the shapes that was under way then
+    /// does not bring it back.
+    var liveDrawToken = UUID()
+    /// Keeps Draw's shapes as a draft after Draw ends; Send waits for it.
+    var keepingDraw: Task<Void, Never>?
+    /// Makes the pictures of the wireframe's draft after the mode ends; the canvas stays for it.
+    var keepingWireframe: Task<Void, Never>?
+    /// The note that the delete question asks about.
+    var deleteAsked: Draft.ID?
+    /// The id that the open comment has in the saved record, until it is a note.
+    var composerNoteID = UUID()
+    /// The sent session whose unfinished drafts the next session takes.
+    static let carriedDraftsKey = "CarriedDraftsSession"
+    /// The double tap, the hold key and the answers to a question.
+    let keyMonitors: KeyMonitors
+    /// The session's single keys typed in other apps, while a session is on screen.
+    var sessionKeyTap: SessionKeyTap?
+    let picker: ElementPicker
+
+    // The session's windows show the session: a part that has one makes it with the
+    // controller, the first time it shows.
+    /// The comment box next to a new note, while `flow` has it open.
+    lazy var commentBox = CommentBox { [unowned self] in CommentPanel(controller: self) }
+    /// The preview card on a note, while `flow` has it open.
+    lazy var previewCard = PreviewCard { [unowned self] in PreviewPanel(controller: self, defaults: defaults) }
+    /// Where the HUD is: floating, or in the toolbar of Tilde's browser.
+    lazy var hud = HUDPlacement(browser: browser) { [unowned self] in HUDPanel(controller: self) }
+    lazy var overlays = OverlayStack(browser: browser) { [unowned self] frame, level, isWindowSized in
+        OverlayWindow(frame: frame, level: level, isWindowSized: isWindowSized, controller: self)
+    }
+
+    let store: SessionStore
+    let browser: BrowserController
+    let shortcuts: ShortcutStore
+    /// Keeps how the user last chose a window, the mode that was on last and the preview's
+    /// size across launches.
+    let defaults: UserDefaults
+    let log = Logger(subsystem: "dev.tilde.app", category: "annotate")
+    private var subscription: AnyCancellable?
+    /// The app that was in front when an agent's session opened Tilde's browser. The session
+    /// ends with the browser closed and this app in front again, so the user is back in the chat.
+    var returnApp: NSRunningApplication?
+    private var spaceObserver: NSObjectProtocol?
+    /// The next session that starts from Tilde is limited to the browser window.
+    var scopesNextLocalSessionToBrowser = false
+    /// Draw or Wireframe was on in the session on screen.
+    var usedCanvas = false
+    /// Held while a session is on screen; see `stayAwake()`.
+    var activity: NSObjectProtocol?
+    /// How many sessions in a row ended with no use of Draw or Wireframe.
+    var sessionsWithoutCanvas: Int {
+        defaults.integer(forKey: "SessionsWithoutCanvas")
+    }
+    /// Whether a session loads the canvas when it starts, so that the first drawing does not
+    /// wait for its page. The page costs a few hundred megabytes for as long as it stays, so
+    /// a user whose last 5 sessions had no drawing gets it only when Draw or Wireframe starts.
+    var loadsCanvasAhead: Bool {
+        sessionsWithoutCanvas < 5
+    }
+
+    init(store: SessionStore, browser: BrowserController, archive: SessionArchive, defaults: UserDefaults) {
+        self.store = store
+        self.browser = browser
+        self.archive = archive
+        saver = SessionSaver(archive: archive)
+        self.defaults = defaults
+        shortcuts = ShortcutStore(defaults: defaults)
+        keyMonitors = KeyMonitors(shortcuts: shortcuts)
+        picker = ElementPicker(browser: browser)
+        hoverPicker = HoverPicker(picker: picker)
+        scope = SessionScope(picker: picker, browser: browser)
+        drawing = DrawingNotes(picker: picker)
+        wireframe = WireframeMode(canvas: drawing.panel, picker: picker, browser: browser, defaults: defaults)
+        wireframes = WireframeSwitch(defaults: defaults)
+        camera = CameraBubble(defaults: defaults)
+        backgrounds = VideoBackgrounds(defaults: defaults)
+        tracker = NoteTracker(windows: picker.windows, browser: browser)
+        flow.choosesInPicker = defaults.bool(forKey: "ChoosesInPicker")
+
+        subscription = store.$sessions
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.syncWithStore() }
+        browser.controller = self
+        joinParts()
+        spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.activeSpaceChanged() }
+        }
+    }
+
+    /// Gives each part what it asks of the session, and takes what it reports.
+    private func joinParts() {
+        camera.screen = { [weak self] in self?.hud.screen }
+        saver.snapshot = { [weak self] in self?.snapshot }
+        notices.onSentShown = { [weak self] operation in self?.dispatch(.sentShown(operation)) }
+        typedComments.onPause = { [weak self] in self?.saveTypedComments() }
+        // Nothing moves or is saved under a comment that is being written.
+        commentBox.onChange = { [weak self] isOpen in
+            self?.tracker.isHeld = isOpen
+            self?.saver.isHeld = isOpen
+            if isOpen {
+                self?.composerNoteID = UUID()
+            }
+            self?.saver.saveSoon()
+        }
+        // The comment being written is saved as it is typed.
+        commentBox.draft.onChange = { [weak self] in self?.saver.saveSoon() }
+
+        scope.onChange = { [weak self] in self?.sourceChanged() }
+        scope.onCheck = { [weak self] delta in self?.scopeChecked(movedBy: delta) }
+        scope.onGone = { [weak self] in self?.scopeEnded() }
+        scope.onFrontApp = { [weak self] pid in self?.frontmostAppChanged(to: pid) }
+        scope.canChange = { [weak self] in self?.flow.canPick == true && self?.isPickingWindow == false }
+        // The window never came on screen: the session covers everything.
+        scope.onBrowserMissing = { [weak self] in self?.placeHUD() }
+
+        // Also when the stack is the same: the browser's page notes can have come or gone.
+        picker.windows.onRead = { [weak self] isChanged in
+            self?.tracker.refreshCovers()
+            self?.scope.windowsRead()
+            self?.wireframe.windowsRead()
+            if isChanged {
+                self?.tracker.somethingChanged()
+            }
+        }
+        picker.windows.onInput = { [weak self] in self?.tracker.somethingChanged() }
+
+        hoverPicker.scope = { [weak self] in self?.scope.window }
+        hoverPicker.shows = { [weak self] in
+            guard let self else {
+                return false
+            }
+            return commentBox.pending == nil && !isPickingWindow
+        }
+        hoverPicker.onScrollEnded = { [weak self] in self?.refreshHover() }
+
+        keyMonitors.onDoubleTap = { [weak self] key in self?.doubleTapped(key) }
+        keyMonitors.onHold = { [weak self] output in self?.holdChanged(output) }
+        keyMonitors.onQuestionKey = { [weak self] keyCode, modifiers, window in
+            self?.handleConfirmationKey(keyCode, modifiers: modifiers, in: window) == true
+        }
+
+        drawing.scope = { [weak self] in self?.scope.window }
+        wireframe.scope = { [weak self] in self?.scope.window }
+        wireframe.onShownNote = { [weak self] in self?.tracker.onCanvas = $0 }
+        let canvas = drawing.panel
+        canvas.isOnLabel = { [weak self] point in self?.tracker.label(at: point) != nil }
+        canvas.isOverTildeWindow = { [weak self] point in self?.picker.windows.isOverTildeWindow(point) == true }
+        canvas.onEscape = { [weak self] in self?.escapePressed() }
+        canvas.onEdited = { [weak self] in self?.updateEditedDrawing() }
+        canvas.onCanvasChanged = { [weak self] in
+            if self?.isWireframe == true {
+                self?.wireframeChanged()
+            } else {
+                self?.drawChanged()
+            }
+        }
+        canvas.onTyping = { [weak self] in self?.sessionKeyTap?.isTildeTyping = $0 }
+        canvas.onAddComment = { [weak self] in _ = self?.endDrawingGroup() }
+        canvas.onClickAway = { [weak self] in
+            self?.dispatch(.clickAway)
+            // The click gave the canvas the keyboard; a question in the comment box needs it.
+            if self?.commentBox.pending != nil {
+                self?.commentBox.focus()
+            }
+        }
+        canvas.onPointer = { [weak self] in self?.canvasPointerMoved(to: $0) }
+        canvas.onPress = { [weak self] in self?.canvasPressed(at: $0) ?? false }
+        canvas.onKey = { [weak self] in self?.handleKey($0, in: .canvas) ?? false }
+    }
+
+    // MARK: - The flow
+
+    /// What the flow's rules read of the notes and the comment being written, as they are now.
+    var facts: SessionFlow.Facts {
+        var facts = SessionFlow.Facts(notes: drafts.count)
+        facts.unfinished = drafts.filter(\.isUnfinished).count
+        facts.commentHasText = commentBox.hasText
+        facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false
+        facts.wireframesOn = wireframes.isOn
+        facts.toolIsDown = isToolDown
+        return facts
+    }
+
+    /// Whether the event would do anything now; a control that sends it is enabled only then.
+    func accepts(_ event: SessionFlow.Event) -> Bool {
+        flow.accepts(event, facts)
+    }
+
+    /// Send and ⌘↩ have something to send, and nothing is starting or finishing.
+    var canSend: Bool {
+        flow.canSend(facts)
+    }
+
+    /// Notes change only when the flow takes it: not under a question, while choosing or while
+    /// the report is made.
+    var canEditNotes: Bool {
+        accepts(.editNote)
+    }
+
+    /// The one way the session's mode changes: the flow decides from the facts as they are
+    /// now, then its effects run. `with` gives the data of the effects that need it, as what
+    /// to do for them, such as showing the comment box that the caller built; one the flow
+    /// does not return is dropped.
+    func dispatch(_ event: SessionFlow.Event, with data: [SessionFlow.Effect: () -> Void] = [:]) {
+        // A comment typed in the preview is saved first: the event may open a question or a
+        // mode in which notes cannot be edited.
+        if event != .editNote {
+            saveTypedComments()
+        }
+        var next = flow
+        let effects = next.handle(event, facts)
+        let questionChanged = next.session?.question != flow.session?.question
+        if next.choosesInPicker != flow.choosesInPicker {
+            defaults.set(next.choosesInPicker, forKey: "ChoosesInPicker")
+        }
+        if let startMode = next.startMode, startMode != flow.startMode {
+            defaults.set(startMode.rawValue, forKey: "LastMode")
+        }
+        flow = next
+        if flow.session?.isDrawing == true {
+            usedCanvas = true
+        }
+        if questionChanged {
+            keyMonitors.watchQuestion(confirmation != nil)
+        }
+        for effect in effects {
+            if let withData = data[effect] {
+                withData()
+            } else {
+                run(effect)
+            }
+        }
+        if !pauses.contains(.user) {
+            gaveKeyboardBack = false
+        }
+        holdsKeyboard = session != nil && !gaveKeyboardBack && !pauses.contains(.otherApp)
+    }
+
+    private func run(_ effect: SessionFlow.Effect) {
+        switch effect {
+        // Their data comes with the event that returns them.
+        case .showComment, .showPreview, .applySource, .finishSend, .adoptClip, .keepClip, .dropClip, .showPushFailure,
+             .askRestore, .deleteNote, .editNote:
+            assertionFailure("\(effect) came without the data of its event")
+        case .applyPause: applyPause()
+        case .closeComposer: discardComposer()
+        case .saveComment: saveComment()
+        case .closePreview: hidePreview()
+        case .toggleList: toggleList()
+        case .showCanvas: showCanvas()
+        case .showWireframe: showWireframe()
+        case .endWireframe:
+            wireframeSaveTime.cancel()
+            keepWireframeAtEnd()
+            wireframe.end()
+        case .putToolDown:
+            if isWireframe {
+                wireframe.putToolDown()
+            } else {
+                drawing.putToolDown()
+            }
+            updateOverlayInput()
+        // The canvas's last change, in Draw and Wireframe; never a saved note.
+        case .undoShape:
+            drawing.panel.undoCanvas()
+        case .redoShape:
+            drawing.panel.redoCanvas()
+        case .openShapeComment:
+            Task { await addDrawingNote() }
+        case .takeWireframe:
+            // A second Done while the first makes its pictures changes nothing.
+            if !wireframe.isTaking {
+                Task { await takeWireframe() }
+            }
+        case .keepDrawing:
+            drawing.panel.endEditing()
+            drawing.panel.stopDrawing()
+            hover = nil
+            if commentBox.pending == nil {
+                // Shapes with no comment yet stay as a draft note; its pictures show them, as a
+                // wireframe's draft shows its components.
+                let hasShapes = drawing.panel.hasGroup
+                let wireframeDraft = keepingWireframe
+                keepingWireframe = nil
+                if hasShapes || wireframeDraft != nil {
+                    keepingDraw = Task {
+                        await wireframeDraft?.value
+                        if hasShapes {
+                            await keepDrawingDraft()
+                        }
+                        if !isDrawing {
+                            drawing.panel.hide()
+                        }
+                    }
+                } else {
+                    drawing.panel.hide()
+                }
+            }
+            // The drawing tools showed in the floating panel.
+            if hud.isInBrowser {
+                hud.hidePanel()
+            }
+            // The canvas has had the keyboard: Esc and ⌘↩ belong to the overlay again.
+            makeOverlayKey()
+        case .keepKeyboard:
+            gaveKeyboardBack = false
+            // The next Esc must reach Tilde; a click in another app gives that app the keyboard.
+            // A comment that is open, as after Done in Wireframe, keeps the keyboard.
+            if !hud.isInBrowser, commentBox.pending == nil {
+                overlays.makeKey()
+            }
+        case .giveKeyboardBack:
+            gaveKeyboardBack = true
+            // A key overlay would keep the keyboard; give it back to the user's app.
+            NSWorkspace.shared.frontmostApplication?.activate()
+        case .takeKeyboard: makeOverlayKey()
+        case .showEscapeNotice: notices.showPause(.escape)
+        case .showOtherAppNotice: notices.showPause(.otherApp)
+        case .clearNotice: notices.clearPause()
+        case .endSession: end()
+        case .cancelSession: cancelSession()
+        case .clearDrafts:
+            drafts.forEach(ClipRecorder.deleteVideo)
+            drafts = []
+        case .deleteAskedNote:
+            if let id = deleteAsked {
+                deleteAsked = nil
+                // After this event: deleting is an event of its own.
+                Task { deleteDraft(id) }
+            }
+        case .restoreDrafts:
+            if let record = restoreRecord {
+                replaceDrafts(with: record)
+            }
+        case .startLocalSession: startLocal()
+        case .showHUD: hud.show()
+        case .hideHUD: hud.hide()
+        case .plainClicksOn:
+            PlainClickTap.start(removing: keyMonitors.holdFlag)
+        case .plainClicksOff:
+            PlainClickTap.stop()
+        case .enterRecording:
+            hover = nil
+            scope.enterRecording()
+        case .exitRecording:
+            clips.discard()
+            scope.exitRecording()
+            frontmostAppChanged(to: NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        case .startClip: startClip()
+        case .pauseClip: clips.pause()
+        case .resumeClip: clips.resume()
+        case .finishClip:
+            if case .finishing(let operation, _) = recording {
+                clips.finish(operation: operation)
+            }
+        case .showStartFailure: notices.show(.recordingFailed)
+        case .showSaveFailure: notices.show(.recordingNotSaved)
+        case .showSourceGone: notices.show(.recordingStopped)
+        case .startPicking:
+            hud.showsList = false
+            hover = nil
+            pickingChanged()
+        case .stopPicking:
+            hover = nil
+            sourcePicker.stopLoading()
+            pickingChanged()
+        case .openPicker: openPicker()
+        case .openBrowser: openBrowser(at: nil)
+        case .closePicker:
+            hover = nil
+            sourcePicker.stopLoading()
+        case .startSend: startSend()
+        case .showSendFailure: notices.show(.reportNotSaved)
+        }
+    }
+
+    /// Esc, and the picker's "Select on screen" and "All apps".
+    func escapePressed() {
+        if wireframe.bar.handle(.escape) {
+            return
+        }
+        // In the picker, Esc first goes from an app's windows back to the apps.
+        if isSourcePickerOpen, sourcePicker.openApp != nil {
+            sourcePicker.openApp = nil
+            return
+        }
+        // In Draw, Esc first puts the tool down and keeps the group; at the root it opens the
+        // group's comment, as ↩ does.
+        if !isWireframe, drawing.isToolDown, endDrawingGroup() {
+            return
+        }
+        dispatch(.escape)
+    }
+
+    /// A draft save waits for changes to stop.
+    var hasWaitingDraftSave: Bool {
+        drawSaveTime.isPending || wireframeSaveTime.isPending
+    }
+
+    /// Before Tilde quits: the draft saves that wait for changes to stop run now. `done` comes
+    /// once their shapes are read.
+    func saveWaitingDrafts(_ done: @escaping @MainActor () -> Void) {
+        drawSaveTime.runNow()
+        wireframeSaveTime.runNow()
+        // The page answers within a few frames.
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            done()
+        }
+    }
+
+    /// ↩ in Draw: ends the group, or, when Tilde has not heard of it yet, as right after a
+    /// release, asks the page for its comment once the release has settled. False outside Draw.
+    func returnInDraw() -> Bool {
+        guard isDrawing, !isWireframe, !isDrawingPaused, commentBox.pending == nil else {
+            return false
+        }
+        if !endDrawingGroup() {
+            drawing.panel.endGroup()
+        }
+        return true
+    }
+
+    /// Ends Draw's group of shapes and opens its one comment. False when there is none to end.
+    func endDrawingGroup() -> Bool {
+        guard drawing.panel.hasGroup, accepts(.shapeFinished) else {
+            return false
+        }
+        dispatch(.shapeFinished)
+        return true
+    }
+
+}
+
+#if DEBUG
+extension AnnotationController {
+    /// Puts the controller in a given state without opening any window, for the contract's
+    /// pictures and the behaviour tests. Debug builds only.
+    func setStateForTesting(
+        session: SessionStore.Session?,
+        drafts: [Draft] = [],
+        mode: SessionFlow.Mode = .open(SessionFlow.Open()),
+        hover: Picked? = nil,
+        pending: Pending? = nil,
+        previewID: Draft.ID? = nil,
+        source: RecordingSource? = nil,
+        isHUDInBrowser: Bool = false,
+        pauseNotice: PauseNotice? = nil,
+        browserAccessoryURL: URL? = nil,
+        restoreRecord: SessionRecord? = nil,
+        sentText: String = "",
+        notice: Notice? = nil,
+        clipClock: (since: Date, before: TimeInterval) = (Date(), 0)
+    ) {
+        self.session = session
+        self.drafts = drafts
+        // How the user chooses a window is theirs, not the session's.
+        let choosesInPicker = flow.choosesInPicker
+        flow = SessionFlow(mode: mode)
+        flow.choosesInPicker = choosesInPicker
+        self.hover = hover
+        commentBox.setStateForTesting(pending: pending)
+        previewCard.setStateForTesting(id: previewID)
+        scope.setStateForTesting(source: source)
+        hud.setStateForTesting(isInBrowser: isHUDInBrowser)
+        browserOffer.setStateForTesting(url: browserAccessoryURL)
+        self.restoreRecord = restoreRecord
+        notices.setStateForTesting(notice: notice, pause: pauseNotice, sentText: sentText)
+        clips.clock = clipClock
+    }
+}
+#endif
