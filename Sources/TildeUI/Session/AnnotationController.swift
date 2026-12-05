@@ -19,6 +19,7 @@ final class AnnotationController: ObservableObject {
             updateOverlayInput()
             tracker.isPaused = !pauses.isEmpty
             camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
+            syncSessionKeyTap()
         }
     }
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
@@ -208,6 +209,7 @@ final class AnnotationController: ObservableObject {
     let defaults: UserDefaults
     let log = Logger(subsystem: "dev.tilde.app", category: "annotate")
     private var subscription: AnyCancellable?
+    private var keyTapSubscriptions: [AnyCancellable] = []
     /// The app that was in front when an agent's session opened Tilde's browser. The session
     /// ends with the browser closed and this app in front again, so the user is back in the chat.
     var returnApp: NSRunningApplication?
@@ -251,6 +253,10 @@ final class AnnotationController: ObservableObject {
         subscription = store.$sessions
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncWithStore() }
+        keyTapSubscriptions = [
+            shortcuts.$shortcuts.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncSessionKeyTap() },
+            wireframes.$isOn.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncSessionKeyTap() },
+        ]
         browser.controller = self
         joinParts()
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -270,6 +276,7 @@ final class AnnotationController: ObservableObject {
         commentBox.onChange = { [weak self] isOpen in
             self?.tracker.isHeld = isOpen
             self?.saver.isHeld = isOpen
+            self?.syncSessionKeyTap()
             if isOpen {
                 self?.composerNoteID = UUID()
             }

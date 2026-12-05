@@ -86,30 +86,51 @@ extension AnnotationController {
         }
     }
 
-    /// Takes the session's single keys from other apps. A key waits for the main thread only
-    /// when the focused element of another app takes no text.
+    /// Updates the lock-protected key snapshot read by `SessionKeyTap` off the main thread.
+    func syncSessionKeyTap() {
+        sessionKeyTap?.keySnapshot = SessionKeyTap.KeySnapshot(
+            flow: flow,
+            isSessionOpen: session != nil,
+            wireframesOn: wireframes.isOn,
+            isCommentOpen: commentBox.pending != nil,
+            shortcuts: shortcuts.shortcuts
+        )
+    }
+
+    /// Takes the session's single keys from other apps without blocking the event tap on main.
     private func startSessionKeyTap() {
-        let tap = SessionKeyTap { [weak self] event in
+        let tap = SessionKeyTap { [weak self] event, snapshot in
             let modifiers = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate])
             guard modifiers.isEmpty else {
                 return false
             }
-            let focus = KeyFocus.current()
-            guard focus == .other else {
+            guard KeyFocus.current() == .other else {
                 return false
             }
-            nonisolated(unsafe) let event = event
-            return DispatchQueue.main.sync {
-                MainActor.assumeIsolated {
-                    guard let self, let key = NSEvent(cgEvent: event) else {
-                        return false
+            guard let result = SessionKeyTap.match(event, snapshot: snapshot) else {
+                return false
+            }
+            if !result.isRepeat {
+                let matched = result.matched
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self else {
+                            return
+                        }
+                        switch matched {
+                        case .returnInDraw:
+                            _ = self.returnInDraw()
+                        case .session(let key):
+                            self.perform(key)
+                        }
                     }
-                    return self.handleOtherAppKey(key, focus: focus)
                 }
             }
+            return true
         }
-        tap.start()
         sessionKeyTap = tap
+        syncSessionKeyTap()
+        tap.start()
     }
 
     /// While a session is on screen, macOS must not slow Tilde down as an app that is not in

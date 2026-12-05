@@ -4,7 +4,7 @@ import os
 private let keysLog = Logger(subsystem: "dev.tilde.app", category: "keys")
 
 /// A modifier key that can be a shortcut by tapping it twice alone.
-enum DoubleTapKey: String, CaseIterable, Identifiable, Codable {
+enum DoubleTapKey: String, CaseIterable, Identifiable, Codable, Sendable {
     case control
     case option
     case shift
@@ -301,17 +301,23 @@ final class HoldMonitor {
 /// While the hold key is down, left clicks lose its flag, so they stay plain clicks (a ⌃-click
 /// would be a right click). The tap exists only during a hold. Needs Accessibility.
 enum PlainClickTap {
-    nonisolated(unsafe) private static var port: CFMachPort?
-    nonisolated(unsafe) private static var source: CFRunLoopSource?
-    nonisolated(unsafe) private static var removed: CGEventFlags = []
+    private struct State: @unchecked Sendable {
+        var port: CFMachPort?
+        var source: CFRunLoopSource?
+        var removed: CGEventFlags = []
+    }
+
+    private static let state = OSAllocatedUnfairLock(initialState: State())
 
     static func start(removing flag: NSEvent.ModifierFlags) {
         stop()
-        removed = CGEventFlags(rawValue: UInt64(flag.rawValue))
+        let removed = CGEventFlags(rawValue: UInt64(flag.rawValue))
+        state.withLock { $0.removed = removed }
         let types: [CGEventType] = [.leftMouseDown, .leftMouseUp, .leftMouseDragged]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << CGEventMask($1.rawValue)) }
         let callback: CGEventTapCallBack = { _, _, event, _ in
-            event.flags.remove(PlainClickTap.removed)
+            let removed = PlainClickTap.state.withLock { $0.removed }
+            event.flags.remove(removed)
             return Unmanaged.passUnretained(event)
         }
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask, callback: callback, userInfo: nil) else {
@@ -319,18 +325,24 @@ enum PlainClickTap {
         }
         let loop = CFMachPortCreateRunLoopSource(nil, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), loop, .commonModes)
-        port = tap
-        source = loop
+        state.withLock {
+            $0.port = tap
+            $0.source = loop
+        }
     }
 
     static func stop() {
+        let (port, source) = state.withLock { state -> (CFMachPort?, CFRunLoopSource?) in
+            let pair = (state.port, state.source)
+            state.port = nil
+            state.source = nil
+            return pair
+        }
         if let source {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
         }
         if let port {
             CGEvent.tapEnable(tap: port, enable: false)
         }
-        port = nil
-        source = nil
     }
 }

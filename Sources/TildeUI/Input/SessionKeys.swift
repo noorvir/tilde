@@ -16,7 +16,7 @@ enum KeySurface {
 }
 
 /// What a letter or a digit does for wireframe mode.
-enum WireframeKey: Equatable {
+enum WireframeKey: Equatable, Sendable {
     /// W starts the mode, also from Draw.
     case start
     /// W resumes the mode when it is paused.
@@ -37,7 +37,7 @@ enum WireframeKey: Equatable {
 }
 
 /// A single key of the session.
-enum SessionKey {
+enum SessionKey: Sendable {
     case wireframe(WireframeKey)
     case action(ShortcutStore.Action)
 }
@@ -195,6 +195,11 @@ extension AnnotationController {
         if event.isARepeat {
             return true
         }
+        perform(key)
+        return true
+    }
+
+    func perform(_ key: SessionKey) {
         switch key {
         case .wireframe(let key):
             if case .tool(let tool) = key {
@@ -213,7 +218,6 @@ extension AnnotationController {
                 dispatch(next)
             }
         }
-        return true
     }
 
     /// A key typed in another app while a session is on screen, such as after a click there

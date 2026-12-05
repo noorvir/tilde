@@ -78,7 +78,7 @@ struct MCPServerTests {
         let id = try #require(store.active?.id)
 
         Task { @MainActor in
-            try await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(for: .milliseconds(100))
             store.finish(id, with: .cancelled)
         }
 
@@ -237,7 +237,7 @@ struct MCPServerTests {
         connection.cancel()
 
         Task {
-            try await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(5))
             continuation.finish()
         }
         var answers = returned.makeAsyncIterator()

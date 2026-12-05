@@ -123,7 +123,8 @@ public final class HTTPServer: @unchecked Sendable {
     /// A connection and how far its request has arrived; read and written on `queue` only.
     private final class Reading: @unchecked Sendable {
         let connection: NWConnection
-        var hasHeader = false
+        var headerEnd: Int?
+        var hasHeader: Bool { headerEnd != nil }
         var isDone = false
         /// The `Authorization` of a request being handled, when callers are limited.
         var caller: String?
@@ -141,14 +142,18 @@ public final class HTTPServer: @unchecked Sendable {
                 return
             }
             var buffer = buffer
+            let previousCount = buffer.count
             if let data {
                 buffer.append(data)
             }
-            if buffer.range(of: Data("\r\n\r\n".utf8)) != nil {
-                reading.hasHeader = true
+            if reading.headerEnd == nil {
+                let searchStart = max(0, previousCount - 3)
+                if let range = buffer.range(of: Data("\r\n\r\n".utf8), in: searchStart..<buffer.count) {
+                    reading.headerEnd = range.lowerBound
+                }
             }
 
-            switch Self.parse(buffer, maxBodySize: self.maxBodySize) {
+            switch Self.parse(buffer, headerEnd: reading.headerEnd, maxBodySize: self.maxBodySize) {
             case .incomplete where error == nil && !isComplete:
                 self.receive(on: connection, buffer: buffer, reading: reading)
             case .incomplete:
@@ -197,8 +202,13 @@ public final class HTTPServer: @unchecked Sendable {
     }
 
     /// A request from the bytes so far, or whether more must come, or the error status.
-    static func parse(_ buffer: Data, maxBodySize: Int) -> ParseResult {
-        guard let headerEnd = buffer.range(of: Data("\r\n\r\n".utf8)) else {
+    static func parse(_ buffer: Data, headerEnd knownHeaderEnd: Int? = nil, maxBodySize: Int) -> ParseResult {
+        let headerEnd: Range<Data.Index>
+        if let knownHeaderEnd {
+            headerEnd = knownHeaderEnd..<(knownHeaderEnd + 4)
+        } else if let found = buffer.range(of: Data("\r\n\r\n".utf8)) {
+            headerEnd = found
+        } else {
             return buffer.count > 64 * 1024 ? .invalid(status: 431) : .incomplete
         }
         guard let head = String(data: buffer[..<headerEnd.lowerBound], encoding: .utf8) else {

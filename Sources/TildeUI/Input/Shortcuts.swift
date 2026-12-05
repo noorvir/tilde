@@ -42,7 +42,7 @@ extension SessionFlow {
 }
 
 /// A global shortcut: a key combination, or a modifier tapped twice by itself.
-enum Shortcut: Codable, Equatable {
+enum Shortcut: Codable, Equatable, Sendable {
     case keys(KeyCombo)
     case doubleTap(DoubleTapKey)
 
@@ -108,7 +108,7 @@ enum Shortcut: Codable, Equatable {
 }
 
 /// A key with at least one of ⌃ ⌥ ⌘ (⇧ may be added); for an in-app action, a key alone.
-struct KeyCombo: Codable, Equatable {
+struct KeyCombo: Codable, Equatable, Sendable {
     let keyCode: UInt32
     /// `NSEvent.ModifierFlags` raw value, limited to ⌃ ⌥ ⇧ ⌘.
     let modifiers: UInt
@@ -184,7 +184,7 @@ struct KeyCombo: Codable, Equatable {
 /// for the HUD's buttons while Tilde has the keyboard.
 @MainActor
 final class ShortcutStore: ObservableObject {
-    enum Action: String, CaseIterable, Identifiable {
+    enum Action: String, CaseIterable, Identifiable, Sendable {
         case startAnnotation
         case togglePause
         case annotationMode
@@ -204,7 +204,7 @@ final class ShortcutStore: ObservableObject {
         case color6
 
         /// Where an action works, and its section in Settings.
-        enum Group: CaseIterable {
+        enum Group: CaseIterable, Sendable {
             /// In every app.
             case global
             /// While Tilde's overlay, HUD or browser has the keyboard, where Esc works.
@@ -349,9 +349,15 @@ final class ShortcutStore: ObservableObject {
     /// The in-app action for a key press while Tilde has the keyboard: while drawing a tool or
     /// colour first, then a mode, which does nothing while drawing.
     func inAppAction(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isDrawing: Bool) -> Action? {
+        Self.inAppAction(in: shortcuts, keyCode: keyCode, modifiers: modifiers, isDrawing: isDrawing)
+    }
+
+    nonisolated static func inAppAction(
+        in shortcuts: [Action: Shortcut], keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isDrawing: Bool
+    ) -> Action? {
         let groups: [Action.Group] = isDrawing ? [.drawingTools, .colors, .modes] : [.modes]
         for group in groups {
-            if let action = Action.allCases.first(where: { $0.group == group && shortcut(for: $0)?.combo?.matches(keyCode: keyCode, modifiers: modifiers) == true }) {
+            if let action = Action.allCases.first(where: { $0.group == group && shortcuts[$0]?.combo?.matches(keyCode: keyCode, modifiers: modifiers) == true }) {
                 return action
             }
         }

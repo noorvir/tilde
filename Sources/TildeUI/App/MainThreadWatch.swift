@@ -6,41 +6,61 @@ import os
 /// It asks ten times a second, so it runs only while a session is on screen: an app with
 /// nothing to do must not wake.
 enum MainThreadWatch {
+    private struct State {
+        var timer: DispatchSourceTimer?
+        var askedAt: Date?
+    }
+
     private static let log = Logger(subsystem: "dev.tilde.app", category: "stall")
     private static let queue = DispatchQueue(label: "tilde.main-thread-watch", qos: .utility)
-    // Read and written on `queue` only.
-    nonisolated(unsafe) private static var timer: DispatchSourceTimer?
-    nonisolated(unsafe) private static var askedAt: Date?
+    private static let state = OSAllocatedUnfairLock(initialState: State())
 
     static func start() {
         queue.async {
-            guard timer == nil else {
+            let source = state.withLock { state -> DispatchSourceTimer? in
+                guard state.timer == nil else {
+                    return nil
+                }
+                let created = DispatchSource.makeTimerSource(queue: queue)
+                state.timer = created
+                return created
+            }
+            guard let source else {
                 return
             }
-            let source = DispatchSource.makeTimerSource(queue: queue)
             source.schedule(deadline: .now() + 1, repeating: 0.1, leeway: .milliseconds(20))
             source.setEventHandler(handler: ask)
             source.resume()
-            timer = source
         }
     }
 
     static func stop() {
         queue.async {
+            let timer = state.withLock { state -> DispatchSourceTimer? in
+                let old = state.timer
+                state.timer = nil
+                state.askedAt = nil
+                return old
+            }
             timer?.cancel()
-            timer = nil
         }
     }
 
     private static func ask() {
-        guard askedAt == nil else {
+        let asked = Date()
+        let shouldAsk = state.withLock { state -> Bool in
+            guard state.askedAt == nil else {
+                return false
+            }
+            state.askedAt = asked
+            return true
+        }
+        guard shouldAsk else {
             return
         }
-        let asked = Date()
-        askedAt = asked
         DispatchQueue.main.async {
             let waited = Date().timeIntervalSince(asked)
-            queue.async { askedAt = nil }
+            state.withLock { $0.askedAt = nil }
             if waited > 0.1 {
                 log.notice("main thread stalled \(Int(waited * 1000), privacy: .public) ms")
             }
