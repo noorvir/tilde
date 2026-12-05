@@ -6,11 +6,7 @@ export GOTOOLCHAIN=go1.27.3
 cd "$(dirname "$0")"
 rm -rf dist
 mkdir dist
-for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
+for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
     os=${target%/*} arch=${target#*/}
-    ext=""
-    if [ "$os" = "windows" ]; then
-        ext=".exe"
-    fi
-    CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "dist/tproxy-$os-$arch$ext" .
+    CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "dist/tproxy-$os-$arch" .
 done

@@ -36,7 +36,9 @@ export function SettingsWindow() {
   }, []);
 
   function navigateTab(next: Tab, ev: React.MouseEvent<HTMLAnchorElement>) {
-    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) {
+      return;
+    }
     ev.preventDefault();
     const url = new URL(window.location.href);
     url.searchParams.set("surface", "settings");
@@ -186,8 +188,8 @@ export function SettingsWindow() {
             <h1 id="caps-heading" style={{ marginTop: 0 }}>
               Platform Capabilities ({caps.os} / {caps.displayServer})
             </h1>
-            {(
-              [
+            {(() => {
+              const rows: Array<[string, boolean]> = [
                 ["Accessibility element picking", caps.accessibilityPicking],
                 ["Window stack tracking", caps.windowStackTracking],
                 ["Non-activating overlays", caps.nonActivatingOverlays],
@@ -197,15 +199,16 @@ export function SettingsWindow() {
                 ["Hardware video encoding", caps.hardwareVideoEncoding],
                 ["Wired iPhone USB capture", caps.wiredIphoneCapture],
                 ["Chromium cookie import", caps.chromiumCookieImport],
-              ] as const
-            ).map(([label, supported]) => (
-              <div key={label} className="card-row">
-                <span>{label}</span>
-                <span className={supported ? "badge ok" : "badge warn"}>
-                  {supported ? "Supported" : "Limited"}
-                </span>
-              </div>
-            ))}
+              ];
+              return rows.map(([label, supported]) => (
+                <div key={label} className="card-row">
+                  <span>{label}</span>
+                  <span className={supported ? "badge ok" : "badge warn"}>
+                    {supported ? "Supported" : "Limited"}
+                  </span>
+                </div>
+              ));
+            })()}
             {caps.notes.map((note, idx) => (
               <p key={idx} style={{ fontSize: 13, color: "var(--muted)" }}>
                 {note}

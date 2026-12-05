@@ -1,17 +1,20 @@
 use rand::Rng;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, State};
 use tilde_core::feedback::{Annotation, Feedback, Point, Rect, Target};
-use tilde_core::flow::{Effect, Event, Facts, Mode, SessionFlow};
+use tilde_core::flow::{Activity, Canvas, Effect, Event, Facts, Mode, SessionFlow};
 use tilde_core::http::LoopbackMcpHttp;
 use tilde_core::installer::{
     install, status, uninstall, Harness, InstallConfig, InstallStatus, TargetOs,
 };
 use tilde_core::mcp::McpServer;
-use tilde_core::report::{default_inbox_root, home_dir, report_text, save_to_inbox};
+use tilde_core::report::{
+    create_private_dir, default_inbox_root, home_dir, report_text, save_to_inbox, write_private,
+};
 use tilde_core::session_store::{SessionState, SessionStore};
 use tilde_platform::types::{
     DisplayInfo, PickedElement, PlatformCapabilities, RecordingSource, WindowInfo,
@@ -28,6 +31,8 @@ pub struct DraftNote {
     pub frame: Rect,
     pub target: Target,
     pub unfinished: bool,
+    #[serde(skip)]
+    pub poster_png: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -40,6 +45,7 @@ pub struct UiSnapshot {
     pub is_wireframe: bool,
     pub is_paused: bool,
     pub is_recording: bool,
+    pub is_recording_active: bool,
     pub panel: Option<String>,
     pub question: Option<String>,
     pub notes: Vec<DraftNote>,
@@ -60,6 +66,7 @@ struct SessionRuntime {
     flow: SessionFlow,
     drafts: Vec<DraftNote>,
     active_recording: Option<u64>,
+    tracked_session_id: Option<String>,
 }
 
 pub struct AppState {
@@ -69,6 +76,7 @@ pub struct AppState {
     mcp_port: u16,
     local_token: String,
     inbox: PathBuf,
+    home: PathBuf,
 }
 
 impl AppState {
@@ -82,21 +90,22 @@ impl AppState {
                 Mode::Sent { .. } => ("sent".into(), false, false, false, false, None, None),
                 Mode::Open(o) => {
                     let mode_name = match &o.activity {
-                        tilde_core::flow::Activity::Annotating => "annotating",
-                        tilde_core::flow::Activity::Recording(_) => "recording",
-                        tilde_core::flow::Activity::Picking { .. } => "picking",
+                        Activity::Annotating => "annotating",
+                        Activity::Recording(_) => "recording",
+                        Activity::Picking { .. } => "picking",
                     };
                     (
                         mode_name.into(),
                         o.is_drawing(),
-                        o.canvas == Some(tilde_core::flow::Canvas::Wireframe),
+                        o.canvas == Some(Canvas::Wireframe),
                         !o.pauses.is_empty(),
-                        matches!(o.activity, tilde_core::flow::Activity::Recording(_)),
+                        matches!(o.activity, Activity::Recording(_)),
                         o.panel.map(|p| format!("{p:?}").to_lowercase()),
                         o.question.map(|q| format!("{q:?}")),
                     )
                 }
             };
+
         UiSnapshot {
             session_id: active.as_ref().map(|s| s.id.clone()),
             client: active.map(|s| s.client),
@@ -105,6 +114,7 @@ impl AppState {
             is_wireframe,
             is_paused,
             is_recording,
+            is_recording_active: rt.active_recording.is_some(),
             panel,
             question,
             notes: rt.drafts.clone(),
@@ -113,13 +123,66 @@ impl AppState {
         }
     }
 
+    fn sync_from_store(&self) -> UiSnapshot {
+        let active = self.store.active();
+        let mut rt = self.runtime.lock().unwrap();
+
+        match active {
+            Some(session) if rt.tracked_session_id.as_deref() != Some(&session.id) => {
+                rt.tracked_session_id = Some(session.id);
+                rt.drafts.clear();
+                rt.flow = SessionFlow::idle();
+                let _ = rt.flow.handle(Event::Begin, Facts::default());
+                let _ = rt.flow.handle(Event::ToggleAnnotating, Facts::default());
+            }
+            None if rt.tracked_session_id.is_some() => {
+                rt.tracked_session_id = None;
+                rt.drafts.clear();
+                rt.flow = SessionFlow::idle();
+            }
+            _ => {}
+        }
+
+        drop(rt);
+        self.snapshot()
+    }
+
     fn install_config(&self) -> InstallConfig {
         InstallConfig {
-            home: home_dir(),
-            appdata: std::env::var("APPDATA").ok().map(PathBuf::from),
+            home: self.home.clone(),
             mcp_url: format!("http://127.0.0.1:{}/mcp", self.mcp_port),
             bearer_token: self.local_token.clone(),
             os: TargetOs::current(),
+        }
+    }
+}
+
+fn sync_windows(app: &tauri::AppHandle, snap: &UiSnapshot) {
+    let is_open = snap.session_id.is_some() && snap.mode != "idle" && snap.mode != "sent";
+    let show_overlay = is_open && snap.mode == "annotating" && !snap.is_drawing && !snap.is_paused;
+    let show_drawing = is_open && snap.is_drawing && !snap.is_paused;
+
+    if let Some(hud) = app.get_webview_window("hud") {
+        if is_open {
+            let _ = hud.show();
+        } else {
+            let _ = hud.hide();
+        }
+    }
+
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        if show_overlay {
+            let _ = overlay.show();
+        } else {
+            let _ = overlay.hide();
+        }
+    }
+
+    if let Some(drawing) = app.get_webview_window("drawing") {
+        if show_drawing {
+            let _ = drawing.show();
+        } else {
+            let _ = drawing.hide();
         }
     }
 }
@@ -145,7 +208,11 @@ fn list_windows(state: State<'_, AppState>) -> Result<Vec<WindowInfo>, String> {
 }
 
 #[tauri::command]
-fn pick_element(state: State<'_, AppState>, x: f64, y: f64) -> Result<Option<PickedElement>, String> {
+fn pick_element(
+    state: State<'_, AppState>,
+    x: f64,
+    y: f64,
+) -> Result<Option<PickedElement>, String> {
     state
         .backend
         .pick_element(Point { x, y })
@@ -156,15 +223,9 @@ fn pick_element(state: State<'_, AppState>, x: f64, y: f64) -> Result<Option<Pic
 fn start_local_session(app: tauri::AppHandle, state: State<'_, AppState>) -> UiSnapshot {
     if state.store.active().is_none() {
         let _ = state.store.start(None, "You", None, None, true, true);
-        let mut rt = state.runtime.lock().unwrap();
-        rt.drafts.clear();
-        let _ = rt.flow.handle(Event::Begin, Facts::default());
-        let _ = rt.flow.handle(Event::ToggleAnnotating, Facts::default());
     }
-    if let Some(hud) = app.get_webview_window("hud") {
-        let _ = hud.show();
-    }
-    let snap = state.snapshot();
+    let snap = state.sync_from_store();
+    sync_windows(&app, &snap);
     let _ = app.emit("tilde:state", &snap);
     snap
 }
@@ -193,12 +254,15 @@ fn dispatch_flow_event(
             if let Some(active) = state.store.active() {
                 state.store.finish(&active.id, SessionState::Cancelled);
             }
+            rt.tracked_session_id = None;
             rt.drafts.clear();
             let _ = rt.flow.handle(Event::Ended, Facts::default());
         }
         eff
     };
+
     let snap = state.snapshot();
+    sync_windows(&app, &snap);
     let _ = app.emit("tilde:state", &snap);
     Ok((snap, effects))
 }
@@ -219,6 +283,7 @@ fn add_note(
         frame,
         target,
         unfinished: false,
+        poster_png: None,
     };
     {
         let mut rt = state.runtime.lock().unwrap();
@@ -282,10 +347,17 @@ fn send_session(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Str
     if drafts.is_empty() {
         return Err("No finished annotations to send".into());
     }
+
     let annotations: Vec<Annotation> = drafts
         .into_iter()
         .map(|d| {
-            let image = state.backend.capture_region_png(d.frame).ok().filter(|b| !b.is_empty());
+            let image = d.poster_png.or_else(|| {
+                state
+                    .backend
+                    .capture_region_png(d.frame)
+                    .ok()
+                    .filter(|b| !b.is_empty())
+            });
             Annotation {
                 id: Uuid::parse_str(&d.id).unwrap_or_else(|_| Uuid::new_v4()),
                 comment: d.comment,
@@ -296,10 +368,12 @@ fn send_session(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Str
             }
         })
         .collect();
+
     let feedback = Feedback::new(annotations);
     let folder = save_to_inbox(&feedback, &active.id, active.node.as_deref(), &state.inbox)
         .map_err(|e| format!("Failed to save report: {e}"))?;
     let markdown = report_text(&feedback, Some(&folder), None);
+
     state.store.finish(
         &active.id,
         SessionState::Sent {
@@ -309,27 +383,33 @@ fn send_session(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Str
     );
     {
         let mut rt = state.runtime.lock().unwrap();
+        rt.tracked_session_id = None;
         rt.drafts.clear();
         rt.flow = SessionFlow::idle();
     }
+
     let snap = state.snapshot();
+    sync_windows(&app, &snap);
     let _ = app.emit("tilde:state", &snap);
     Ok(markdown)
 }
 
 #[tauri::command]
 fn start_recording(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     source: RecordingSource,
     include_mic: bool,
-) -> Result<u64, String> {
+) -> Result<UiSnapshot, String> {
     let out = std::env::temp_dir().join(format!("tilde-clip-{}.mp4", Uuid::new_v4()));
     let id = state
         .backend
         .start_recording(&source, &out, include_mic)
         .map_err(|e| e.to_string())?;
     state.runtime.lock().unwrap().active_recording = Some(id);
-    Ok(id)
+    let snap = state.snapshot();
+    let _ = app.emit("tilde:state", &snap);
+    Ok(snap)
 }
 
 #[tauri::command]
@@ -347,7 +427,7 @@ fn stop_recording(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<U
         .map_err(|e| e.to_string())?;
     let note = DraftNote {
         id: Uuid::new_v4().to_string(),
-        comment: String::new(),
+        comment: "Screen recording clip".into(),
         chip: format!("Recording {}", tilde_core::report::clip_length(clip.seconds)),
         frame: Rect::default(),
         target: Target::Recording {
@@ -356,10 +436,14 @@ fn stop_recording(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<U
             source: "Screen".into(),
         },
         unfinished: false,
+        poster_png: clip.poster_png,
     };
     {
         let mut rt = state.runtime.lock().unwrap();
         rt.drafts.push(note);
+        if let Some(active) = state.store.active() {
+            state.store.update_note_count(rt.drafts.len(), &active.id);
+        }
     }
     let snap = state.snapshot();
     let _ = app.emit("tilde:state", &snap);
@@ -381,14 +465,20 @@ fn list_harnesses(state: State<'_, AppState>) -> Vec<HarnessRow> {
 }
 
 #[tauri::command]
-fn install_harness(state: State<'_, AppState>, harness: Harness) -> Result<Vec<HarnessRow>, String> {
+fn install_harness(
+    state: State<'_, AppState>,
+    harness: Harness,
+) -> Result<Vec<HarnessRow>, String> {
     let cfg = state.install_config();
     install(&cfg, harness).map_err(|e| e.to_string())?;
     Ok(list_harnesses(state))
 }
 
 #[tauri::command]
-fn uninstall_harness(state: State<'_, AppState>, harness: Harness) -> Result<Vec<HarnessRow>, String> {
+fn uninstall_harness(
+    state: State<'_, AppState>,
+    harness: Harness,
+) -> Result<Vec<HarnessRow>, String> {
     let cfg = state.install_config();
     uninstall(&cfg, harness).map_err(|e| e.to_string())?;
     Ok(list_harnesses(state))
@@ -400,18 +490,56 @@ fn generate_local_token() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn state_dir(home: &PathBuf) -> PathBuf {
+    if let Ok(path) = std::env::var("TILDE_STATE_DIR") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    home.join(".tilde")
+}
+
+fn write_server_descriptor(dir: &PathBuf, port: u16, token: &str) {
+    if create_private_dir(dir).is_err() {
+        return;
+    }
+    let payload = json!({
+        "port": port,
+        "url": format!("http://127.0.0.1:{port}/mcp"),
+        "token": token,
+    });
+    if let Ok(bytes) = serde_json::to_vec_pretty(&payload) {
+        let _ = write_private(&dir.join("server.json"), &bytes);
+    }
+}
+
 pub fn run() {
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-    let store = SessionStore::new();
-    let token = generate_local_token();
+    let home = std::env::var("TILDE_HOME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(home_dir);
     let inbox = default_inbox_root();
+    let token = std::env::var("TILDE_MCP_TOKEN")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(generate_local_token);
+    let requested_port: u16 = std::env::var("TILDE_MCP_PORT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+
+    let store = SessionStore::new();
     let mcp = McpServer::new(store.clone(), token.clone(), Some(inbox.clone()), None);
     let http = rt
-        .block_on(LoopbackMcpHttp::bind(0, mcp))
+        .block_on(LoopbackMcpHttp::bind(requested_port, mcp))
         .expect("bind loopback MCP server");
     let port = http.port();
+    write_server_descriptor(&state_dir(&home), port, &token);
     rt.spawn(http.serve());
 
+    let notifier = store.change_notifier();
     let state = AppState {
         store,
         backend: create_backend(),
@@ -419,16 +547,32 @@ pub fn run() {
             flow: SessionFlow::idle(),
             drafts: Vec::new(),
             active_recording: None,
+            tracked_session_id: None,
         }),
         mcp_port: port,
         local_token: token,
         inbox,
+        home,
     };
+
+    let rt_handle = rt.handle().clone();
 
     tauri::Builder::default()
         .manage(state)
-        .setup(|app| {
+        .setup(move |app| {
             let _ = TrayIconBuilder::new().tooltip("Tilde").build(app);
+
+            // Sync Tauri windows whenever an external MCP client starts or ends a session.
+            let handle = app.handle().clone();
+            rt_handle.spawn(async move {
+                loop {
+                    notifier.notified().await;
+                    let app_state = handle.state::<AppState>();
+                    let snap = app_state.sync_from_store();
+                    sync_windows(&handle, &snap);
+                    let _ = handle.emit("tilde:state", &snap);
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

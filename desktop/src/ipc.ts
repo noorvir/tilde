@@ -8,6 +8,19 @@ export interface Rect {
   height: number;
 }
 
+export interface NativeElement {
+  app: string;
+  bundle_id: string | null;
+  window: string | null;
+  role: string;
+  title: string | null;
+  value: string | null;
+  label: string | null;
+  identifier: string | null;
+  url: string | null;
+  path: string[];
+}
+
 export type Target =
   | { kind: "region" }
   | { kind: "drawing"; shapes: string }
@@ -15,19 +28,7 @@ export type Target =
   | {
       kind: "element";
       element:
-        | {
-            kind: "native";
-            app: string;
-            bundle_id: string | null;
-            window: string | null;
-            role: string;
-            title: string | null;
-            value: string | null;
-            label: string | null;
-            identifier: string | null;
-            url: string | null;
-            path: string[];
-          }
+        | ({ kind: "native" } & NativeElement)
         | {
             kind: "web";
             url: string;
@@ -41,6 +42,11 @@ export type Target =
             styles: string;
           };
     };
+
+export type RecordingSource =
+  | { kind: "screen"; displayId: string; name: string }
+  | { kind: "window"; windowId: number; title: string }
+  | { kind: "phone"; deviceId: string; name: string };
 
 export interface DraftNote {
   id: string;
@@ -59,6 +65,7 @@ export interface UiSnapshot {
   isWireframe: boolean;
   isPaused: boolean;
   isRecording: boolean;
+  isRecordingActive: boolean;
   panel: string | null;
   question: string | null;
   notes: DraftNote[];
@@ -92,6 +99,7 @@ export interface PickedElement {
   frame: Rect;
   chip: string;
   details: string[];
+  element: NativeElement;
 }
 
 export const api = {
@@ -111,6 +119,9 @@ export const api = {
     invoke<UiSnapshot>("update_note_comment", { id, comment }),
   deleteNote: (id: string) => invoke<UiSnapshot>("delete_note", { id }),
   sendSession: () => invoke<string>("send_session"),
+  startRecording: (source: RecordingSource, includeMic: boolean) =>
+    invoke<UiSnapshot>("start_recording", { source, includeMic }),
+  stopRecording: () => invoke<UiSnapshot>("stop_recording"),
   listHarnesses: () => invoke<HarnessRow[]>("list_harnesses"),
   installHarness: (harness: string) => invoke<HarnessRow[]>("install_harness", { harness }),
   uninstallHarness: (harness: string) => invoke<HarnessRow[]>("uninstall_harness", { harness }),
@@ -122,7 +133,8 @@ export const api = {
 export async function withMinSpinner<T>(work: () => Promise<T>): Promise<T> {
   const started = performance.now();
   try {
-    return await work();
+    const result = await work();
+    return result;
   } finally {
     const elapsed = performance.now() - started;
     if (elapsed < 1000) {

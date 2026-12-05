@@ -43,14 +43,11 @@ impl Harness {
 pub enum TargetOs {
     Macos,
     Linux,
-    Windows,
 }
 
 impl TargetOs {
     pub fn current() -> Self {
-        if cfg!(target_os = "windows") {
-            Self::Windows
-        } else if cfg!(target_os = "macos") {
+        if cfg!(target_os = "macos") {
             Self::Macos
         } else {
             Self::Linux
@@ -70,7 +67,6 @@ pub enum InstallStatus {
 #[derive(Debug, Clone)]
 pub struct InstallConfig {
     pub home: PathBuf,
-    pub appdata: Option<PathBuf>,
     pub mcp_url: String,
     pub bearer_token: String,
     pub os: TargetOs,
@@ -85,11 +81,6 @@ impl InstallConfig {
             Harness::Vscode => match self.os {
                 TargetOs::Macos => self.home.join("Library/Application Support/Code/User/mcp.json"),
                 TargetOs::Linux => self.home.join(".config/Code/User/mcp.json"),
-                TargetOs::Windows => self
-                    .appdata
-                    .clone()
-                    .unwrap_or_else(|| self.home.join("AppData/Roaming"))
-                    .join("Code/User/mcp.json"),
             },
             Harness::Gemini => self.home.join(".gemini/settings.json"),
             Harness::Windsurf => self.home.join(".codeium/windsurf/mcp_config.json"),

@@ -21,6 +21,27 @@ export function HudBar() {
     setSnap(next);
   }
 
+  async function handleRecordToggle() {
+    setNotice(null);
+    try {
+      if (snap?.isRecordingActive) {
+        const next = await api.stopRecording();
+        setSnap(next);
+        setNotice("Clip added");
+      } else {
+        await api.dispatchFlow("toggleRecordingMode");
+        const next = await api.startRecording(
+          { kind: "screen", displayId: "x11-0", name: "Primary Display" },
+          false
+        );
+        setSnap(next);
+        setNotice("Recording screen");
+      }
+    } catch (err) {
+      setNotice(String(err));
+    }
+  }
+
   async function handleSend() {
     setSending(true);
     setNotice(null);
@@ -35,6 +56,7 @@ export function HudBar() {
   }
 
   const notesCount = snap?.notes.length ?? 0;
+  const isRecordingActive = snap?.isRecordingActive ?? false;
 
   return (
     <div style={{ padding: 8 }}>
@@ -65,11 +87,11 @@ export function HudBar() {
         </button>
         <button
           type="button"
-          className={snap?.isRecording ? "active" : ""}
-          onClick={() => void trigger("toggleRecordingMode")}
-          aria-label="Record"
+          className={isRecordingActive ? "danger" : snap?.isRecording ? "active" : ""}
+          onClick={() => void handleRecordToggle()}
+          aria-label={isRecordingActive ? "Stop recording" : "Record"}
         >
-          Record
+          {isRecordingActive ? "Stop" : "Record"}
         </button>
         <span className="badge" aria-label="Note count">
           {notesCount}

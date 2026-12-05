@@ -1,10 +1,8 @@
 pub mod types;
 
-#[cfg(target_os = "windows")]
-pub mod windows;
 #[cfg(target_os = "linux")]
 pub mod linux;
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(target_os = "linux"))]
 pub mod stub;
 
 use std::path::Path;
@@ -25,7 +23,7 @@ impl std::fmt::Display for PlatformError {
 
 impl std::error::Error for PlatformError {}
 
-/// Native OS operations implemented per platform (Win32/UIA/WGC on Windows, X11/Wayland/AT-SPI2/PipeWire on Linux).
+/// Native OS operations implemented per desktop platform (Linux now; Windows later).
 pub trait PlatformBackend: Send + Sync {
     fn capabilities(&self) -> PlatformCapabilities;
     fn list_displays(&self) -> Result<Vec<DisplayInfo>, PlatformError>;
@@ -48,15 +46,11 @@ pub trait PlatformBackend: Send + Sync {
 }
 
 pub fn create_backend() -> Box<dyn PlatformBackend> {
-    #[cfg(target_os = "windows")]
-    {
-        Box::new(windows::WindowsBackend::new())
-    }
     #[cfg(target_os = "linux")]
     {
         Box::new(linux::LinuxBackend::new())
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(target_os = "linux"))]
     {
         Box::new(stub::StubBackend::new())
     }

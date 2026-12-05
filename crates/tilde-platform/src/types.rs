@@ -61,7 +61,6 @@ pub enum KeyFocus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DisplayServer {
-    Windows,
     X11,
     Wayland,
     Macos,

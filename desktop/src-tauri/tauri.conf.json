@@ -12,11 +12,20 @@
   "app": {
     "windows": [
       {
+        "label": "settings",
+        "title": "Tilde Settings",
+        "url": "index.html?surface=settings&tab=agents",
+        "width": 720,
+        "height": 520,
+        "resizable": true,
+        "visible": true
+      },
+      {
         "label": "hud",
-        "title": "Tilde",
+        "title": "Tilde HUD",
         "url": "index.html?surface=hud",
-        "width": 440,
-        "height": 64,
+        "width": 520,
+        "height": 68,
         "resizable": false,
         "decorations": false,
         "transparent": true,
@@ -25,13 +34,30 @@
         "visible": false
       },
       {
-        "label": "settings",
-        "title": "Tilde Settings",
-        "url": "index.html?surface=settings&tab=agents",
-        "width": 720,
-        "height": 520,
+        "label": "overlay",
+        "title": "Tilde Overlay",
+        "url": "index.html?surface=overlay",
+        "width": 1280,
+        "height": 800,
         "resizable": true,
-        "visible": true
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false
+      },
+      {
+        "label": "drawing",
+        "title": "Tilde Drawing",
+        "url": "index.html?surface=drawing",
+        "width": 1280,
+        "height": 800,
+        "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false
       }
     ],
     "security": {
@@ -40,11 +66,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["msi", "nsis", "deb", "appimage"],
+    "targets": ["deb", "appimage"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
-      "icons/icon.ico",
       "icons/icon.png"
     ]
   }

@@ -324,12 +324,11 @@ async fn mcp_initialize_start_finish_and_http_roundtrip() {
 }
 
 #[test]
-fn installer_handles_windows_and_linux_paths() {
-    for os in [TargetOs::Linux, TargetOs::Windows] {
+fn installer_handles_linux_and_macos_paths() {
+    for os in [TargetOs::Linux, TargetOs::Macos] {
         let tmp = tempfile::tempdir().unwrap();
         let cfg = InstallConfig {
             home: tmp.path().to_path_buf(),
-            appdata: Some(tmp.path().join("AppData/Roaming")),
             mcp_url: "http://127.0.0.1:4193/mcp".into(),
             bearer_token: "tok123".into(),
             os,

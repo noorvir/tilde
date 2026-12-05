@@ -6,7 +6,9 @@ export function CommentBox() {
 
   async function submit() {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      return;
+    }
     await api.addNote({
       comment: trimmed,
       chip: "Note",

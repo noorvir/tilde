@@ -9,11 +9,13 @@ export function BrowserWindow() {
   function go(ev: React.FormEvent) {
     ev.preventDefault();
     const trimmed = address.trim();
-    if (!trimmed) return;
-    const normalized =
-      trimmed.startsWith("http://") || trimmed.startsWith("https://")
-        ? trimmed
-        : `https://${trimmed}`;
+    if (!trimmed) {
+      return;
+    }
+
+    const hasScheme = trimmed.startsWith("http://") || trimmed.startsWith("https://");
+    const normalized = hasScheme ? trimmed : `https://${trimmed}`;
+
     setCurrentUrl(normalized);
     const url = new URL(window.location.href);
     url.searchParams.set("surface", "browser");
@@ -24,12 +26,15 @@ export function BrowserWindow() {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: 8, gap: 8 }}>
       <form onSubmit={go} style={{ display: "flex", gap: 8 }}>
-        <label htmlFor="browser-url" className="btn-label hidden-for-spinner" style={{ position: "absolute" }}>
+        <label htmlFor="browser-url" className="sr-only">
           Page URL
         </label>
         <input
           id="browser-url"
-          type="url"
+          type="text"
+          inputMode="url"
+          spellCheck={false}
+          autoComplete="off"
           value={address}
           onChange={(e) => setAddress(e.target.value)}
           placeholder="http://localhost:3000"

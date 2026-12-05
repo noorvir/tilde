@@ -4,6 +4,7 @@ import { api, type UiSnapshot } from "../ipc";
 export function PreviewCard() {
   const [snap, setSnap] = useState<UiSnapshot | null>(null);
   const [index, setIndex] = useState(0);
+  const [draft, setDraft] = useState("");
 
   useEffect(() => {
     void api.getState().then(setSnap);
@@ -17,12 +18,29 @@ export function PreviewCard() {
   const notes = snap?.notes ?? [];
   const current = notes[index];
 
+  useEffect(() => {
+    setDraft(current?.comment ?? "");
+  }, [current?.id, current?.comment]);
+
   if (!current) {
     return (
       <div style={{ padding: 16, color: "var(--muted)" }}>
         No annotations in this session.
       </div>
     );
+  }
+
+  const isDirty = draft !== current.comment;
+
+  async function saveDraft() {
+    if (!current) {
+      return;
+    }
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      return;
+    }
+    await api.updateNoteComment(current.id, trimmed);
   }
 
   return (
@@ -33,7 +51,11 @@ export function PreviewCard() {
             {index + 1} / {notes.length} {current.chip}
           </strong>
           <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" disabled={index <= 0} onClick={() => setIndex((i) => Math.max(0, i - 1))}>
+            <button
+              type="button"
+              disabled={index <= 0}
+              onClick={() => setIndex((i) => Math.max(0, i - 1))}
+            >
               Previous
             </button>
             <button
@@ -50,10 +72,19 @@ export function PreviewCard() {
         </label>
         <textarea
           id="preview-comment"
-          value={current.comment}
-          onChange={(e) => void api.updateNoteComment(current.id, e.target.value)}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+              e.preventDefault();
+              void saveDraft();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              setDraft(current.comment);
+            }
+          }}
         />
-        <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
           <button
             type="button"
             className="danger"
@@ -64,9 +95,19 @@ export function PreviewCard() {
           >
             Delete
           </button>
-          <button type="button" onClick={() => void api.dispatchFlow("closePreview")}>
-            Close
-          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            {isDirty && (
+              <button type="button" onClick={() => setDraft(current.comment)}>
+                Discard
+              </button>
+            )}
+            <button type="button" className="primary" onClick={() => void saveDraft()}>
+              Save
+            </button>
+            <button type="button" onClick={() => void api.dispatchFlow("closePreview")}>
+              Close
+            </button>
+          </div>
         </div>
       </div>
     </div>
