@@ -34,7 +34,7 @@ pub struct PickedElement {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum RecordingSource {
     Screen { display_id: String, name: String },
     Window { window_id: u64, title: String },

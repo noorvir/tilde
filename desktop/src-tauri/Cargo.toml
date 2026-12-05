@@ -6,6 +6,9 @@ edition.workspace = true
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
 [dependencies]
 rand = "0.8"
 serde = { version = "1", features = ["derive"] }

@@ -14,3 +14,5 @@ desktop/dist/
 desktop/public/drawing/
 desktop/src-tauri/gen/
 proxy/dist/
+__pycache__/
+*.pyc

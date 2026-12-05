@@ -162,17 +162,27 @@ fn sync_windows(app: &tauri::AppHandle, snap: &UiSnapshot) {
     let show_overlay = is_open && snap.mode == "annotating" && !snap.is_drawing && !snap.is_paused;
     let show_drawing = is_open && snap.is_drawing && !snap.is_paused;
 
-    if let Some(hud) = app.get_webview_window("hud") {
-        if is_open {
-            let _ = hud.show();
-        } else {
-            let _ = hud.hide();
-        }
-    }
+    let display_size = app
+        .state::<AppState>()
+        .backend
+        .list_displays()
+        .ok()
+        .and_then(|d| d.into_iter().next())
+        .map(|d| (d.frame.width.round() as u32, d.frame.height.round() as u32))
+        .unwrap_or((1280, 800));
 
     if let Some(overlay) = app.get_webview_window("overlay") {
         if show_overlay {
+            // Avoid exact screen size so X11 window managers do not promote the overlay into
+            // the EWMH fullscreen layer above the always-on-top HUD.
+            let overlay_h = display_size.1.saturating_sub(1).max(1);
+            let _ = overlay.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(0, 0)));
+            let _ = overlay.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
+                display_size.0,
+                overlay_h,
+            )));
             let _ = overlay.show();
+            let _ = overlay.set_focus();
         } else {
             let _ = overlay.hide();
         }
@@ -180,9 +190,27 @@ fn sync_windows(app: &tauri::AppHandle, snap: &UiSnapshot) {
 
     if let Some(drawing) = app.get_webview_window("drawing") {
         if show_drawing {
+            let drawing_h = display_size.1.saturating_sub(1).max(1);
+            let _ = drawing.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(0, 0)));
+            let _ = drawing.set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
+                display_size.0,
+                drawing_h,
+            )));
             let _ = drawing.show();
+            let _ = drawing.set_focus();
         } else {
             let _ = drawing.hide();
+        }
+    }
+
+    if let Some(hud) = app.get_webview_window("hud") {
+        if is_open {
+            let hud_x = ((display_size.0 as i32) - 600).max(16) / 2;
+            let _ = hud.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(hud_x, 12)));
+            let _ = hud.set_always_on_top(true);
+            let _ = hud.show();
+        } else {
+            let _ = hud.hide();
         }
     }
 }
@@ -331,7 +359,7 @@ fn delete_note(app: tauri::AppHandle, state: State<'_, AppState>, id: String) ->
 }
 
 #[tauri::command]
-fn send_session(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
+async fn send_session(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<String, String> {
     let active = state
         .store
         .active()
@@ -347,6 +375,15 @@ fn send_session(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Str
     if drafts.is_empty() {
         return Err("No finished annotations to send".into());
     }
+
+    // Hide Tilde's own overlays before capturing so X11 root capture excludes Tilde chrome.
+    for label in ["overlay", "drawing", "hud"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.hide();
+        }
+    }
+    #[cfg(target_os = "linux")]
+    tokio::time::sleep(std::time::Duration::from_millis(180)).await;
 
     let annotations: Vec<Annotation> = drafts
         .into_iter()
@@ -536,9 +573,8 @@ pub fn run() {
         .block_on(LoopbackMcpHttp::bind(requested_port, mcp))
         .expect("bind loopback MCP server");
     let port = http.port();
-    write_server_descriptor(&state_dir(&home), port, &token);
-    rt.spawn(http.serve());
-
+    let descriptor_dir = state_dir(&home);
+    let descriptor_token = token.clone();
     let notifier = store.change_notifier();
     let state = AppState {
         store,
@@ -573,6 +609,10 @@ pub fn run() {
                     let _ = handle.emit("tilde:state", &snap);
                 }
             });
+
+            // Start serving MCP and publish server.json only after the session watcher is live.
+            rt_handle.spawn(http.serve());
+            write_server_descriptor(&descriptor_dir, port, &descriptor_token);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
