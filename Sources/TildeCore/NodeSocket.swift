@@ -104,12 +104,12 @@ public final class NodeSocket: @unchecked Sendable {
                     guard !line.allSatisfy({ $0 == 0x20 || $0 == 0x0D }) else {
                         continue
                     }
-                    guard let message = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else {
+                    guard let message = JSONRPCRequest.parse(line) else {
                         self.send(MCPServer.parseError, on: connection, session: session)
                         continue
                     }
                     // tproxy's id, before any other line: its session, if it had one.
-                    if message["method"] as? String == "tproxy/connect", let proxy = (message["params"] as? [String: Any])?["id"] as? String {
+                    if message.method == "tproxy/connect", let proxy = message.params?["id"]?.stringValue {
                         session.proxy = proxy
                         session.id = self.proxySessions.last { $0.proxy == proxy }?.session
                         continue
@@ -166,8 +166,8 @@ public final class NodeSocket: @unchecked Sendable {
     }
 
     /// A call over the limit gets an error at once; a notification over it is dropped.
-    @MainActor private func refuse(_ message: [String: Any], on connection: NWConnection, session: Session) {
-        guard let id = message["id"], !(id is NSNull) else {
+    @MainActor private func refuse(_ message: JSONRPCRequest, on connection: NWConnection, session: Session) {
+        guard let id = message.id, id != .null else {
             return
         }
         let reply = MCPServer.error(id: id, code: -32000, message: "Too many calls at once from this machine. Call again when one has returned.")

@@ -149,7 +149,7 @@ struct NoteLink {
 
 /// Shapes after an edit, and what their label is attached to now.
 struct ShapeEdit {
-    let shapes: [[String: Any]]
+    let shapes: [JSONObject]
     let bounds: CGRect
     let link: NoteLink
 }

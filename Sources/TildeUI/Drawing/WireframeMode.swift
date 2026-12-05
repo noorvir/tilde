@@ -143,8 +143,13 @@ final class WireframeMode: ObservableObject {
         sentSnaps = nil
     }
 
+    private struct WireframeConfig: Encodable {
+        let tool: String
+        let icons: [String: String]
+    }
+
     private func sendTool() {
-        canvas.setWireframe(DrawingPanel.json(["tool": tool ?? "", "icons": Self.icons]))
+        canvas.setWireframe(DrawingPanel.json(WireframeConfig(tool: tool ?? "", icons: Self.icons)))
     }
 
     /// Each tool's symbol as a white PNG, for the kind menu in a component's chip, so that it
@@ -339,17 +344,24 @@ final class WireframeMode: ObservableObject {
 
     /// The components for the report: relative to `origin`, the top left of their window or
     /// of the screen, with what the pictures show.
-    nonisolated static func report(of shapes: [[String: Any]], origin: CGPoint, isOnWindow: Bool) -> String {
-        let encoded = DrawingShapes.encode(shapes, origin: origin, element: nil)
-        var report = (try? JSONSerialization.jsonObject(with: Data(encoded.utf8))) as? [String: Any] ?? [:]
-        report["wireframe"] = "A wireframe of the change: the image shows it drawn over the screen, the context image the screen under it. A component's comment, where it has one, is what the user said about it."
-        report["originIs"] = isOnWindow ? "window" : "screen"
-        return DrawingPanel.json(report)
+    nonisolated static func report(of shapes: [JSONObject], origin: CGPoint, isOnWindow: Bool) -> String {
+        let relative = shapes.map { shape -> JSONObject in
+            var moved = DrawingShapes.moved(shape, by: CGVector(dx: -origin.x, dy: -origin.y))
+            moved["id"] = nil
+            return moved
+        }
+        let payload = DrawingShapes.ReportPayload(
+            origin: [origin.x, origin.y],
+            shapes: relative,
+            wireframe: "A wireframe of the change: the image shows it drawn over the screen, the context image the screen under it. A component's comment, where it has one, is what the user said about it.",
+            originIs: isOnWindow ? "window" : "screen"
+        )
+        return DrawingPanel.json(payload)
     }
 
     /// A wireframe note's components, as its report has them.
     struct Saved {
-        let shapes: [[String: Any]]
+        let shapes: [JSONObject]
         /// The top left of the window or the screen that the components are from.
         let origin: CGPoint
         let isOnWindow: Bool
@@ -357,14 +369,15 @@ final class WireframeMode: ObservableObject {
         /// Nil when the note is not of a wireframe.
         init?(_ draft: Draft) {
             guard case .drawing(let json) = draft.annotation.target,
-                  let report = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any], report["wireframe"] != nil,
-                  let shapes = report["shapes"] as? [[String: Any]], let origin = report["origin"] as? [Double], origin.count == 2
+                  let report = try? JSONDecoder().decode(DrawingShapes.ReportPayload.self, from: Data(json.utf8)),
+                  report.wireframe != nil,
+                  report.origin.count == 2
             else {
                 return nil
             }
-            self.shapes = shapes
-            self.origin = CGPoint(x: origin[0], y: origin[1])
-            isOnWindow = report["originIs"] as? String == "window"
+            shapes = report.shapes
+            origin = CGPoint(x: report.origin[0], y: report.origin[1])
+            isOnWindow = report.originIs == "window"
         }
     }
 

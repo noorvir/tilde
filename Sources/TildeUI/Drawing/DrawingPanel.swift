@@ -1,4 +1,5 @@
 import AppKit
+import TildeCore
 
 /// Drawing on the screen: a transparent canvas above the overlay, one for each screen drawn on.
 /// A shape is on it only while its comment is open; the note that remains is a label on an element.
@@ -6,7 +7,7 @@ import AppKit
 final class DrawingPanel {
     struct Drawing {
         /// In points from the top left of the screen of its canvas.
-        let shapes: [[String: Any]]
+        let shapes: [JSONObject]
         let ids: [String]
         /// In Quartz screen coordinates.
         let bounds: CGRect
@@ -167,10 +168,16 @@ final class DrawingPanel {
         func values(_ rect: CGRect) -> [Double] {
             [rect.minX - origin.x, rect.minY - origin.y, rect.width, rect.height]
         }
-        let targets: [String: Any] = [
-            "rects": rects.map(values), "containers": containers.map(values),
-            "window": window.map(values) ?? NSNull(), "screen": screen.map(values) ?? NSNull(),
-        ]
+        struct SnapTargets: Encodable {
+            let rects: [[Double]]
+            let containers: [[Double]]
+            let window: [Double]?
+            let screen: [Double]?
+        }
+        let targets = SnapTargets(
+            rects: rects.map(values), containers: containers.map(values),
+            window: window.map(values), screen: screen.map(values)
+        )
         active.run("setSnapTargets(\(Self.json(targets)))")
     }
 
@@ -187,17 +194,21 @@ final class DrawingPanel {
 
     /// A wireframe note's shapes, as its report has them, from `origin` in Quartz screen
     /// coordinates.
-    func restoreWireframe(shapes: [[String: Any]], origin: CGPoint) {
+    func restoreWireframe(shapes: [JSONObject], origin: CGPoint) {
         guard let active else {
             return
         }
+        struct RestoreState: Encodable {
+            let shapes: [JSONObject]
+            let origin: [Double]
+        }
         let canvasOrigin = active.frame.flipped.origin
-        let state: [String: Any] = ["shapes": shapes, "origin": [origin.x - canvasOrigin.x, origin.y - canvasOrigin.y]]
+        let state = RestoreState(shapes: shapes, origin: [origin.x - canvasOrigin.x, origin.y - canvasOrigin.y])
         active.restoredWireframe = Self.json(state)
     }
 
     /// The shapes with these ids, wherever they are.
-    func shapes(_ ids: [String]) async -> [[String: Any]] {
+    func shapes(_ ids: [String]) async -> [JSONObject] {
         for canvas in canvases {
             let shapes = await canvas.shapes(ids)
             if !shapes.isEmpty {
@@ -258,7 +269,8 @@ final class DrawingPanel {
         return canvas
     }
 
-    nonisolated static func json(_ value: Any) -> String {
-        (try? JSONSerialization.data(withJSONObject: value)).map { String(decoding: $0, as: UTF8.self) } ?? "[]"
+    nonisolated static func json<T: Encodable>(_ value: T) -> String {
+        let data = JSONValue.encodeData(value)
+        return data.isEmpty ? "[]" : String(decoding: data, as: UTF8.self)
     }
 }

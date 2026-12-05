@@ -1,4 +1,5 @@
 import Foundation
+import TildeCore
 
 /// How wireframe components look, for all of them: Tilde's settings, which a change applies at
 /// once to an open wireframe.
@@ -88,8 +89,8 @@ struct WireframeLook: Equatable {
     }
 
     /// What the canvas's page draws with; the blur is Tilde's own.
-    var pageValues: [String: Any] {
-        ["style": style.rawValue, "fill": fill, "fade": fade, "colours": colours.rawValue]
+    var pageValues: JSONObject {
+        ["style": .string(style.rawValue), "fill": .double(fill), "fade": .double(fade), "colours": .string(colours.rawValue)]
     }
 
     var pageJSON: String {

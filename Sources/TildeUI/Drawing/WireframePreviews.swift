@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TildeCore
 import WebKit
 
 /// Pictures of wireframe components for Settings: a tile for each style, with one card drawn in
@@ -80,7 +81,7 @@ final class WireframePreviews: ObservableObject {
     }
 
     /// One card with its label, in the middle of the tile.
-    private static let card: [String: Any] = [
+    private static let card: JSONObject = [
         "type": "card", "rect": [52, 51, 136, 64], "label": "Card", "borders": ["top", "right", "bottom", "left"],
     ]
 
@@ -146,23 +147,26 @@ final class WireframePicturePage {
     /// `shapes`, as a report has them, in `look`, the first in `state`, over `app` as the blur
     /// and the fade show it under the components: the top left `size` of the page, at two
     /// pixels per point.
-    func picture(of shapes: [[String: Any]], look: WireframeLook, state: String, over app: CGImage, size: CGSize) async throws -> CGImage {
+    func picture(of shapes: [JSONObject], look: WireframeLook, state: String, over app: CGImage, size: CGSize) async throws -> CGImage {
         // A free text has nothing under it blurred.
-        let under = shapes.filter { $0["filled"] as? Bool != false && $0["type"] as? String != "text" }.compactMap { shape -> UnderBlurView.Shape? in
-            guard let rect = (shape["rect"] as? [NSNumber])?.map(\.doubleValue), rect.count == 4 else {
+        let under = shapes.filter { $0["filled"]?.boolValue != false && $0["type"]?.stringValue != "text" }.compactMap { shape -> UnderBlurView.Shape? in
+            guard let rect = shape["rect"]?.doubles, rect.count == 4 else {
                 return nil
             }
-            return UnderBlurView.Shape(rect: CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3]), isEllipse: shape["type"] as? String == "ellipse")
+            return UnderBlurView.Shape(rect: CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3]), isEllipse: shape["type"]?.stringValue == "ellipse")
         }
         let screen = UnderBlurView.screen(app, blurredUnder: under, radius: look.blur, size: size)
         guard let png = NSBitmapImageRep(cgImage: screen).representation(using: .png, properties: [:]) else {
             throw Failed(reason: "no background")
         }
-        let preview: [String: Any] = [
-            "look": look.pageValues, "shapes": shapes, "state": state,
-            "background": "data:image/png;base64,\(png.base64EncodedString())", "size": [size.width, size.height],
+        let preview: JSONValue = [
+            "look": .object(look.pageValues),
+            "shapes": .array(shapes.map(JSONValue.object)),
+            "state": .string(state),
+            "background": .string("data:image/png;base64,\(png.base64EncodedString())"),
+            "size": [.double(size.width), .double(size.height)],
         ]
-        _ = try await webView.callAsyncJavaScript("await window.tildeDraw.showPreview(preview)", arguments: ["preview": preview], contentWorld: .page)
+        _ = try await webView.callAsyncJavaScript("await window.tildeDraw.showPreview(preview)", arguments: ["preview": preview.anyObject], contentWorld: .page)
         // WebKit paints a pattern, such as Hatched's lines, a moment after the page changes.
         try await Task.sleep(for: .milliseconds(40))
 

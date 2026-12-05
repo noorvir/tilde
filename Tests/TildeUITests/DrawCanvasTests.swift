@@ -1,6 +1,7 @@
 @testable import TildeUI
 import AppKit
 import Testing
+import TildeCore
 
 /// Draw mode on the drawing canvas's page: the arrow that a click starts, a shape that is
 /// edited while its comment is open, and snapping to the element under the pointer. The page
@@ -20,12 +21,12 @@ struct DrawCanvasTests {
         page.messages.filter { $0 == "group" }.count
     }
 
-    private func rect(of shape: [String: Any]?) -> [Double]? {
-        (shape?["rect"] as? [NSNumber])?.map(\.doubleValue)
+    private func rect(of shape: JSONObject?) -> [Double]? {
+        shape?["rect"]?.doubles
     }
 
-    private func point(_ shape: [String: Any]?, _ key: String) -> [Double]? {
-        (shape?[key] as? [NSNumber])?.map(\.doubleValue)
+    private func point(_ shape: JSONObject?, _ key: String) -> [Double]? {
+        shape?[key]?.doubles
     }
 
     /// The page loads and Excalidraw is ready, with no script error.
@@ -43,10 +44,10 @@ struct DrawCanvasTests {
         try await page.wait { self.groupMessages() == 1 }
         let shapes = try await page.rawShapes()
         #expect(shapes.count == 1)
-        #expect(shapes.first?["type"] as? String == "arrow")
+        #expect(shapes.first?["type"]?.stringValue == "arrow")
         #expect(point(shapes.first, "from") == [200, 150])
         #expect(point(shapes.first, "to") == [440, 270])
-        #expect(shapes.first?["color"] as? String == "#2F76FF")
+        #expect(shapes.first?["color"]?.stringValue == "#2F76FF")
     }
 
     /// ↩ right after a release, before Tilde hears of the group, still ends the group: the page
@@ -79,7 +80,7 @@ struct DrawCanvasTests {
     @Test func escThrowsAwayTheArrowThatAClickStarted() async throws {
         try await page.draw("setTool('arrow')")
         try await page.click(CGPoint(x: 200, y: 150))
-        #expect(try await page.rawShapes().first?["type"] as? String == "arrow")
+        #expect(try await page.rawShapes().first?["type"]?.stringValue == "arrow")
         #expect(groupMessages() == 0, "\(page.messages)")
 
         #expect(try await page.press("Escape"))

@@ -70,27 +70,32 @@ public final class MCPServer {
     private var savedClients: [SavedClient] = []
 
     private func saveClients() {
-        guard let clientsFile, let data = try? JSONEncoder().encode(savedClients) else {
+        guard let clientsFile else {
             return
         }
-        try? FileManager.default.createDirectory(at: clientsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: clientsFile, options: .atomic)
+        do {
+            let data = try JSONEncoder().encode(savedClients)
+            try FileManager.default.createDirectory(at: clientsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: clientsFile, options: .atomic)
+        } catch {
+            log.error("could not save MCP clients: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// Answers one JSON-RPC message, whatever carried it.
-    func receive(_ message: [String: Any], from caller: Caller) async -> Reply {
-        guard let id = message["id"], let method = message["method"] as? String else {
+    func receive(_ message: JSONRPCRequest, from caller: Caller) async -> Reply {
+        guard let id = message.id, let method = message.method else {
             return .none
         }
-        let params = message["params"] as? [String: Any] ?? [:]
+        let params = message.params ?? [:]
 
         switch method {
         case "initialize":
             return initialize(id: id, params: params, node: caller.node)
         case "ping":
-            return .message(result(id: id, [:]))
+            return .message(result(id: id, JSONObject()))
         case "tools/list":
-            return .message(result(id: id, ["tools": tools]))
+            return .message(result(id: id, ToolsListResult(tools: tools)))
         case "tools/call":
             let call: ToolCall
             do {
@@ -100,19 +105,19 @@ public final class MCPServer {
             }
 
             let client = client(for: caller)
-            if let token = (params["_meta"] as? [String: Any])?["progressToken"], call.waitsForUser {
+            if let token = params["_meta"]?.objectValue?["progressToken"], call.waitsForUser {
                 return .stream(progressStream(id: id, call: call, client: client, progressToken: token))
             }
             let content = await run(call, for: client)
             return .message(result(id: id, content))
         case "resources/list":
-            return .message(result(id: id, ["resources": resources(for: caller.node)]))
+            return .message(result(id: id, ResourcesListResult(resources: resources(for: caller.node))))
         case "resources/read":
-            let uri = params["uri"] as? String ?? ""
+            let uri = params["uri"]?.stringValue ?? ""
             guard let contents = readResource(uri, node: caller.node) else {
                 return .message(Self.error(id: id, code: -32002, message: "Resource not found: \(uri)"))
             }
-            return .message(result(id: id, ["contents": contents]))
+            return .message(result(id: id, ResourceReadResult(contents: contents)))
         default:
             return .message(Self.error(id: id, code: -32601, message: "Method not found: \(method)"))
         }
@@ -130,21 +135,21 @@ public final class MCPServer {
 
     /// The JSON-RPC error for a message that is not a JSON object.
     nonisolated static var parseError: Data {
-        error(id: NSNull(), code: -32700, message: "Parse error")
+        error(id: .null, code: -32700, message: "Parse error")
     }
 
-    nonisolated static func error(id: Any, code: Int, message: String) -> Data {
-        encoded(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]])
+    nonisolated static func error(id: JSONValue, code: Int, message: String) -> Data {
+        JSONValue.encodeData(ErrorResponse(id: id, error: ErrorBody(code: code, message: message)))
     }
 
     // MARK: - Methods
 
-    private func initialize(id: Any, params: [String: Any], node: String?) -> Reply {
-        let requested = params["protocolVersion"] as? String ?? ""
+    private func initialize(id: JSONValue, params: JSONObject, node: String?) -> Reply {
+        let requested = params["protocolVersion"]?.stringValue ?? ""
         let version = supportedVersions.contains(requested) ? requested : supportedVersions.last!
 
-        let info = params["clientInfo"] as? [String: Any] ?? [:]
-        let name = info["title"] as? String ?? info["name"] as? String ?? "Agent"
+        let info = params["clientInfo"]?.objectValue ?? [:]
+        let name = info["title"]?.stringValue ?? info["name"]?.stringValue ?? "Agent"
         let sessionID = UUID().uuidString
         let display = Self.displayName(forClient: name)
         // Lets new harness names be added to the list.
@@ -154,20 +159,20 @@ public final class MCPServer {
         savedClients.removeFirst(max(0, savedClients.count - Self.keptClients))
         saveClients()
 
-        let body = result(id: id, [
-            "protocolVersion": version,
+        let body = result(id: id, InitializeResult(
+            protocolVersion: version,
             // No list-changed notifications: replies are per request, so the server cannot push.
-            "capabilities": ["tools": [:], "resources": [:]],
-            "serverInfo": ["name": "tilde", "version": "0.2.0"],
-            "instructions": tildeSkillBody,
-        ])
+            capabilities: Capabilities(),
+            serverInfo: ServerInfo(name: "tilde", version: "0.2.0"),
+            instructions: tildeSkillBody
+        ))
         return .message(body, session: sessionID)
     }
 
     // MARK: - Progress
 
     /// Runs the tool call and gives a progress notification every 2 s until it returns.
-    private func progressStream(id: Any, call: ToolCall, client: Client, progressToken: Any) -> AsyncStream<Data> {
+    private func progressStream(id: JSONValue, call: ToolCall, client: Client, progressToken: JSONValue) -> AsyncStream<Data> {
         let (stream, continuation) = AsyncStream<Data>.makeStream()
 
         let ticker = Task {
@@ -175,12 +180,10 @@ public final class MCPServer {
             while !Task.isCancelled {
                 let waited = call.waitedSession.flatMap(store.session).flatMap { $0.node == client.node ? $0 : nil }
                 let session = waited ?? store.active
-                let notification: [String: Any] = [
-                    "jsonrpc": "2.0",
-                    "method": "notifications/progress",
-                    "params": ["progressToken": progressToken, "progress": progress, "message": progressMessage(notes: session?.noteCount ?? 0)],
-                ]
-                continuation.yield(Self.encoded(notification))
+                let notification = ProgressNotification(
+                    params: ProgressParams(progressToken: progressToken, progress: progress, message: progressMessage(notes: session?.noteCount ?? 0))
+                )
+                continuation.yield(JSONValue.encodeData(notification))
                 progress += 1
                 try? await Task.sleep(for: .seconds(2))
             }
@@ -214,41 +217,42 @@ public final class MCPServer {
 
     /// Sent feedback as resources, for clients that attach resources (for example with "@"):
     /// `tilde://feedback/latest` and one per recent batch of the caller's machine.
-    private func resources(for node: String?) -> [[String: Any]] {
+    private func resources(for node: String?) -> [ResourceInfo] {
         let folders = reportFolders(for: node, limit: 10)
         guard !folders.isEmpty else {
             return []
         }
 
-        let latest: [String: Any] = [
-            "uri": "tilde://feedback/latest",
-            "name": "latest",
-            "title": "Latest Tilde feedback",
-            "description": "The annotations and screenshots the user sent most recently.",
-            "mimeType": "text/markdown",
-        ]
-        let batches = folders.map { folder -> [String: Any] in
-            [
-                "uri": "tilde://feedback/\(folder.lastPathComponent)",
-                "name": folder.lastPathComponent,
-                "title": "Tilde feedback \(batchTitle(folder))",
-                "description": "Tilde feedback \(batchTitle(folder))",
-                "mimeType": "text/markdown",
-            ]
+        let latest = ResourceInfo(
+            uri: "tilde://feedback/latest",
+            name: "latest",
+            title: "Latest Tilde feedback",
+            description: "The annotations and screenshots the user sent most recently.",
+            mimeType: "text/markdown"
+        )
+        let batches = folders.map { folder in
+            let title = "Tilde feedback \(batchTitle(folder))"
+            return ResourceInfo(
+                uri: "tilde://feedback/\(folder.lastPathComponent)",
+                name: folder.lastPathComponent,
+                title: title,
+                description: title,
+                mimeType: "text/markdown"
+            )
         }
         return [latest] + batches
     }
 
     /// The report as text, then each screenshot as a PNG blob, in report order.
-    private func readResource(_ uri: String, node: String?) -> [[String: Any]]? {
+    private func readResource(_ uri: String, node: String?) -> [ResourceContent]? {
         let prefix = "tilde://feedback/"
         guard uri.hasPrefix(prefix), let saved = savedReport(String(uri.dropFirst(prefix.count)), node: node) else {
             return nil
         }
 
-        var contents: [[String: Any]] = [["uri": uri, "mimeType": "text/markdown", "text": saved.report]]
+        var contents: [ResourceContent] = [.text(uri: uri, mimeType: "text/markdown", text: saved.report)]
         for (name, data) in saved.images {
-            contents.append(["uri": "\(uri)/\(name)", "mimeType": "image/png", "blob": data.base64EncodedString()])
+            contents.append(.blob(uri: "\(uri)/\(name)", mimeType: "image/png", blob: data.base64EncodedString()))
         }
         return contents
     }
@@ -303,28 +307,20 @@ public final class MCPServer {
     }
 
     /// The report, then each annotation's close-up and context image after its caption.
-    private func feedbackContent(_ feedback: Feedback, folder: URL?) -> [[String: Any]] {
-        var content = [textBlock(reportText(for: feedback, folder: folder))]
+    private func feedbackContent(_ feedback: Feedback, folder: URL?) -> [ContentBlock] {
+        var content: [ContentBlock] = [.text(reportText(for: feedback, folder: folder))]
         for (index, annotation) in feedback.annotations.enumerated() {
             let labelled = [(closeUpLabel(index + 1), annotation.image), (contextLabel(index + 1), annotation.contextImage)]
             for case let (label, image?) in labelled {
-                content.append(textBlock(label))
-                content.append(imageBlock(image))
+                content.append(.text(label))
+                content.append(.image(image.base64EncodedString()))
             }
         }
         return content
     }
 
-    private func textBlock(_ value: String) -> [String: Any] {
-        ["type": "text", "text": value]
-    }
-
-    private func imageBlock(_ data: Data) -> [String: Any] {
-        ["type": "image", "data": data.base64EncodedString(), "mimeType": "image/png"]
-    }
-
-    private var tools: [[String: Any]] {
-        let waitSeconds: [String: Any] = [
+    private var tools: [JSONObject] {
+        let waitSeconds: JSONValue = [
             "type": "number",
             "description": "How long to wait for the user before returning (0–600, default 45).",
         ]
@@ -388,35 +384,35 @@ public final class MCPServer {
         private static let defaultWaitSeconds = 45.0
         private static let maxWaitSeconds = 600.0
 
-        init(_ params: [String: Any]) throws(Invalid) {
-            let name = params["name"] as? String ?? ""
-            let arguments = params["arguments"] as? [String: Any] ?? [:]
-            let waitSeconds = min(max(arguments["wait_seconds"] as? Double ?? Self.defaultWaitSeconds, 0), Self.maxWaitSeconds)
+        init(_ params: JSONObject) throws(Invalid) {
+            let name = params["name"]?.stringValue ?? ""
+            let arguments = params["arguments"]?.objectValue ?? [:]
+            let waitSeconds = min(max(arguments["wait_seconds"]?.doubleValue ?? Self.defaultWaitSeconds, 0), Self.maxWaitSeconds)
 
             switch name {
             case "start_annotation":
                 var url: URL?
-                if let text = arguments["url"] as? String {
+                if let text = arguments["url"]?.stringValue {
                     guard let parsed = URL(string: text), ["http", "https"].contains(parsed.scheme?.lowercased()) else {
                         throw Invalid(message: "Invalid url: \(text). Use an http or https address.")
                     }
                     url = parsed
                 }
 
-                let context = arguments["context"] as? String ?? "window"
+                let context = arguments["context"]?.stringValue ?? "window"
                 guard context == "window" || context == "none" else {
                     throw Invalid(message: "Invalid context: \(context). Use \"window\" or \"none\".")
                 }
                 self = .start(url: url, capturesContext: context == "window", waitSeconds: waitSeconds)
 
             case "wait_for_annotation":
-                guard let session = arguments["session_id"] as? String else {
+                guard let session = arguments["session_id"]?.stringValue else {
                     throw Invalid(message: "session_id is required")
                 }
                 self = .wait(session: session, waitSeconds: waitSeconds)
 
             case "get_report":
-                self = .report(id: arguments["id"] as? String ?? "")
+                self = .report(id: arguments["id"]?.stringValue ?? "")
 
             default:
                 throw Invalid(message: "Unknown tool: \(name)")
@@ -441,7 +437,7 @@ public final class MCPServer {
         }
     }
 
-    private func run(_ call: ToolCall, for client: Client) async -> [String: Any] {
+    private func run(_ call: ToolCall, for client: Client) async -> ToolResult {
         switch call {
         case .start(let url, let capturesContext, let waitSeconds):
             let session = store.start(client: client.name, node: client.node, url: url, capturesContext: capturesContext)
@@ -456,12 +452,12 @@ public final class MCPServer {
             guard let saved = savedReport(id, node: client.node) else {
                 return toolError("No Tilde report with id \(id)")
             }
-            let images = saved.images.flatMap { [textBlock($0.name), imageBlock($0.data)] }
-            return ["content": [textBlock(saved.report)] + images]
+            let images = saved.images.flatMap { [ContentBlock.text($0.name), .image($0.data.base64EncodedString())] }
+            return ToolResult(content: [.text(saved.report)] + images)
         }
     }
 
-    private func toolResult(sessionID: String, state: SessionStore.State?) -> [String: Any] {
+    private func toolResult(sessionID: String, state: SessionStore.State?) -> ToolResult {
         guard let state else {
             return toolError("Unknown session_id: \(sessionID)")
         }
@@ -474,7 +470,7 @@ public final class MCPServer {
         case .cancelled:
             return text("The user cancelled the annotation session \(sessionID) without sending feedback.")
         case .sent(let feedback, let folder):
-            return ["content": feedbackContent(withSavedImages(feedback, in: folder), folder: folder)]
+            return ToolResult(content: feedbackContent(withSavedImages(feedback, in: folder), folder: folder))
         }
     }
 
@@ -535,19 +531,118 @@ public final class MCPServer {
         return known.first { lowercased.contains($0.match) }?.name
     }
 
-    private func text(_ value: String) -> [String: Any] {
-        ["content": [["type": "text", "text": value]]]
+    private func text(_ value: String) -> ToolResult {
+        ToolResult(content: [.text(value)])
     }
 
-    private func toolError(_ message: String) -> [String: Any] {
-        ["content": [["type": "text", "text": message]], "isError": true]
+    private func toolError(_ message: String) -> ToolResult {
+        ToolResult(content: [.text(message)], isError: true)
     }
 
-    private func result(id: Any, _ value: [String: Any]) -> Data {
-        Self.encoded(["jsonrpc": "2.0", "id": id, "result": value])
+    private func result<T: Encodable>(id: JSONValue, _ value: T) -> Data {
+        JSONValue.encodeData(ResultResponse(id: id, result: value))
     }
 
-    private nonisolated static func encoded(_ message: [String: Any]) -> Data {
-        (try? JSONSerialization.data(withJSONObject: message)) ?? Data()
+    // MARK: - Wire types
+
+    private struct ResultResponse<T: Encodable>: Encodable {
+        let jsonrpc = "2.0"
+        let id: JSONValue
+        let result: T
+    }
+
+    private struct ErrorResponse: Encodable {
+        let jsonrpc = "2.0"
+        let id: JSONValue
+        let error: ErrorBody
+    }
+
+    private struct ErrorBody: Encodable {
+        let code: Int
+        let message: String
+    }
+
+    private struct ProgressNotification: Encodable {
+        let jsonrpc = "2.0"
+        let method = "notifications/progress"
+        let params: ProgressParams
+    }
+
+    private struct ProgressParams: Encodable {
+        let progressToken: JSONValue
+        let progress: Int
+        let message: String
+    }
+
+    private struct InitializeResult: Encodable {
+        let protocolVersion: String
+        let capabilities: Capabilities
+        let serverInfo: ServerInfo
+        let instructions: String
+    }
+
+    private struct Capabilities: Encodable {
+        let tools: JSONObject = [:]
+        let resources: JSONObject = [:]
+    }
+
+    private struct ServerInfo: Encodable {
+        let name: String
+        let version: String
+    }
+
+    private struct ToolsListResult: Encodable {
+        let tools: [JSONObject]
+    }
+
+    private struct ResourceInfo: Encodable {
+        let uri: String
+        let name: String
+        let title: String
+        let description: String
+        let mimeType: String
+    }
+
+    private struct ResourcesListResult: Encodable {
+        let resources: [ResourceInfo]
+    }
+
+    private struct ResourceReadResult: Encodable {
+        let contents: [ResourceContent]
+    }
+
+    private struct ResourceContent: Encodable {
+        let uri: String
+        let mimeType: String
+        var text: String?
+        var blob: String?
+
+        static func text(uri: String, mimeType: String, text: String) -> Self {
+            Self(uri: uri, mimeType: mimeType, text: text)
+        }
+
+        static func blob(uri: String, mimeType: String, blob: String) -> Self {
+            Self(uri: uri, mimeType: mimeType, blob: blob)
+        }
+    }
+
+    private struct ContentBlock: Encodable {
+        let type: String
+        var text: String?
+        var data: String?
+        var mimeType: String?
+
+        static func text(_ value: String) -> Self {
+            Self(type: "text", text: value)
+        }
+
+        static func image(_ base64: String) -> Self {
+            Self(type: "image", data: base64, mimeType: "image/png")
+        }
+    }
+
+    private struct ToolResult: Encodable {
+        let content: [ContentBlock]
+        var isError: Bool?
     }
 }

@@ -227,7 +227,7 @@ struct WireframeLookTests {
         try await page.draw("setTool('arrow')")
         try await page.drag(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
         let shapes = try await page.rawShapes()
-        #expect(shapes.map { $0["color"] as? String } == ["#FF3B30"])
+        #expect(shapes.map { $0["color"]?.stringValue } == ["#FF3B30"])
     }
 
     /// By kind, each group of kinds has its colour on its border, lines, fill, hatching and tag,

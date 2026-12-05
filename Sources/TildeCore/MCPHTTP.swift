@@ -46,7 +46,7 @@ extension MCPServer {
             return HTTPResponse(status: 405, headers: ["Allow": "POST, DELETE"])
         }
 
-        guard let message = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] else {
+        guard let message = JSONRPCRequest.parse(request.body) else {
             return HTTPResponse(status: 400, headers: ["Content-Type": "application/json"], body: Self.parseError)
         }
         let caller = Caller(session: session, node: node, userAgent: request.headers["user-agent"])

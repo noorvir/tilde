@@ -520,8 +520,8 @@ struct WireframeTests {
         let saved = try #require(WireframeMode.Saved(draft))
         #expect(saved.origin == Fixtures.window.frame.origin)
         #expect(saved.isOnWindow)
-        #expect(saved.shapes.map { $0["type"] as? String } == ["card", "table"])
-        #expect(saved.shapes[0]["rect"] as? [Double] == [40, 60, 240, 120])
+        #expect(saved.shapes.map { $0["type"]?.stringValue } == ["card", "table"])
+        #expect(saved.shapes[0]["rect"]?.doubles == [40, 60, 240, 120])
 
         for other in Fixtures.drafts(3) {
             #expect(!other.isWireframe)
@@ -556,7 +556,7 @@ struct WireframeTests {
         #expect(redrawn.annotation.contextImage == Data([2]))
         #expect(redrawn.sourceWindow == 77)
         #expect(redrawn.sourcePID == 12)
-        #expect(WireframeMode.Saved(redrawn)?.shapes.first?["rect"] as? [Double] == [190, 180, 240, 120])
+        #expect(WireframeMode.Saved(redrawn)?.shapes.first?["rect"]?.doubles == [190, 180, 240, 120])
         let captures = await redrawn.capture.value
         #expect(captures.image == Data([1]))
     }

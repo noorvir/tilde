@@ -298,10 +298,10 @@ struct WireframeCanvasTests {
         try await page.drag(from: CGPoint(x: 600, y: 100), to: CGPoint(x: 800, y: 200))
 
         let raw = try await page.rawShapes()
-        #expect(raw.map { $0["type"] as? String } == ["button", "text"])
-        #expect(raw[0]["text"] as? String == "Buy")
-        #expect(raw[1]["text"] as? String == "Prices in USD")
-        let rect = try #require(raw[1]["rect"] as? [Double])
+        #expect(raw.map { $0["type"]?.stringValue } == ["button", "text"])
+        #expect(raw[0]["text"]?.stringValue == "Buy")
+        #expect(raw[1]["text"]?.stringValue == "Prices in USD")
+        let rect = try #require(raw[1]["rect"]?.doubles)
         #expect(Array(rect[...1]) == [700, 491] && rect[2] > 40 && rect[3] == 18, "\(rect)")
         #expect(Set(raw[1].keys) == ["id", "type", "text", "rect"])
 
@@ -1089,7 +1089,7 @@ struct WireframeCanvasTests {
     }
 
     private func comments() async throws -> [String?] {
-        try await page.rawShapes().map { $0["comment"] as? String }
+        try await page.rawShapes().map { $0["comment"]?.stringValue }
     }
 
     // MARK: - Esc
@@ -1197,9 +1197,9 @@ struct WireframeCanvasTests {
         try await page.wait { self.page.messages.contains("group") }
         let raw = try await page.rawShapes()
         #expect(raw.count == 1)
-        #expect(raw.first?["type"] as? String == "rectangle")
-        #expect(raw.first?["color"] as? String == "#FF3B30")
-        #expect((raw.first?["rect"] as? [NSNumber])?.map(\.doubleValue) == [200, 150, 240, 120])
+        #expect(raw.first?["type"]?.stringValue == "rectangle")
+        #expect(raw.first?["color"]?.stringValue == "#FF3B30")
+        #expect(raw.first?["rect"]?.doubles == [200, 150, 240, 120])
         _ = try await page.takeShapes()
         try await page.draw("endEditing()")
 
@@ -1213,7 +1213,7 @@ struct WireframeCanvasTests {
         try await page.draw("setTool('ellipse')")
         try await page.drag(from: CGPoint(x: 600, y: 400), to: CGPoint(x: 800, y: 600))
         try await page.wait { self.page.messages.filter { $0 == "group" }.count == 2 }
-        #expect(try await page.rawShapes().first?["type"] as? String == "ellipse")
+        #expect(try await page.rawShapes().first?["type"]?.stringValue == "ellipse")
     }
 
     /// The chip goes just above the component, right-aligned with it. The pointer gets from the

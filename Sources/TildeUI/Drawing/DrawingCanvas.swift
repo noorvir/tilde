@@ -1,4 +1,5 @@
 import AppKit
+import TildeCore
 import WebKit
 import os
 
@@ -129,10 +130,10 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         captureUnder()
     }
 
-    func shapes(_ ids: [String]) async -> [[String: Any]] {
+    func shapes(_ ids: [String]) async -> [JSONObject] {
         guard let webView, !ids.isEmpty,
               let text = try? await webView.evaluateJavaScript("window.tildeDraw ? window.tildeDraw.shapesOf(\(DrawingPanel.json(ids))) : \"\"") as? String,
-              let shapes = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [[String: Any]]
+              let shapes = try? JSONDecoder().decode([JSONObject].self, from: Data(text.utf8))
         else {
             return []
         }
@@ -204,19 +205,51 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     /// The page's shapes, as the JSON text of `result`, moved from the canvas at `origin` onto
     /// the screen. Nil when `result` is not that text.
     private static func drawing(from result: Any?, origin: CGPoint) -> DrawingPanel.Drawing? {
-        guard let text = result as? String, let shapes = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [[String: Any]] else {
+        guard let text = result as? String, let shapes = try? JSONDecoder().decode([JSONObject].self, from: Data(text.utf8)) else {
             return nil
         }
         let moved = shapes.map { DrawingShapes.moved($0, by: CGVector(dx: origin.x, dy: origin.y)) }
-        return DrawingPanel.Drawing(shapes: moved, ids: shapes.compactMap { $0["id"] as? String }, bounds: DrawingShapes.bounds(of: moved))
+        return DrawingPanel.Drawing(shapes: moved, ids: shapes.compactMap { $0["id"]?.stringValue }, bounds: DrawingShapes.bounds(of: moved))
+    }
+
+    private enum CanvasEvent {
+        case ready, escape, group(Bool), edited, canvasChanged, addComment, clickAway, typing(Bool), noTool(Bool)
+        case pointer(CGPoint), under(Substring), error(String)
+
+        init?(_ text: String) {
+            switch text {
+            case "ready": self = .ready
+            case "escape": self = .escape
+            case "group": self = .group(true)
+            case "noGroup": self = .group(false)
+            case "edited": self = .edited
+            case "canvasChanged": self = .canvasChanged
+            case "addComment": self = .addComment
+            case "clickAway": self = .clickAway
+            case "typing": self = .typing(true)
+            case "notTyping": self = .typing(false)
+            case "noTool": self = .noTool(true)
+            case "tool": self = .noTool(false)
+            case _ where text.hasPrefix("pointer:"):
+                let values = text.dropFirst(8).split(separator: ",").compactMap { Double($0) }
+                guard values.count == 2 else { return nil }
+                self = .pointer(CGPoint(x: values[0], y: values[1]))
+            case _ where text.hasPrefix("under:"):
+                self = .under(text.dropFirst("under:".count))
+            case _ where text.hasPrefix("error: "):
+                self = .error(text)
+            default:
+                return nil
+            }
+        }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let text = message.body as? String else {
+        guard let text = message.body as? String, let event = CanvasEvent(text) else {
             return
         }
-        switch text {
-        case "ready":
+        switch event {
+        case .ready:
             isReady = true
             let took = openedAt.map { Date().timeIntervalSince($0) } ?? 0
             log.notice("drawing canvas ready after \(Int(took * 1000), privacy: .public) ms")
@@ -230,35 +263,30 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
                 run("restoreWireframe(\(restoredWireframe))")
                 self.restoredWireframe = nil
             }
-        case "escape":
+        case .escape:
             owner?.onEscape()
-        case "group", "noGroup":
-            hasGroup = text == "group"
-        case "edited":
+        case .group(let hasGroup):
+            self.hasGroup = hasGroup
+        case .edited:
             owner?.onEdited()
-        case "canvasChanged":
+        case .canvasChanged:
             owner?.onCanvasChanged()
-        case "addComment":
+        case .addComment:
             owner?.onAddComment()
-        case "clickAway":
+        case .clickAway:
             owner?.onClickAway()
-        case "typing", "notTyping":
-            (panel as? CanvasPanel)?.isTyping = text == "typing"
-            owner?.onTyping(text == "typing")
-        case "noTool", "tool":
-            hasNoTool = text == "noTool"
-        case _ where text.hasPrefix("pointer:"):
-            let values = text.dropFirst(8).split(separator: ",").compactMap { Double($0) }
-            if values.count == 2 {
-                let origin = frame.flipped.origin
-                owner?.onPointer(CGPoint(x: origin.x + values[0], y: origin.y + values[1]))
-            }
-        case _ where text.hasPrefix("under:"):
-            underChanged(text.dropFirst("under:".count))
-        case _ where text.hasPrefix("error: "):
-            log.error("drawing canvas \(text, privacy: .public)")
-        default:
-            break
+        case .typing(let isTyping):
+            (panel as? CanvasPanel)?.isTyping = isTyping
+            owner?.onTyping(isTyping)
+        case .noTool(let isNoTool):
+            hasNoTool = isNoTool
+        case .pointer(let point):
+            let origin = frame.flipped.origin
+            owner?.onPointer(CGPoint(x: origin.x + point.x, y: origin.y + point.y))
+        case .under(let payload):
+            underChanged(payload)
+        case .error(let detail):
+            log.error("drawing canvas \(detail, privacy: .public)")
         }
     }
 

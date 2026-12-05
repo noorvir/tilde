@@ -1,5 +1,6 @@
 @testable import TildeUI
 import AppKit
+import TildeCore
 import WebKit
 
 /// The drawing canvas's page, as the app loads it, in a web view that is in no window. A test
@@ -108,7 +109,7 @@ final class CanvasPage {
         }
     }
 
-    private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/TildeUI/DrawingWeb")
+    nonisolated private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/TildeUI/DrawingWeb")
 
     /// The page as one document of 8 MB, made once for every test and away from the main
     /// actor: made for each page on it, it took more than half of the main thread's time, and
@@ -398,11 +399,11 @@ final class CanvasPage {
         return try Self.shapes(in: answer, of: "shapes()")
     }
 
-    /// The same shapes as dictionaries, as `DrawingPanel` gets them.
-    func rawShapes() async throws -> [[String: Any]] {
+    /// The same shapes as typed JSON objects, as `DrawingPanel` gets them.
+    func rawShapes() async throws -> [JSONObject] {
         let answer = try await run("window.tildeDraw.newShapes()")
         guard let text = answer as? String,
-              let shapes = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]]
+              let shapes = try? JSONDecoder().decode([JSONObject].self, from: Data(text.utf8))
         else {
             throw BadAnswer(call: "rawShapes()", answer: answer)
         }
