@@ -29,7 +29,7 @@ extension SessionFlow: Codable {
         .dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown \(value)"))
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let known = Set(Key.allCases.map(\.rawValue)).union(Facts.Key.allCases.map(\.rawValue))
         if let key = try decoder.container(keyedBy: AnyKey.self).allKeys.first(where: { !known.contains($0.stringValue) }) {
             throw Self.unknown("key \(key.stringValue)", decoder)
@@ -105,7 +105,7 @@ extension SessionFlow: Codable {
         }
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: Key.self)
         try values.encode(choosesInPicker, forKey: .choosesInPicker)
         try values.encode(lastOperation, forKey: .lastOperation)
@@ -166,7 +166,7 @@ extension SessionFlow.Facts: Codable {
         case notes, commentHasText, commentIsOnDrawing, wireframesOn, toolIsDown
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: Key.self)
         notes = try values.decodeIfPresent(Int.self, forKey: .notes) ?? 0
         commentHasText = try values.decodeIfPresent(Bool.self, forKey: .commentHasText) ?? false
@@ -175,7 +175,7 @@ extension SessionFlow.Facts: Codable {
         toolIsDown = try values.decodeIfPresent(Bool.self, forKey: .toolIsDown) ?? false
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: Key.self)
         try values.encode(notes, forKey: .notes)
         try values.encode(commentHasText, forKey: .commentHasText)
@@ -188,7 +188,7 @@ extension SessionFlow.Facts: Codable {
 /// An event as the contract rows write it: its name, and after a colon what it carries, such
 /// as `"clipStarted:1"`.
 extension SessionFlow.Event: Codable {
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let text = try decoder.singleValueContainer().decode(String.self)
         let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
         let value = parts.count == 2 ? parts[1] : ""
@@ -213,7 +213,7 @@ extension SessionFlow.Event: Codable {
         self = event
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(String(describing: self))
     }

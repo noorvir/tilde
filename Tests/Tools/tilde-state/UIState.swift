@@ -1,3 +1,4 @@
+import TildeCore
 import Foundation
 import TildeInstaller
 @testable import TildeUI

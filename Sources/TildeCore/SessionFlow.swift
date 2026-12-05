@@ -6,32 +6,44 @@ import Foundation
 /// the comment, the preview's note, the recorder). Every user action and every async result
 /// goes through `handle(_:_:)`.
 /// Tests/Contract/transitions pins this table.
-struct SessionFlow: Equatable {
-    var mode: Mode = .open(Open())
+public struct SessionFlow: Equatable, Sendable {
+    public var mode: Mode = .open(Open())
     /// A click on the source button opens the picker at once, as the user last chose from it,
     /// instead of clicking on screen. The flow changes it; the controller keeps it across
     /// launches.
-    var choosesInPicker = false
+    public var choosesInPicker = false
     /// The last async operation started (a clip start or stop, a send, a confirmation); its
     /// result counts only while the mode still waits for that operation.
-    var lastOperation = 0
+    public var lastOperation = 0
 
     /// What the rules read of the data that the controller owns. It gives them with each event.
-    struct Facts: Equatable {
+    public struct Facts: Equatable, Sendable {
         /// The number of notes.
-        var notes = 0
+        public var notes = 0
         /// How many of them are drafts, which Send leaves.
-        var unfinished = 0
+        public var unfinished = 0
         /// The comment being written has text, and is on a drawing.
-        var commentHasText = false
-        var commentIsOnDrawing = false
+        public var commentHasText = false
+        public var commentIsOnDrawing = false
         /// The wireframes beta is on: see `WireframeSwitch`.
-        var wireframesOn = true
+        public var wireframesOn = true
         /// Draw or Wireframe has no tool chosen.
-        var toolIsDown = false
+        public var toolIsDown = false
+
+        public init(
+            notes: Int = 0, unfinished: Int = 0, commentHasText: Bool = false, commentIsOnDrawing: Bool = false,
+            wireframesOn: Bool = true, toolIsDown: Bool = false
+        ) {
+            self.notes = notes
+            self.unfinished = unfinished
+            self.commentHasText = commentHasText
+            self.commentIsOnDrawing = commentIsOnDrawing
+            self.wireframesOn = wireframesOn
+            self.toolIsDown = toolIsDown
+        }
     }
 
-    enum Mode: Equatable {
+    public enum Mode: Equatable, Sendable {
         case idle
         /// A session on screen.
         case open(Open)
@@ -42,23 +54,34 @@ struct SessionFlow: Equatable {
     }
 
     /// A session on screen.
-    struct Open: Equatable {
-        var activity = Activity.annotating
+    public struct Open: Equatable, Sendable {
+        public var activity = Activity.annotating
         /// Why annotating is paused; empty while annotating. Kept through recording mode and
         /// choosing a window, so the session comes back to the same pause.
-        var pauses: Set<PauseReason> = []
+        public var pauses: Set<PauseReason> = []
         /// The drawing canvas, only while annotating: Draw mode or Wireframe mode.
-        var canvas: Canvas?
-        var panel: Panel?
-        var question: Question?
+        public var canvas: Canvas?
+        public var panel: Panel?
+        public var question: Question?
+
+        public init(
+            activity: Activity = .annotating, pauses: Set<PauseReason> = [], canvas: Canvas? = nil, panel: Panel? = nil,
+            question: Question? = nil
+        ) {
+            self.activity = activity
+            self.pauses = pauses
+            self.canvas = canvas
+            self.panel = panel
+            self.question = question
+        }
 
         /// Draw mode or Wireframe mode: the canvas is open.
-        var isDrawing: Bool {
+        public var isDrawing: Bool {
             canvas != nil
         }
 
         /// A clip that a cancel would lose: recording, paused or being saved.
-        var holdsClip: Bool {
+        public var holdsClip: Bool {
             switch activity {
             case .recording(.recording), .recording(.paused), .recording(.finishing): true
             default: false
@@ -66,12 +89,12 @@ struct SessionFlow: Equatable {
         }
 
         /// A clip not stopped yet, which leaving recording mode would throw away.
-        var clipInProgress: Bool {
+        public var clipInProgress: Bool {
             activity == .recording(.recording) || activity == .recording(.paused)
         }
 
         /// Whether the session's source can change now: not while a clip keeps its source.
-        var canPick: Bool {
+        public var canPick: Bool {
             switch activity {
             case .annotating, .recording(.ready), .picking: true
             case .recording: false
@@ -79,7 +102,7 @@ struct SessionFlow: Equatable {
         }
     }
 
-    enum Activity: Equatable {
+    public enum Activity: Equatable, Sendable {
         case annotating
         case recording(Clip)
         /// Choosing what to record, in recording mode with no clip in progress; the session
@@ -89,7 +112,7 @@ struct SessionFlow: Equatable {
     }
 
     /// What the drawing canvas is open for.
-    enum Canvas: String, Codable {
+    public enum Canvas: String, Codable, Sendable {
         /// Draw mode: each shape gets a comment and becomes a note.
         case draw
         /// Wireframe mode: components, which Done sends together as one note.
@@ -98,20 +121,20 @@ struct SessionFlow: Equatable {
 
     /// The mode a new session starts in: the one that was on last. Recording mode needs a
     /// source, so it counts as no mode.
-    enum StartMode: String {
+    public enum StartMode: String, Sendable {
         case annotating, draw, wireframe
         case noMode = "none"
 
         /// The mode to start in: the saved one, and annotation mode until one is saved. A
         /// session in Tilde's browser starts with no mode, so the user can type an address
         /// and browse first.
-        init(saved: String?, inBrowser: Bool) {
+        public init(saved: String?, inBrowser: Bool) {
             let last = saved.flatMap(StartMode.init(rawValue:)) ?? .annotating
             self = inBrowser ? .noMode : last
         }
 
         /// The event that turns the mode on in a session that began, which has no mode.
-        var event: Event? {
+        public var event: Event? {
             switch self {
             case .annotating: .toggleAnnotating
             case .draw: .startDrawing
@@ -122,7 +145,7 @@ struct SessionFlow: Equatable {
     }
 
     /// The clip of recording mode.
-    enum Clip: Equatable {
+    public enum Clip: Equatable, Sendable {
         case ready
         case starting(operation: Int)
         case recording
@@ -133,7 +156,7 @@ struct SessionFlow: Equatable {
     }
 
     /// What the session does once a stopped clip is saved.
-    enum AfterClip: Equatable {
+    public enum AfterClip: Equatable, Sendable {
         /// Stays in recording mode, ready for the next clip.
         case stay
         case send
@@ -142,11 +165,11 @@ struct SessionFlow: Equatable {
     }
 
     /// A mode that recording mode leaves for from the HUD's buttons and their keys.
-    enum OtherMode: String {
+    public enum OtherMode: String, Sendable {
         case annotating, draw, wireframe
     }
 
-    enum PauseReason: String, Codable, Hashable, Comparable {
+    public enum PauseReason: String, Codable, Hashable, Comparable, Sendable {
         /// The pause button, the pause shortcut or Esc.
         case user
         /// Another app is in front of a session limited to one window; ends when the window's
@@ -155,19 +178,19 @@ struct SessionFlow: Equatable {
         /// The hold key is down, so the mouse and keyboard work as usual.
         case hold
 
-        static func < (first: PauseReason, second: PauseReason) -> Bool {
+        public static func < (first: PauseReason, second: PauseReason) -> Bool {
             first.rawValue < second.rawValue
         }
     }
 
     /// A panel over the session.
-    enum Panel: String, Codable {
+    public enum Panel: String, Codable, Sendable {
         case comment
         case preview
     }
 
     /// A question in the pill, before something is lost.
-    enum Question: String, Codable {
+    public enum Question: String, Codable, Sendable {
         case clearAll
         case cancelSession
         /// Throw away the comment being written; asked on the comment box.
@@ -180,7 +203,7 @@ struct SessionFlow: Equatable {
         case deleteNote
     }
 
-    enum Event: Equatable {
+    public enum Event: Equatable, Sendable {
         case begin
         /// The session ended elsewhere, such as the agent cancelling it.
         case ended
@@ -214,7 +237,7 @@ struct SessionFlow: Equatable {
         case send, sendFinished(Int), sendFailed(Int), sentShown(Int), pushFailed
     }
 
-    enum Effect: String, Codable {
+    public enum Effect: String, Codable, Sendable {
         case applyPause, closeComposer, saveComment, showComment, showPreview, closePreview, toggleList
         case showCanvas, keepDrawing, undoShape, redoShape, openShapeComment
         /// Wireframe mode on the canvas, and off it; Done's note of its components. No tool
@@ -243,7 +266,7 @@ struct SessionFlow: Equatable {
     // MARK: - Reading the mode
 
     /// The session on screen, also while it is sending.
-    var session: Open? {
+    public var session: Open? {
         switch mode {
         case .open(let open), .sending(_, let open): open
         case .idle, .sent: nil
@@ -251,7 +274,7 @@ struct SessionFlow: Equatable {
     }
 
     /// Whether annotating takes the overlay's clicks: annotating with no pause, or choosing.
-    var overlayTakesInput: Bool {
+    public var overlayTakesInput: Bool {
         guard case .open(let open) = mode else {
             return false
         }
@@ -263,21 +286,21 @@ struct SessionFlow: Equatable {
     }
 
     /// Annotation mode: annotating, with no pause and no canvas; also while its report is made.
-    var isAnnotating: Bool {
+    public var isAnnotating: Bool {
         guard let open = session else {
             return false
         }
         return open.activity == .annotating && open.pauses.isEmpty && !open.isDrawing
     }
 
-    var isWireframe: Bool {
+    public var isWireframe: Bool {
         session?.canvas == .wireframe
     }
 
     /// The mode on screen, which the next session starts in; nil while there is none to keep:
     /// no session, a report being made, choosing a source, or a pause by the hold key or
     /// another app.
-    var startMode: StartMode? {
+    public var startMode: StartMode? {
         guard case .open(let open) = mode else {
             return nil
         }
@@ -299,7 +322,7 @@ struct SessionFlow: Equatable {
         }
     }
 
-    var clip: Clip? {
+    public var clip: Clip? {
         if case .open(let open) = mode, case .recording(let clip) = open.activity {
             return clip
         }
@@ -307,14 +330,14 @@ struct SessionFlow: Equatable {
     }
 
     /// Recording mode, also while choosing the source of its next clip.
-    var isRecordMode: Bool {
+    public var isRecordMode: Bool {
         switch session?.activity {
         case .recording, .picking: true
         default: false
         }
     }
 
-    var isPicking: Bool {
+    public var isPicking: Bool {
         if case .open(let open) = mode, case .picking = open.activity {
             return true
         }
@@ -322,14 +345,14 @@ struct SessionFlow: Equatable {
     }
 
     /// A clip that a cancel would lose: recording, paused or being saved.
-    var holdsClip: Bool {
+    public var holdsClip: Bool {
         session?.holdsClip ?? false
     }
 
     /// Whether the session's source can change now: Tilde's browser can limit the session, a
     /// restore can open its page and recording mode can choose. The source of a clip in
     /// progress stays until Stop.
-    var canPick: Bool {
+    public var canPick: Bool {
         guard case .open(let open) = mode else {
             return false
         }
@@ -338,51 +361,14 @@ struct SessionFlow: Equatable {
 
     /// Whether the event would do anything now: change the mode or have an effect. A control
     /// that sends it is enabled only then.
-    func accepts(_ event: Event, _ facts: Facts) -> Bool {
+    public func accepts(_ event: Event, _ facts: Facts) -> Bool {
         var next = self
         let effects = next.handle(event, facts)
         return !effects.isEmpty || next != self
     }
 
-    /// The events that a single key's action sends, under the rules that enable its button:
-    /// none under a question, while a clip starts or is saved, or while sending; while drawing,
-    /// none for a mode's key, so that it never leaves drawing. A drawing tool or colour changes
-    /// no mode.
-    func events(forKey action: ShortcutStore.Action) -> [Event] {
-        guard case .open(let open) = mode, open.question == nil else {
-            return []
-        }
-        // Draw paused resumes by its own key or Space; no other mode's key leaves it.
-        if open.isDrawing, action.group == .modes {
-            let resumes = !open.pauses.isEmpty && (action == .drawingMode || action == .pauseOrResume)
-            return resumes ? [.resume] : []
-        }
-        let isBusy = switch open.activity {
-        case .recording(.starting), .recording(.finishing): true
-        default: false
-        }
-        switch action {
-        case .annotationMode:
-            return isBusy ? [] : [.toggleAnnotating]
-        case .recordingMode:
-            return isBusy ? [] : [.toggleRecordingMode]
-        case .drawingMode:
-            return isBusy ? [] : [.startDrawing]
-        case .pauseOrResume:
-            guard !isBusy, !isPicking else {
-                return []
-            }
-            if isRecordMode {
-                return [.record]
-            }
-            return open.pauses.isEmpty ? [.togglePause] : [.resume]
-        default:
-            return []
-        }
-    }
-
     /// Send and ⌘↩ have something to send, and nothing is starting or finishing.
-    func canSend(_ facts: Facts) -> Bool {
+    public func canSend(_ facts: Facts) -> Bool {
         guard case .open(let open) = mode, !isPicking, open.question == nil else {
             return false
         }
@@ -401,7 +387,7 @@ struct SessionFlow: Equatable {
     /// is a note. They are no part of the state: `handle` takes them away again.
     private var facts = Facts()
 
-    init(mode: Mode = .open(Open()), lastOperation: Int = 0) {
+    public init(mode: Mode = .open(Open()), lastOperation: Int = 0) {
         self.mode = mode
         self.lastOperation = lastOperation
     }
@@ -411,7 +397,7 @@ struct SessionFlow: Equatable {
         return lastOperation
     }
 
-    mutating func handle(_ event: Event, _ facts: Facts) -> [Effect] {
+    public mutating func handle(_ event: Event, _ facts: Facts) -> [Effect] {
         self.facts = facts
         defer {
             self.facts = Facts()
@@ -1231,7 +1217,7 @@ struct SessionFlow: Equatable {
 }
 
 extension SessionFlow.Activity {
-    var isPicking: Bool {
+    public var isPicking: Bool {
         if case .picking = self {
             return true
         }

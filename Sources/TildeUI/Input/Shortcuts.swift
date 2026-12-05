@@ -1,5 +1,45 @@
 import AppKit
 import Carbon.HIToolbox
+import TildeCore
+
+extension SessionFlow {
+    /// The events that a single key's action sends, under the rules that enable its button:
+    /// none under a question, while a clip starts or is saved, or while sending; while drawing,
+    /// none for a mode's key, so that it never leaves drawing. A drawing tool or colour changes
+    /// no mode.
+    func events(forKey action: ShortcutStore.Action) -> [Event] {
+        guard case .open(let open) = mode, open.question == nil else {
+            return []
+        }
+        // Draw paused resumes by its own key or Space; no other mode's key leaves it.
+        if open.isDrawing, action.group == .modes {
+            let resumes = !open.pauses.isEmpty && (action == .drawingMode || action == .pauseOrResume)
+            return resumes ? [.resume] : []
+        }
+        let isBusy = switch open.activity {
+        case .recording(.starting), .recording(.finishing): true
+        default: false
+        }
+        switch action {
+        case .annotationMode:
+            return isBusy ? [] : [.toggleAnnotating]
+        case .recordingMode:
+            return isBusy ? [] : [.toggleRecordingMode]
+        case .drawingMode:
+            return isBusy ? [] : [.startDrawing]
+        case .pauseOrResume:
+            guard !isBusy, !isPicking else {
+                return []
+            }
+            if isRecordMode {
+                return [.record]
+            }
+            return open.pauses.isEmpty ? [.togglePause] : [.resume]
+        default:
+            return []
+        }
+    }
+}
 
 /// A global shortcut: a key combination, or a modifier tapped twice by itself.
 enum Shortcut: Codable, Equatable {
