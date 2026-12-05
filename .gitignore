@@ -8,3 +8,8 @@ CLAUDE.md
 .codex/
 .DS_Store
 tools/drawing/node_modules/
+/target/
+desktop/node_modules/
+desktop/dist/
+desktop/public/drawing/
+proxy/dist/
