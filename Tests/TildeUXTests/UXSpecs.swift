@@ -749,6 +749,56 @@ struct UXSpecs {
         }
     }
 
+    /// A browser that comes forward with no click, as from the Dock or with ⌘Tab, has the
+    /// keyboard, and the session's single keys still work on its page: A annotates. In a text
+    /// field of a page the key is the field's. In Safari and, where it is installed, in Chrome,
+    /// which names the element with the keyboard only once Tilde asked it for its elements.
+    @Test func aBrowserThatCameForwardWithNoClickLeavesTheSessionItsKeysOutsideATextField() async throws {
+        let page = try TestPage()
+        defer { page.stop() }
+        var browsers = ["/Applications/Safari.app"]
+        if FileManager.default.fileExists(atPath: Safari.chrome) {
+            browsers.append(Safari.chrome)
+        }
+        try await withApp { app in
+            try await app.doubleTap("control")
+            try await app.waitToSee("Annotating")
+            try await app.key(.escape)
+            try await app.waitToSee("Paused", timeout: 5)
+
+            for path in browsers {
+                let browser = try await Safari.open(page.url + "index.html", inAppAt: path)
+                defer { browser.quit() }
+                for _ in 0..<100 where try await app.focus().frontmost != browser.pid {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                try #require(try await app.focus().frontmost == browser.pid)
+                // The page is loaded and has the keyboard.
+                try await Task.sleep(for: .seconds(2))
+                let onPage = try await app.focus()
+                try await app.key(.a)
+                try await app.waitToSee("Annotating", timeout: 5)
+                try await app.key(.escape)
+                try await app.waitToSee("Paused", timeout: 5)
+                step("\(path): A on the page, system says app \(onPage.app ?? 0) of \(browser.pid), \(onPage.role ?? "no element")")
+
+                // The same browser shows a page whose text field has the keyboard.
+                _ = try await Safari.open(page.url + "field.html", inAppAt: path)
+                for _ in 0..<100 where try await app.focus().role != "AXTextField" {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                try #require(try await app.focus().role == "AXTextField")
+                try await app.key(.a)
+                for _ in 0..<40 where try await app.focus().value != "a" {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                #expect(try await app.focus().value == "a")
+                try await app.waitToSee("Paused")
+                step("\(path): A in the text field")
+            }
+        }
+    }
+
     /// With the keyboard in the window's text field, double Ctrl opens the HUD, as `opensAs`
     /// says; ↩, B, D (Draw) and ⌘↩ (Done, which pauses) work in Tilde, and Esc closes the HUD.
     /// Opened again, paused as it ended, Esc closes it at once. Opened once more, Esc still

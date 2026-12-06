@@ -1105,7 +1105,7 @@ struct BehaviourTests {
         let a = try keyDown("a", keyCode: 0)
         open(pauses: [.user])
 
-        for focus in [KeyFocus.text, .tilde, .unknown] {
+        for focus in [KeyFocus.text, .tilde] {
             #expect(!controller.handleOtherAppKey(a, focus: focus))
         }
         #expect(controller.pauses == [.user])
@@ -1121,6 +1121,49 @@ struct BehaviourTests {
         #expect(controller.handleOtherAppKey(a, focus: .other))
         #expect(controller.pauses.isEmpty)
         #expect(HUDView.status(of: controller).title == "Annotating")
+    }
+
+    /// What has the keyboard, from what the system and the app in front say. The session takes
+    /// its keys unless text is typed: an app that does not answer, or that has no focused
+    /// element, keeps no key.
+    @Test func onlyATextInputATerminalOrTildeKeepsASessionKey() {
+        typealias Answers = KeyFocus.Answers
+        let app = Answers.App(pid: 7, bundle: "com.example.app")
+        func found(_ role: String?, selection: Bool = false, value: Bool = false, editable: Bool = false) -> Answers {
+            Answers(app: app, element: .found(Answers.Found(role: role, isSelectionSettable: selection, isValueSettable: value, isInEditableContent: editable)))
+        }
+
+        // Nothing says which app has the keyboard, the app has no focused element, or it did
+        // not answer in time: the key is the session's.
+        #expect(KeyFocus.kind(of: Answers()) == .other)
+        #expect(KeyFocus.kind(of: Answers(app: app, element: .none)) == .other)
+        #expect(KeyFocus.kind(of: Answers(app: app, element: .unanswered)) == .other)
+        // Unless the same app just said that text is typed.
+        #expect(KeyFocus.kind(of: Answers(app: app, element: .unanswered), remembered: .text) == .text)
+        #expect(KeyFocus.kind(of: Answers(app: app, element: .unanswered), remembered: .other) == .other)
+
+        // Tilde's own windows and a terminal, whatever else is said.
+        #expect(KeyFocus.kind(of: Answers(app: Answers.App(pid: 1, bundle: "dev.tilde.app", isTilde: true))) == .tilde)
+        #expect(KeyFocus.kind(of: Answers(app: Answers.App(pid: 8, bundle: "com.apple.Terminal"), element: .unanswered)) == .text)
+
+        // Text inputs: by role, by an insertion point, inside editable web content, or with
+        // a value to set and a role of the app's own.
+        for role in ["AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"] {
+            #expect(KeyFocus.kind(of: found(role)) == .text)
+        }
+        #expect(KeyFocus.kind(of: found("AXGroup", selection: true)) == .text)
+        #expect(KeyFocus.kind(of: found("AXGroup", editable: true)) == .text)
+        #expect(KeyFocus.kind(of: found("AXGroup", value: true)) == .text)
+        #expect(KeyFocus.kind(of: found(nil, value: true)) == .text)
+
+        // No text: a page, a list, a button, and controls whose value is no text.
+        for role in ["AXWebArea", "AXList", "AXButton", "AXScrollArea", "AXOutline", "AXWindow"] {
+            #expect(KeyFocus.kind(of: found(role)) == .other)
+        }
+        #expect(KeyFocus.kind(of: found(nil)) == .other)
+        for role in ["AXCheckBox", "AXSlider", "AXRadioButton", "AXPopUpButton", "AXScrollBar"] {
+            #expect(KeyFocus.kind(of: found(role, value: true)) == .other)
+        }
     }
 
     /// ↩ in another app ends Draw's group: the page asks for its comment once the group is

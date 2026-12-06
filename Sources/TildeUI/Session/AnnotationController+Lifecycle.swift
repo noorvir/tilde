@@ -99,15 +99,16 @@ extension AnnotationController {
 
     /// Takes the session's single keys from other apps without blocking the event tap on main.
     private func startSessionKeyTap() {
-        let tap = SessionKeyTap { [weak self] event, snapshot in
+        let tap = SessionKeyTap { [weak self] event, snapshot, front in
             let modifiers = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate])
             guard modifiers.isEmpty else {
                 return false
             }
-            guard KeyFocus.current() == .other else {
+            // Only a key of the session asks the app in front what has its keyboard.
+            guard let result = SessionKeyTap.match(event, snapshot: snapshot) else {
                 return false
             }
-            guard let result = SessionKeyTap.match(event, snapshot: snapshot) else {
+            guard KeyFocus.current(front: front) == .other else {
                 return false
             }
             if !result.isRepeat {
