@@ -782,12 +782,16 @@ struct UXSpecs {
                 try await app.waitToSee("Paused", timeout: 5)
                 step("\(path): A on the page, system says app \(onPage.app ?? 0) of \(browser.pid), \(onPage.role ?? "no element")")
 
-                // The same browser shows a page whose text field has the keyboard.
-                _ = try await Safari.open(page.url + "field.html", inAppAt: path)
+                // After Esc the keyboard is Tilde's. The browser comes forward again, with a
+                // page whose text field has the keyboard.
+                browser.quit()
+                let typing = try await Safari.open(page.url + "field.html", inAppAt: path)
+                defer { typing.quit() }
                 for _ in 0..<100 where try await app.focus().role != "AXTextField" {
                     try await Task.sleep(for: .milliseconds(100))
                 }
-                try #require(try await app.focus().role == "AXTextField")
+                let inField = try await app.focus()
+                try #require(inField.role == "AXTextField", "\(path): the keyboard is in \(inField.role ?? "no element") of app \(inField.app ?? 0), front \(inField.frontmost)")
                 try await app.key(.a)
                 for _ in 0..<40 where try await app.focus().value != "a" {
                     try await Task.sleep(for: .milliseconds(50))

@@ -945,6 +945,13 @@ final class Safari {
     /// Opens `url` in Safari, or in the browser at `path`, which comes forward with no click.
     static func open(_ url: String, inAppAt path: String = "/Applications/Safari.app") async throws -> Safari {
         let page = try #require(URL(string: url))
+        // Right after it quit, a browser cannot start for a moment.
+        for _ in 0..<10 {
+            if let app = try? await NSWorkspace.shared.open([page], withApplicationAt: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration()) {
+                return Safari(app: app)
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        }
         let app = try await NSWorkspace.shared.open([page], withApplicationAt: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
         return Safari(app: app)
     }

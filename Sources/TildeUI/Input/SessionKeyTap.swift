@@ -118,18 +118,27 @@ enum KeyFocus: String, Equatable, Sendable {
         "com.vivaldi.Vivaldi", "com.operasoftware.Opera", "ai.perplexity.comet", "com.openai.atlas",
     ]
 
-    /// Asks an app, once, to build its tree of elements, which Electron apps and Chromium
-    /// browsers build only when asked. It takes them about a second: call when the app comes
-    /// forward, before a key is typed there.
+    /// Asks an app to build its tree of elements, which Electron apps and Chromium browsers
+    /// build only when asked. It takes them about a second: call when the app comes forward,
+    /// before a key is typed there. An app that is still starting does not take it, and is
+    /// asked again at the next call.
     static func askForTree(of pid: pid_t, bundle: String?) {
-        guard pid != getpid(), askedForTree.withLock({ $0.insert(pid).inserted }) else {
+        guard pid != getpid(), !askedForTree.withLock({ $0.contains(pid) }) else {
             return
         }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, timeout)
-        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        var error = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         if let bundle, chromiumBrowsers.contains(where: bundle.hasPrefix) {
-            AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+            error = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        }
+        // An app of another kind has no such setting, and Chrome builds its tree but says
+        // "not implemented". Any other error is of an app that is still starting.
+        if error == .success || error == .attributeUnsupported || error == .notImplemented {
+            askedForTree.withLock { _ = $0.insert(pid) }
+        }
+        if error != .attributeUnsupported {
+            keysLog.notice("asked \(bundle ?? "unknown", privacy: .public) for its elements: \(error.rawValue)")
         }
     }
     /// The last answer that came, of one app.
@@ -364,8 +373,11 @@ final class SessionKeyTap: @unchecked Sendable {
                         let pid = app.processIdentifier
                         let bundle = app.bundleIdentifier
                         // Not on the main thread: the app may take the whole time to answer.
-                        DispatchQueue.global(qos: .utility).async {
-                            KeyFocus.askForTree(of: pid, bundle: bundle)
+                        // Again later, for an app that came forward as it started.
+                        for delay in [0, 1, 3] {
+                            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(delay)) {
+                                KeyFocus.askForTree(of: pid, bundle: bundle)
+                            }
                         }
                     }
                 }
