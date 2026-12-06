@@ -48,10 +48,11 @@ enum DoubleTapKey: String, CaseIterable, Identifiable, Codable, Sendable {
 /// Recognises a modifier key tapped twice alone. Any other key, modifier or click while it is
 /// down makes it a chord (⌃⌥A, ⌃C, ⌃-click), and a long press is no tap.
 struct DoubleTapGesture {
-    /// The longest press that still counts as a tap.
-    static let tapLength: TimeInterval = 0.3
+    /// The longest press that still counts as a tap. A slow hand holds the key for up to 0.4 s;
+    /// a modifier held for a chord that never came is down for longer.
+    static let tapLength: TimeInterval = 0.45
     /// The longest gap between the first tap's release and the second press.
-    static let gap: TimeInterval = 0.3
+    static let gap: TimeInterval = 0.4
 
     private enum State {
         case idle

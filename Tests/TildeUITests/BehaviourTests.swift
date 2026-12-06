@@ -993,12 +993,29 @@ struct BehaviourTests {
         #expect(gesture.flagsChanged(key: false, others: false, at: 0.45) == false)
     }
 
+    /// A slow hand: each press lasts up to 0.45 s, with up to 0.4 s between them.
+    @Test func twoSlowTapsAreADoubleTap() {
+        var gesture = DoubleTapGesture()
+        #expect(gesture.flagsChanged(key: true, others: false, at: 0) == false)
+        #expect(gesture.flagsChanged(key: false, others: false, at: 0.37) == false)
+        #expect(gesture.flagsChanged(key: true, others: false, at: 0.75) == false)
+        #expect(gesture.flagsChanged(key: false, others: false, at: 1.19) == true)
+    }
+
     @Test func slowOrLongTapsAreNoDoubleTap() {
         var gesture = DoubleTapGesture()
         _ = gesture.flagsChanged(key: true, others: false, at: 0)
         _ = gesture.flagsChanged(key: false, others: false, at: 0.08)
         _ = gesture.flagsChanged(key: true, others: false, at: 0.5)
         #expect(gesture.flagsChanged(key: false, others: false, at: 0.56) == false)
+
+        // Control held as a modifier for half a second, then let go: no tap, first or second.
+        _ = gesture.flagsChanged(key: true, others: false, at: 1)
+        _ = gesture.flagsChanged(key: false, others: false, at: 1.5)
+        _ = gesture.flagsChanged(key: true, others: false, at: 1.6)
+        #expect(gesture.flagsChanged(key: false, others: false, at: 1.65) == false)
+        _ = gesture.flagsChanged(key: true, others: false, at: 1.7)
+        #expect(gesture.flagsChanged(key: false, others: false, at: 2.2) == false)
 
         // Held for a second: no tap, so the next quick tap is a first tap.
         _ = gesture.flagsChanged(key: true, others: false, at: 2)
