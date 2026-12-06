@@ -4,7 +4,8 @@
 # the paste, the full-screen recording and the settings during a session specs in the second VM,
 # the rest in the first. Each half has the time limit of scripts/ux.sh. Then the wireframe on a
 # window spec runs alone in the first VM: its lag check fails while the other VM takes the host's
-# CPU. The logs are in build/ux-vm/.
+# CPU. The browsers with no click spec runs after it, as each half is near its time limit. The
+# logs are in build/ux-vm/.
 #   scripts/ux-vms.sh     TILDE_UX_VMS="<first vm> <second vm>", by default "tilde-ux tilde-ux-2"
 set -eu
 cd "$(dirname "$0")/.."
@@ -13,7 +14,7 @@ first=$1
 second=$2
 # About half of the time, as measured: the specs of the second VM.
 split="aNodeIsInstalled|aClickInAnotherBrowser|anUpdateInstallsByItself|aCopiedReport|aPasteInACommentBox|theHUDShowsOverAFullScreenApp|settingsWorkAsUsualDuringASession"
-alone="aWireframeOnAWindowReachesTheAgentWithItsTwoPictures"
+alone="aWireframeOnAWindowReachesTheAgentWithItsTwoPictures|aBrowserThatCameForwardWithNoClick"
 
 # Built once, here: both runs copy it.
 proxy/build.sh
