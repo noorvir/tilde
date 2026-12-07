@@ -379,6 +379,10 @@ extension AnnotationController {
         case nil:
             break
         }
+        // The HUD's single keys work only while Tilde has the keyboard: the start key gives it.
+        if key == shortcuts.shortcut(for: .startAnnotation)?.doubleTapKey, action != .start {
+            takeKeyboard()
+        }
     }
 
     /// The hold key went down or up: while it is down, the mouse works as usual.

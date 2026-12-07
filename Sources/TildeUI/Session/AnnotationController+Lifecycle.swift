@@ -52,7 +52,6 @@ extension AnnotationController {
         }
         saver.start(created: created)
         keyMonitors.startHold()
-        startSessionKeyTap()
         picker.windows.start()
         MainThreadWatch.start()
         stayAwake()

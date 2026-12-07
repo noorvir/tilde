@@ -15,6 +15,8 @@ final class HUDPlacement: ObservableObject {
     @Published var display: CGDirectDisplayID?
     /// The list of notes shows under the floating HUD.
     @Published var showsList = false
+    /// A window of Tilde has the keyboard, so the HUD's keys work; the HUD dims while it has not.
+    @Published private(set) var hasKeyboard = false
     /// The list and its button, in the panel's SwiftUI space; the list's is zero while it does
     /// not show. A press outside both closes the list.
     var listFrame: CGRect = .zero
@@ -37,9 +39,22 @@ final class HUDPlacement: ObservableObject {
         return shown ?? NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
     }
 
+    private var keyObservers: [NSObjectProtocol] = []
+
     init(browser: BrowserController, makePanel: @escaping () -> HUDPanel) {
         self.browser = browser
         self.makePanel = makePanel
+        let names: [Notification.Name] = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification]
+        for name in names {
+            keyObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                // A window that resigns is still the key window while its notification is sent.
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self?.hasKeyboard = NSApp.keyWindow != nil
+                    }
+                }
+            })
+        }
     }
 
     /// Puts the HUD where the session is. `inBrowser`: the session is limited to Tilde's

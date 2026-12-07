@@ -49,11 +49,16 @@ struct HUDView: View {
     }
 
     var body: some View {
-        if isEmbedded {
-            pill
-        } else {
-            floating
+        Group {
+            if isEmbedded {
+                pill
+            } else {
+                floating
+            }
         }
+        .saturation(hud.hasKeyboard ? 1 : 0)
+        .opacity(hud.hasKeyboard ? 1 : 0.6)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hud.hasKeyboard)
     }
 
     private var floating: some View {
