@@ -138,12 +138,18 @@ extension AnnotationController {
         return nil
     }
 
+    /// Tilde has a key window, or is the app in front with none, as after its comment box,
+    /// which brought it forward, left the screen: then no app has the keyboard.
+    private var hasKeyboardStill: Bool {
+        NSApp.keyWindow != nil || NSWorkspace.shared.frontmostApplication == .current
+    }
+
     private enum KeyboardReturn: String {
         case stepBack, bringForward
     }
 
     private func returnKeyboard(_ ways: [KeyboardReturn], to other: NSRunningApplication?) {
-        guard let way = ways.first, NSApp.keyWindow != nil else {
+        guard let way = ways.first, hasKeyboardStill else {
             hud.readKeyboard()
             return
         }
@@ -162,7 +168,7 @@ extension AnnotationController {
                 guard let self, self.gaveKeyboardBack else {
                     return
                 }
-                let isGiven = NSApp.keyWindow == nil
+                let isGiven = !self.hasKeyboardStill
                 self.log.notice("keyboard given back by \(way.rawValue, privacy: .public) to \(other?.bundleIdentifier ?? "the app in front", privacy: .public): \(isGiven)")
                 self.returnKeyboard(isGiven ? [] : Array(ways.dropFirst()), to: other)
             }
