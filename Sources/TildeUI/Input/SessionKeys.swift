@@ -338,25 +338,17 @@ extension AnnotationController {
     // MARK: - Double tap and hold
 
     enum DoubleTapAction: Equatable {
-        case start
-        /// Tilde takes the keyboard, and the mode the start key paused resumes.
-        case activate
-        /// The mode on screen pauses, and the app behind takes the keyboard.
-        case deactivate
+        /// The start shortcut, as its key combination: see `SessionFlow.Event.startShortcut`.
+        case startShortcut
         case togglePause
     }
 
-    /// What a double tap of `key` does. The start key starts a session, then switches it
-    /// between active, where the HUD has the keyboard, and inactive. The pause key is the
-    /// pause command of the mode, as in the HUD and the menu.
-    nonisolated static func doubleTapAction(
-        for key: DoubleTapKey, startKey: DoubleTapKey?, pauseKey: DoubleTapKey?, hasSession: Bool, isActive: Bool
-    ) -> DoubleTapAction? {
+    /// What a double tap of `key` does. The start key is the start shortcut: it starts a
+    /// session, then switches it between active and inactive. The pause key is the pause
+    /// command of the mode, as in the HUD and the menu. For both, the start key wins.
+    nonisolated static func doubleTapAction(for key: DoubleTapKey, startKey: DoubleTapKey?, pauseKey: DoubleTapKey?, hasSession: Bool) -> DoubleTapAction? {
         if key == startKey {
-            if !hasSession {
-                return .start
-            }
-            return isActive ? .deactivate : .activate
+            return .startShortcut
         }
         if key == pauseKey, hasSession {
             return .togglePause
@@ -370,38 +362,15 @@ extension AnnotationController {
         }
         let action = Self.doubleTapAction(
             for: key, startKey: shortcuts.shortcut(for: .startAnnotation)?.doubleTapKey, pauseKey: shortcuts.shortcut(for: .togglePause)?.doubleTapKey,
-            hasSession: session != nil, isActive: hud.hasKeyboard
+            hasSession: session != nil
         )
-        // A clip keeps recording: only annotating, drawing and wireframes pause.
-        let isAnnotating = flow.session?.activity == .annotating
         switch action {
-        case .activate:
-            if isPausedByStartKey, isAnnotating, pauses.contains(.user) {
-                dispatch(.togglePause)
-            }
-            isPausedByStartKey = false
-            takeKeyboard()
-        case .deactivate:
-            if isAnnotating, !pauses.contains(.user) {
-                dispatch(.togglePause)
-                isPausedByStartKey = true
-            }
-            giveKeyboardAway()
+        case .startShortcut:
+            dispatch(.startShortcut)
         case .togglePause:
             dispatch(.togglePause)
-        case .start:
-            startLocal()
         case nil:
             break
-        }
-    }
-
-    /// The app that was in front before Tilde takes the keyboard back.
-    private func giveKeyboardAway() {
-        if let app = lastOtherApp, !app.isTerminated {
-            app.activate()
-        } else {
-            NSApp.deactivate()
         }
     }
 

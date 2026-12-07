@@ -65,7 +65,6 @@ enum Transitions {
         var startKey: String?
         var pauseKey: String?
         var hasSession: Bool?
-        var isActive: Bool?
         var dropCentre: [CGFloat]?
         var homeCentre: [CGFloat]?
         var visibleFrame: [CGFloat]?
@@ -295,7 +294,7 @@ enum Transitions {
             if let tapped = row.tapped.flatMap(DoubleTapKey.init(rawValue:)) {
                 let action = AnnotationController.doubleTapAction(
                     for: tapped, startKey: row.startKey.flatMap(DoubleTapKey.init(rawValue:)), pauseKey: row.pauseKey.flatMap(DoubleTapKey.init(rawValue:)),
-                    hasSession: row.hasSession ?? false, isActive: row.isActive ?? false
+                    hasSession: row.hasSession ?? false
                 )
                 result.doubleTapAction = action.map { "\($0)" } ?? "nothing"
             }

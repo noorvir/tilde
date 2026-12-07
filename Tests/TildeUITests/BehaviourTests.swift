@@ -1074,19 +1074,18 @@ struct BehaviourTests {
         #expect(detector.handle(isFlagsChanged: true, flags: [], at: 1.15, watching: [.control]) == nil)
     }
 
-    @Test func theStartKeySwitchesBetweenActiveAndInactive() {
+    @Test func theStartDoubleTapIsTheStartShortcut() {
         let action = AnnotationController.doubleTapAction
-        // Arguments: key, start key, pause key, has a session, active.
-        #expect(action(.control, .control, nil, false, false) == .start)
-        #expect(action(.control, .control, nil, true, true) == .deactivate)
-        #expect(action(.control, .control, nil, true, false) == .activate)
+        // Arguments: key, start key, pause key, has a session.
+        #expect(action(.control, .control, nil, false) == .startShortcut)
+        #expect(action(.control, .control, nil, true) == .startShortcut)
         // The start key wins over the same pause key.
-        #expect(action(.control, .control, .control, true, true) == .deactivate)
+        #expect(action(.control, .control, .control, true) == .startShortcut)
         // Different keys each do only their own; the pause key is the pause command of the
         // mode, such as for the clip in recording mode.
-        #expect(action(.option, .control, .option, true, true) == .togglePause)
-        #expect(action(.option, .control, .option, false, false) == nil)
-        #expect(action(.control, nil, nil, false, false) == nil)
+        #expect(action(.option, .control, .option, true) == .togglePause)
+        #expect(action(.option, .control, .option, false) == nil)
+        #expect(action(.control, nil, nil, false) == nil)
     }
 
     // MARK: - Keys typed in other apps

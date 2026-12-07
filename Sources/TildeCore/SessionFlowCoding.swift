@@ -9,7 +9,7 @@ import Foundation
 extension SessionFlow: Codable {
     private enum Key: String, CodingKey, CaseIterable {
         case mode, pauses, drawing, wireframe, panel, question, clip, operation, then, pickerOpen, returnTo
-        case choosesInPicker, lastOperation
+        case choosesInPicker, lastOperation, resumesOnStart
     }
 
     private struct AnyKey: CodingKey {
@@ -64,6 +64,7 @@ extension SessionFlow: Codable {
         }
         open.panel = try values.decodeIfPresent(Panel.self, forKey: .panel)
         open.question = try values.decodeIfPresent(Question.self, forKey: .question)
+        open.resumesOnStart = try values.decodeIfPresent(Bool.self, forKey: .resumesOnStart) ?? false
 
         switch try values.decodeIfPresent(String.self, forKey: .mode) ?? "annotating" {
         case "recording":
@@ -131,6 +132,9 @@ extension SessionFlow: Codable {
         try values.encode(open.canvas == .wireframe, forKey: .wireframe)
         try values.encodeIfPresent(open.panel, forKey: .panel)
         try values.encodeIfPresent(open.question, forKey: .question)
+        if open.resumesOnStart {
+            try values.encode(true, forKey: .resumesOnStart)
+        }
 
         switch open.activity {
         case .annotating:
@@ -163,7 +167,7 @@ extension SessionFlow: Codable {
 /// out), `commentHasText` and `commentIsOnDrawing` (false when left out).
 extension SessionFlow.Facts: Codable {
     enum Key: String, CodingKey, CaseIterable {
-        case notes, commentHasText, commentIsOnDrawing, wireframesOn, toolIsDown
+        case notes, commentHasText, commentIsOnDrawing, wireframesOn, toolIsDown, hasKeyboard
     }
 
     public init(from decoder: Decoder) throws {
@@ -173,6 +177,7 @@ extension SessionFlow.Facts: Codable {
         commentIsOnDrawing = try values.decodeIfPresent(Bool.self, forKey: .commentIsOnDrawing) ?? false
         wireframesOn = try values.decodeIfPresent(Bool.self, forKey: .wireframesOn) ?? true
         toolIsDown = try values.decodeIfPresent(Bool.self, forKey: .toolIsDown) ?? false
+        hasKeyboard = try values.decodeIfPresent(Bool.self, forKey: .hasKeyboard) ?? true
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -182,6 +187,7 @@ extension SessionFlow.Facts: Codable {
         try values.encode(commentIsOnDrawing, forKey: .commentIsOnDrawing)
         try values.encode(wireframesOn, forKey: .wireframesOn)
         try values.encode(toolIsDown, forKey: .toolIsDown)
+        try values.encode(hasKeyboard, forKey: .hasKeyboard)
     }
 }
 

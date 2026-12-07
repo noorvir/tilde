@@ -20,14 +20,10 @@ final class AnnotationController: ObservableObject {
             tracker.isPaused = !pauses.isEmpty
             camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
             syncSessionKeyTap()
-            if !pauses.contains(.user) {
-                isPausedByStartKey = false
-            }
         }
     }
-    /// The start key paused the mode on screen, so the start key resumes it.
-    var isPausedByStartKey = false
-    /// The last other app that came forward: the start key gives it the keyboard back.
+    /// The last other app that came forward: it takes the keyboard when the session gives it
+    /// back while Tilde itself is in front.
     var lastOtherApp: NSRunningApplication?
     private var appObserver: NSObjectProtocol?
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
@@ -374,6 +370,7 @@ final class AnnotationController: ObservableObject {
         facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false
         facts.wireframesOn = wireframes.isOn
         facts.toolIsDown = isToolDown
+        facts.hasKeyboard = NSApp.keyWindow != nil
         return facts
     }
 
@@ -507,8 +504,10 @@ final class AnnotationController: ObservableObject {
             }
         case .giveKeyboardBack:
             gaveKeyboardBack = true
-            // A key overlay would keep the keyboard; give it back to the user's app.
-            NSWorkspace.shared.frontmostApplication?.activate()
+            giveKeyboardToOtherApp()
+        case .comeForward:
+            gaveKeyboardBack = false
+            takeKeyboard()
         case .takeKeyboard: makeOverlayKey()
         case .showEscapeNotice: notices.showPause(.escape)
         case .showOtherAppNotice: notices.showPause(.otherApp)

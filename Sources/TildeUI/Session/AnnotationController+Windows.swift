@@ -103,6 +103,29 @@ extension AnnotationController {
         }
     }
 
+    /// The user's app takes the keyboard from Tilde's key window. That app is the one in front,
+    /// under a key panel of Tilde; while Tilde itself is in front, as after a click on the HUD
+    /// or the start shortcut, it is the last other app that was.
+    func giveKeyboardToOtherApp() {
+        let front = NSWorkspace.shared.frontmostApplication
+        var target = front
+        if front == nil || front == .current || NSApp.isActive {
+            target = lastOtherApp.flatMap { $0.isTerminated ? nil : $0 } ?? (front == .current ? nil : front)
+        }
+        guard let target else {
+            NSApp.deactivate()
+            log.notice("keyboard given back: no other app, Tilde steps back")
+            return
+        }
+        // macOS ignores a request to bring another app forward from the app in front, unless
+        // that app yields to it first.
+        if NSApp.isActive {
+            NSApp.yieldActivation(to: target)
+        }
+        let isTaken = target.activate()
+        log.notice("keyboard given back to \(target.bundleIdentifier ?? "unknown", privacy: .public): \(isTaken)")
+    }
+
     /// Gives keyboard focus (Esc, ⌘↩) to the overlay under the pointer, unless the comment box
     /// or the preview has it or annotating is paused. In recording mode too, after a source is
     /// chosen, so Space records: the overlay takes keys there but not the pointer.

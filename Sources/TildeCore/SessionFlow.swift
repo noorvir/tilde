@@ -29,6 +29,8 @@ public struct SessionFlow: Equatable, Sendable {
         public var wireframesOn = true
         /// Draw or Wireframe has no tool chosen.
         public var toolIsDown = false
+        /// A window of Tilde has the keyboard: the session is active, and the HUD's keys work.
+        public var hasKeyboard = true
 
         public init(
             notes: Int = 0, unfinished: Int = 0, commentHasText: Bool = false, commentIsOnDrawing: Bool = false,
@@ -63,6 +65,9 @@ public struct SessionFlow: Equatable, Sendable {
         public var canvas: Canvas?
         public var panel: Panel?
         public var question: Question?
+        /// The pause gave the keyboard to the app in front, so the start shortcut resumes it.
+        /// Not after Esc, where the HUD keeps the keyboard and its keys choose the mode.
+        public var resumesOnStart = false
 
         public init(
             activity: Activity = .annotating, pauses: Set<PauseReason> = [], canvas: Canvas? = nil, panel: Panel? = nil,
@@ -244,6 +249,8 @@ public struct SessionFlow: Equatable, Sendable {
         /// draws, in Draw mode and in Wireframe mode.
         case showWireframe, endWireframe, takeWireframe, putToolDown
         case keepKeyboard, giveKeyboardBack, takeKeyboard
+        /// Tilde comes in front of the other apps with the keyboard.
+        case comeForward
         case showEscapeNotice, showOtherAppNotice, clearNotice
         case endSession, cancelSession, clearDrafts, restoreDrafts, startLocalSession, showHUD
         /// Delete the note that the delete question asked about.
@@ -428,6 +435,9 @@ public struct SessionFlow: Equatable, Sendable {
                 effects = handleOpen(event, &open)
             }
             dropStaleQuestion(&open)
+            if !open.pauses.contains(.user) {
+                open.resumesOnStart = false
+            }
             mode = leaving ?? .open(open)
             leaving = nil
             return effects
@@ -580,7 +590,7 @@ public struct SessionFlow: Equatable, Sendable {
             return open.pauses.contains(.user) ? togglePause(&open) : endOtherAppPause(&open)
 
         case .startShortcut:
-            return open.activity == .annotating && open.pauses.contains(.user) ? togglePause(&open) : [.showHUD]
+            return facts.hasKeyboard ? goInactive(&open) : goActive(&open)
 
         case .requestClearAll:
             guard facts.notes > 0 else {
@@ -905,7 +915,31 @@ public struct SessionFlow: Equatable, Sendable {
             return [.applyPause, .takeKeyboard]
         }
         open.pauses.insert(.user)
+        open.resumesOnStart = true
         return [.applyPause, .giveKeyboardBack, .takeKeyboard]
+    }
+
+    /// The start shortcut while Tilde has the keyboard: the session goes inactive. The mode on
+    /// screen pauses, as the pause command does, and the app behind takes the keyboard. A
+    /// clip records on, and a session with no mode on only gives the keyboard away.
+    private func goInactive(_ open: inout Open) -> [Effect] {
+        guard open.activity == .annotating, !open.pauses.contains(.user) else {
+            return [.giveKeyboardBack]
+        }
+        open.pauses.insert(.user)
+        open.resumesOnStart = true
+        return [.applyPause, .giveKeyboardBack]
+    }
+
+    /// The start shortcut while another app has the keyboard: the session is active again.
+    /// Tilde takes the keyboard, and the mode that went inactive resumes as it was.
+    private func goActive(_ open: inout Open) -> [Effect] {
+        guard open.activity == .annotating, open.resumesOnStart, open.pauses.contains(.user) else {
+            return [.showHUD, .comeForward]
+        }
+        open.pauses.remove(.user)
+        open.pauses.remove(.otherApp)
+        return [.applyPause, .comeForward]
     }
 
     /// Annotation mode on: from Draw, recording mode, a pause or no mode. Off: no mode.
