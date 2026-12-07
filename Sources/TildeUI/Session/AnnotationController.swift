@@ -508,9 +508,18 @@ final class AnnotationController: ObservableObject {
             }
         case .giveKeyboardBack:
             gaveKeyboardBack = true
+            // An inactive session leaves the screen to the other app: its drawing comes back
+            // when it resumes.
+            if isDrawing {
+                drawing.panel.hide()
+            }
+            hud.expectKeyboard(false)
             giveKeyboardToOtherApp()
         case .comeForward:
             gaveKeyboardBack = false
+            if isDrawing {
+                drawing.panel.show()
+            }
             takeKeyboard()
         case .takeKeyboard: makeOverlayKey()
         case .showEscapeNotice: notices.showPause(.escape)

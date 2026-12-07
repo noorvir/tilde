@@ -83,6 +83,11 @@ extension AnnotationController {
     /// overlay, or in Draw and Wireframe the canvas, which has their keys. The HUD is a
     /// non-activating panel: without this, keys stay with the app in front.
     func takeKeyboard() {
+        // An inactive session is active again, as with the start shortcut.
+        if gaveKeyboardBack, NSApp.keyWindow == nil {
+            dispatch(.startShortcut)
+            return
+        }
         guard session != nil else {
             return
         }
@@ -94,12 +99,11 @@ extension AnnotationController {
             overlays.makeKey()
             return
         }
+        // The HUD lights up at once; macOS takes a moment to bring Tilde forward.
+        hud.expectKeyboard(true)
         NSApp.activate(ignoringOtherApps: true)
         if !focusCanvas() {
             overlays.makeKey()
-        }
-        DispatchQueue.main.async { [hud] in
-            hud.readKeyboard()
         }
     }
 
