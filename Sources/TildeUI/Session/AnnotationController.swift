@@ -272,6 +272,10 @@ final class AnnotationController: ObservableObject {
 
     /// Gives each part what it asks of the session, and takes what it reports.
     private func joinParts() {
+        // The app in front when Tilde starts sends no notice of it.
+        if let front = NSWorkspace.shared.frontmostApplication, front != .current {
+            lastOtherApp = front
+        }
         appObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             MainActor.assumeIsolated {

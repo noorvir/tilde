@@ -114,9 +114,21 @@ extension AnnotationController {
     func giveKeyboardToOtherApp() {
         let front = NSWorkspace.shared.frontmostApplication
         let isOtherAppInFront = front.map { $0 != .current && $0.isActive } ?? false
-        let other = lastOtherApp.flatMap { $0.isTerminated ? nil : $0 } ?? (front == .current ? nil : front)
+        let other = lastOtherApp.flatMap { $0.isTerminated ? nil : $0 } ?? (front == .current ? nil : front) ?? Self.appOfTopWindow()
         let ways: [KeyboardReturn] = isOtherAppInFront ? [.stepBack, .bringForward] : [.bringForward, .stepBack]
         returnKeyboard(ways, to: other)
+    }
+
+    /// The app of the window on top of the others, apart from Tilde's: for when no app came
+    /// forward since Tilde started.
+    private static func appOfTopWindow() -> NSRunningApplication? {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[CFString: Any]] ?? []
+        for window in windows where window[kCGWindowLayer] as? Int == 0 {
+            if let pid = window[kCGWindowOwnerPID] as? pid_t, pid != getpid(), let app = NSRunningApplication(processIdentifier: pid) {
+                return app
+            }
+        }
+        return nil
     }
 
     private enum KeyboardReturn: String {
