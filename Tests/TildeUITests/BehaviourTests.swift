@@ -924,10 +924,10 @@ struct BehaviourTests {
         ]
         // One of each state, then every value it can have; a new state does not compile here
         // until it has its values.
-        let kinds: [HUDView.SubtitleState] = [.annotating, .choosingWindow, .inPicker, .paused(shortcut: nil), .waitingForWindow, .holding(""), .notice("")]
+        let kinds: [HUDView.SubtitleState] = [.annotating, .choosingWindow, .inPicker, .paused(shortcut: nil), .waitingForWindow, .holding(""), .notice(""), .reactivate]
         let states = kinds.flatMap { kind -> [HUDView.SubtitleState] in
             switch kind {
-            case .annotating, .choosingWindow, .inPicker, .waitingForWindow: [kind]
+            case .annotating, .choosingWindow, .inPicker, .waitingForWindow, .reactivate: [kind]
             case .paused: shortcuts.map { .paused(shortcut: $0) }
             case .holding: DoubleTapKey.allCases.map { .holding($0.symbol) }
             case .notice: Notice.allCases.map { .notice($0.rawValue) }
