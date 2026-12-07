@@ -19,7 +19,7 @@ final class HUDPlacement: ObservableObject {
     /// The list of notes shows under the floating HUD.
     @Published var showsList = false
     /// A window of Tilde has the keyboard, so the HUD's keys work; the HUD dims while it has not.
-    @Published private(set) var hasKeyboard = false
+    @Published var hasKeyboard = true
     /// The list and its button, in the panel's SwiftUI space; the list's is zero while it does
     /// not show. A press outside both closes the list.
     var listFrame: CGRect = .zero

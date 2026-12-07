@@ -146,6 +146,7 @@ enum Surfaces {
         }
         apply(state, drafts: try drafts(state), to: controller)
         controller.hud.showsList = state.list ?? false
+        controller.hud.hasKeyboard = state.inBackground != true
         controller.notices.showSent(state.sent ?? "", status: state.sentStatus == .failed ? .failed : .done)
         if let color = state.drawingColor {
             controller.setDrawingColor(color)
