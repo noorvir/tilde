@@ -27,6 +27,9 @@ final class AnnotationController: ObservableObject {
     }
     /// The start key paused the mode on screen, so the start key resumes it.
     var isPausedByStartKey = false
+    /// The last other app that came forward: the start key gives it the keyboard back.
+    var lastOtherApp: NSRunningApplication?
+    private var appObserver: NSObjectProtocol?
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
     private var isClipBusy: Bool {
         switch recording {
@@ -273,6 +276,14 @@ final class AnnotationController: ObservableObject {
 
     /// Gives each part what it asks of the session, and takes what it reports.
     private func joinParts() {
+        appObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                if let app, app != .current {
+                    self?.lastOtherApp = app
+                }
+            }
+        }
         camera.screen = { [weak self] in self?.hud.screen }
         saver.snapshot = { [weak self] in self?.snapshot }
         notices.onSentShown = { [weak self] operation in self?.dispatch(.sentShown(operation)) }
