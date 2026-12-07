@@ -103,27 +103,51 @@ extension AnnotationController {
         }
     }
 
-    /// The user's app takes the keyboard from Tilde's key window. That app is the one in front,
-    /// under a key panel of Tilde; while Tilde itself is in front, as after a click on the HUD
-    /// or the start shortcut, it is the last other app that was.
+    /// The user's app takes the keyboard from Tilde's key window. Tilde has it in one of two
+    /// ways, and macOS gives it back in a different way for each:
+    /// - A key panel over the app in front, as at a session's start: Tilde steps back. A
+    ///   request to bring that app forward does nothing, as it is in front already.
+    /// - Tilde itself in front, as after a click on the HUD or the start shortcut: the last
+    ///   other app comes forward, which macOS allows only once Tilde yields to it.
+    /// The way that fits is tried first, and the other one if a window of Tilde still has the
+    /// keyboard after it.
     func giveKeyboardToOtherApp() {
         let front = NSWorkspace.shared.frontmostApplication
-        var target = front
-        if front == nil || front == .current || NSApp.isActive {
-            target = lastOtherApp.flatMap { $0.isTerminated ? nil : $0 } ?? (front == .current ? nil : front)
-        }
-        guard let target else {
-            NSApp.deactivate()
-            log.notice("keyboard given back: no other app, Tilde steps back")
+        let isOtherAppInFront = front.map { $0 != .current && $0.isActive } ?? false
+        let other = lastOtherApp.flatMap { $0.isTerminated ? nil : $0 } ?? (front == .current ? nil : front)
+        let ways: [KeyboardReturn] = isOtherAppInFront ? [.stepBack, .bringForward] : [.bringForward, .stepBack]
+        returnKeyboard(ways, to: other)
+    }
+
+    private enum KeyboardReturn: String {
+        case stepBack, bringForward
+    }
+
+    private func returnKeyboard(_ ways: [KeyboardReturn], to other: NSRunningApplication?) {
+        guard let way = ways.first, NSApp.keyWindow != nil else {
+            hud.readKeyboard()
             return
         }
-        // macOS ignores a request to bring another app forward from the app in front, unless
-        // that app yields to it first.
-        if NSApp.isActive {
-            NSApp.yieldActivation(to: target)
+        switch way {
+        case .stepBack:
+            NSApp.deactivate()
+        case .bringForward:
+            if let other {
+                NSApp.yieldActivation(to: other)
+                other.activate()
+            }
         }
-        let isTaken = target.activate()
-        log.notice("keyboard given back to \(target.bundleIdentifier ?? "unknown", privacy: .public): \(isTaken)")
+        // macOS takes the keyboard away a moment later, or not at all.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.gaveKeyboardBack else {
+                    return
+                }
+                let isGiven = NSApp.keyWindow == nil
+                self.log.notice("keyboard given back by \(way.rawValue, privacy: .public) to \(other?.bundleIdentifier ?? "the app in front", privacy: .public): \(isGiven)")
+                self.returnKeyboard(isGiven ? [] : Array(ways.dropFirst()), to: other)
+            }
+        }
     }
 
     /// Gives keyboard focus (Esc, ⌘↩) to the overlay under the pointer, unless the comment box
