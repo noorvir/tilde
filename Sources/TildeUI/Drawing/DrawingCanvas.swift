@@ -120,18 +120,12 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         underBlur?.forget()
     }
 
-    func show() {
-        panel?.orderFrontRegardless()
-    }
-
     func focus() {
         panel?.makeKey()
     }
 
     func resumeDrawing() {
         passThrough.isActive = true
-        // An inactive session took the canvas off the screen.
-        panel?.orderFrontRegardless()
         panel?.makeKey()
         captureUnder()
     }

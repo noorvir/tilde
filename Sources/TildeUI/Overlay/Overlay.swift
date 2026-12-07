@@ -10,6 +10,8 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
     /// On one window, ordered just above it, instead of on a whole screen.
     let isWindowSized: Bool
 
+    override var staysWhileInactive: Bool { true }
+
     /// Whether the overlay takes the pointer; without it, clicks and moves go to the windows
     /// under it, and it only draws. With it, the pointer still goes to Tilde's own windows, such
     /// as Settings, where they are the topmost window.
@@ -283,7 +285,10 @@ final class OverlayView: NSView {
         // elements, so they scroll with the page; the overlay's marks would stay behind.
         drawNotes()
 
-        if let pending = controller.commentBox.pending {
+        // An inactive session shows only its saved notes.
+        let isActive = FloatingPanel.isSessionActive
+
+        if isActive, let pending = controller.commentBox.pending {
             let rect = pending.frame.offsetBy(dx: -origin.x, dy: -origin.y)
             let isRegion: Bool
             if case .region = pending.target {
@@ -297,14 +302,14 @@ final class OverlayView: NSView {
             drawMarker(controller.drafts.count + 1, at: pending.marker)
         }
 
-        if let highlight {
+        if isActive, let highlight {
             drawRect(highlight.rect, fill: blue.withAlphaComponent(highlight.isDrag ? 0.1 : 0.08), stroke: blue, dashed: highlight.isDrag)
             drawLabel(highlight.lines, near: highlight.rect)
         }
         drawnHighlight = highlightRegion
 
         // Page notes show their comment already.
-        if let id = hoveredMarker, let draft = controller.drafts.first(where: { $0.id == id }), controller.commentBox.pending == nil,
+        if isActive, let id = hoveredMarker, let draft = controller.drafts.first(where: { $0.id == id }), controller.commentBox.pending == nil,
            !controller.tracker.pageNotes.contains(where: { $0.draft.id == id })
         {
             if let marker = controller.tracker.marker(of: draft) {

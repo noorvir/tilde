@@ -90,7 +90,11 @@ final class AnnotationController: ObservableObject {
     /// the keyboard to the app in front, nor while another app in front pauses the session.
     @Published var holdsKeyboard = false
     /// The user paused, and the app in front has the keyboard until the session goes on.
-    var gaveKeyboardBack = false
+    var gaveKeyboardBack = false {
+        didSet {
+            FloatingPanel.isSessionActive = !gaveKeyboardBack
+        }
+    }
     @Published var drafts: [Draft] = [] {
         didSet {
             if let session, drafts.count != oldValue.count {
@@ -508,18 +512,10 @@ final class AnnotationController: ObservableObject {
             }
         case .giveKeyboardBack:
             gaveKeyboardBack = true
-            // An inactive session leaves the screen to the other app: its drawing comes back
-            // when it resumes.
-            if isDrawing {
-                drawing.panel.hide()
-            }
             hud.expectKeyboard(false)
             giveKeyboardToOtherApp()
         case .comeForward:
             gaveKeyboardBack = false
-            if isDrawing {
-                drawing.panel.show()
-            }
             takeKeyboard()
         case .takeKeyboard: makeOverlayKey()
         case .showEscapeNotice: notices.showPause(.escape)

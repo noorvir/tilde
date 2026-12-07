@@ -18,7 +18,91 @@ protocol AnnotationSurface: NSWindow {}
 class FloatingPanel: NSPanel {
     private var returnApp: NSRunningApplication?
 
-    override var canBecomeKey: Bool { true }
+    /// False while the session is inactive: the user's app has the screen and the keyboard.
+    /// Each panel obeys this itself, so that nothing of the session, also nothing added
+    /// later, can show, take the keyboard or take the mouse then. Only the HUD, which is no
+    /// `FloatingPanel`, stays in use, to make the session active again.
+    static var isSessionActive = true {
+        didSet {
+            guard isSessionActive != oldValue else {
+                return
+            }
+            for case let panel as FloatingPanel in NSApp.windows {
+                panel.sessionActiveChanged()
+            }
+        }
+    }
+
+    /// Whether the panel stays on screen while the session is inactive, with no keyboard and
+    /// no mouse: the overlay, for the markers of the saved notes.
+    var staysWhileInactive: Bool { false }
+    /// On screen when the session is active again.
+    private var isShownWhenActive = false
+    private var ignoresMouseWhenActive = false
+
+    override var canBecomeKey: Bool { Self.isSessionActive }
+
+    override var ignoresMouseEvents: Bool {
+        get { super.ignoresMouseEvents }
+        set {
+            ignoresMouseWhenActive = newValue
+            super.ignoresMouseEvents = newValue || !Self.isSessionActive
+        }
+    }
+
+    private func sessionActiveChanged() {
+        super.ignoresMouseEvents = ignoresMouseWhenActive || !Self.isSessionActive
+        contentView?.needsDisplay = true
+        if Self.isSessionActive {
+            if isShownWhenActive {
+                isShownWhenActive = false
+                super.orderFrontRegardless()
+            }
+        } else if isVisible, !staysWhileInactive {
+            isShownWhenActive = true
+            super.orderOut(nil)
+            updateActivation()
+        }
+    }
+
+    /// Whether the panel can go on screen now; if not, it does when the session is active.
+    private var showsNow: Bool {
+        if Self.isSessionActive || staysWhileInactive {
+            return true
+        }
+        isShownWhenActive = true
+        return false
+    }
+
+    override func orderFront(_ sender: Any?) {
+        if showsNow {
+            super.orderFront(sender)
+        }
+    }
+
+    override func orderFrontRegardless() {
+        if showsNow {
+            super.orderFrontRegardless()
+        }
+    }
+
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        if showsNow {
+            super.makeKeyAndOrderFront(sender)
+        }
+    }
+
+    override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        if place == .out || showsNow {
+            super.order(place, relativeTo: otherWin)
+        }
+    }
+
+    override func makeKey() {
+        if Self.isSessionActive {
+            super.makeKey()
+        }
+    }
 
     override func keyDown(with event: NSEvent) {}
 
@@ -46,6 +130,7 @@ class FloatingPanel: NSPanel {
     }
 
     override func orderOut(_ sender: Any?) {
+        isShownWhenActive = false
         super.orderOut(sender)
         updateActivation()
     }

@@ -736,23 +736,40 @@ struct UXSpecs {
                 #expect(try await app.focus().value == typed, "\(mode)")
             }
             // Inactive, where the app's field takes a letter, and active again.
-            func leaveAndComeBack(_ key: Key, _ letter: String, mode: String) async throws {
+            // `hides`: what of the mode leaves the screen while the session is inactive.
+            func leaveAndComeBack(_ key: Key, _ letter: String, mode: String, hides: String? = nil) async throws {
                 try await app.doubleTap("control")
                 try await app.waitToSee("Press ⌃⌃", timeout: 5)
                 try await app.waitToSee("to reactivate", timeout: 5)
+                if let hides {
+                    try await app.waitNotToSee(hides, timeout: 5)
+                }
                 try await typeInTheApp(key, letter, mode)
                 try await app.doubleTap("control")
                 try await app.waitToSee("Annotating", timeout: 5)
                 try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
+                if let hides {
+                    try await app.waitToSee(hides, timeout: 5)
+                }
                 step("\(mode): inactive and active again")
             }
 
             try await leaveAndComeBack(.a, "a", mode: "annotation mode")
 
+            // An open comment box leaves the screen with its text, and comes back with it.
+            try await app.click(at: try #require(window.field))
+            try await app.waitToSee("add", timeout: 5)
+            try await Task.sleep(for: .milliseconds(40))
+            try await app.type("kept")
+            try await app.waitToSee("kept", timeout: 3)
+            try await leaveAndComeBack(.e, "e", mode: "comment box", hides: "kept")
+            try await app.key(.enter)
+            try await app.waitNotToSee("add", timeout: 5)
+
             try await app.key(.d)
             try await app.waitToSee("Done, ⌘↩", timeout: 5)
             try await app.waitToSee("Drawing canvas", timeout: 15)
-            try await leaveAndComeBack(.b, "b", mode: "Draw")
+            try await leaveAndComeBack(.b, "b", mode: "Draw", hides: "Drawing canvas")
             try await app.waitToSee("Done, ⌘↩", timeout: 5)
 
             try await app.key(.w)
@@ -762,7 +779,7 @@ struct UXSpecs {
             // Active in Wireframe, a letter is a tool's, not the field's.
             try await app.key(.b)
             try await Task.sleep(for: .milliseconds(300))
-            #expect(window.keys == [Key.a.rawValue, Key.b.rawValue, Key.c.rawValue])
+            #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue])
 
             // Done leaves Wireframe with no component, and Esc pauses with the keyboard.
             try await app.key(.enter, command: true)
@@ -780,7 +797,7 @@ struct UXSpecs {
             try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
             try await app.key(.a)
             try await app.waitToSee("Annotating", timeout: 5)
-            #expect(window.keys == [Key.a.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue])
+            #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue])
         }
     }
 

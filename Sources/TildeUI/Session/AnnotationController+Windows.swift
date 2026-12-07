@@ -102,7 +102,10 @@ extension AnnotationController {
         // The HUD lights up at once; macOS takes a moment to bring Tilde forward.
         hud.expectKeyboard(true)
         NSApp.activate(ignoringOtherApps: true)
-        if !focusCanvas() {
+        // An open comment box takes the typing, as before the session went inactive.
+        if commentBox.pending != nil {
+            commentBox.focus()
+        } else if !focusCanvas() {
             overlays.makeKey()
         }
     }

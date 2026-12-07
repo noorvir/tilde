@@ -245,11 +245,6 @@ final class DrawingPanel {
         active?.hide()
     }
 
-    /// On the screen again after `hide`.
-    func show() {
-        active?.show()
-    }
-
     /// The session ended: its drawings go, and the canvases wait for the next one.
     func endSession() {
         active = nil

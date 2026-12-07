@@ -54,6 +54,7 @@ enum Key: Int {
     case b = 11
     case d = 2
     case c = 8
+    case e = 14
     case z = 6
     case delete = 51
     case t = 17
