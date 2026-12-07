@@ -702,6 +702,88 @@ struct UXSpecs {
         }
     }
 
+    /// Double Ctrl during a session switches it between active and inactive. Inactive, the mode
+    /// on screen pauses, the HUD names the key that makes it active, and the app behind has the
+    /// keyboard: a letter goes into its text field. Active again, the mode goes on as it was and
+    /// the letters are Tilde's: in annotation mode, in Draw and in Wireframe. After Esc paused,
+    /// a click in the app makes the session inactive, and double Ctrl then resumes no mode: the
+    /// HUD's keys choose it.
+    @Test func doubleControlSwitchesTheSessionBetweenActiveAndInactive() async throws {
+        let window = try ChangingWindow()
+        defer { window.close() }
+        try await withApp(defaults: ["wireframes": "true"]) { app in
+            try window.show("typing")
+            for _ in 0..<60 where try await app.focus().app != window.pid {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            try #require(try await app.focus().role == "AXTextField")
+            try await app.doubleTap("control")
+            try await app.waitToSee("Annotating")
+
+            var typed = ""
+            // The app's field has the keyboard, and takes the letter.
+            func typeInTheApp(_ key: Key, _ letter: String, _ mode: String) async throws {
+                for _ in 0..<60 where try await app.focus().role != "AXTextField" {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                let focus = try await app.focus()
+                try #require(focus.app == window.pid && focus.role == "AXTextField", "\(mode): the keyboard is in \(focus.role ?? "no element") of app \(focus.app ?? 0), front \(focus.frontmost)")
+                try await app.key(key)
+                typed += letter
+                for _ in 0..<40 where try await app.focus().value != typed {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                #expect(try await app.focus().value == typed, "\(mode)")
+            }
+            // Inactive, where the app's field takes a letter, and active again.
+            func leaveAndComeBack(_ key: Key, _ letter: String, mode: String) async throws {
+                try await app.doubleTap("control")
+                try await app.waitToSee("Press ⌃⌃", timeout: 5)
+                try await app.waitToSee("to reactivate", timeout: 5)
+                try await typeInTheApp(key, letter, mode)
+                try await app.doubleTap("control")
+                try await app.waitToSee("Annotating", timeout: 5)
+                try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
+                step("\(mode): inactive and active again")
+            }
+
+            try await leaveAndComeBack(.a, "a", mode: "annotation mode")
+
+            try await app.key(.d)
+            try await app.waitToSee("Done, ⌘↩", timeout: 5)
+            try await app.waitToSee("Drawing canvas", timeout: 15)
+            try await leaveAndComeBack(.b, "b", mode: "Draw")
+            try await app.waitToSee("Done, ⌘↩", timeout: 5)
+
+            try await app.key(.w)
+            try await app.waitToSee("Section", timeout: 5)
+            try await leaveAndComeBack(.c, "c", mode: "Wireframe")
+            try await app.waitToSee("Section", timeout: 5)
+            // Active in Wireframe, a letter is a tool's, not the field's.
+            try await app.key(.b)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(window.keys == [Key.a.rawValue, Key.b.rawValue, Key.c.rawValue])
+
+            // Done leaves Wireframe with no component, and Esc pauses with the keyboard.
+            try await app.key(.enter, command: true)
+            try await app.waitNotToSee("Section", timeout: 5)
+            if try await app.seen().contains(where: { $0.name == "Annotating" }) {
+                try await app.key(.escape)
+            }
+            try await app.waitToSee("Paused", timeout: 5)
+            let field = try #require(window.field)
+            try await app.click(at: field)
+            try await app.waitToSee("Press ⌃⌃", timeout: 5)
+            try await typeInTheApp(.d, "d", "after Esc")
+            try await app.doubleTap("control")
+            try await app.waitToSee("Paused", timeout: 5)
+            try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
+            try await app.key(.a)
+            try await app.waitToSee("Annotating", timeout: 5)
+            #expect(window.keys == [Key.a.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue])
+        }
+    }
+
     /// A click on another app outside a text field gives that app the keyboard, and the
     /// session's single keys still work: A annotates, Space pauses. In the app's text field the
     /// keys are the field's.
