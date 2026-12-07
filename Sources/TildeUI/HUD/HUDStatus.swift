@@ -81,6 +81,8 @@ extension HUDView {
         /// The hold key is down; its symbol.
         case holding(String)
         case notice(String)
+        /// Another app has the keyboard; the title names the key that gives it back.
+        case reactivate
     }
 
     /// The subtitle: an optional word, an optional app icon, a name or text, and a remote
@@ -118,6 +120,8 @@ extension HUDView {
             return SubtitlePart(text: "Esc cancels")
         case .inPicker:
             return SubtitlePart(text: "Esc goes back")
+        case .reactivate:
+            return SubtitlePart(text: "to reactivate")
         // Paused, it still says where the report goes.
         case .annotating, .paused:
             break

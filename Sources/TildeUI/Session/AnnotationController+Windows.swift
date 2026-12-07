@@ -98,6 +98,9 @@ extension AnnotationController {
         if !focusCanvas() {
             overlays.makeKey()
         }
+        DispatchQueue.main.async { [hud] in
+            hud.readKeyboard()
+        }
     }
 
     /// Gives keyboard focus (Esc, ⌘↩) to the overlay under the pointer, unless the comment box

@@ -617,18 +617,31 @@ struct HUDView: View {
             ForEach(Self.titles, id: \.self) { title in
                 Text(title).hidden()
             }
-            switch status.clock {
-            case .running(let since, let before):
-                TimelineView(.periodic(from: since, by: 1)) { context in
-                    Text("\(status.title) \(clipLength(before + context.date.timeIntervalSince(since)))")
+            if let reactivateKey {
+                Text("Press \(reactivateKey.chip)")
+            } else {
+                switch status.clock {
+                case .running(let since, let before):
+                    TimelineView(.periodic(from: since, by: 1)) { context in
+                        Text("\(status.title) \(clipLength(before + context.date.timeIntervalSince(since)))")
+                    }
+                case .stopped(let elapsed):
+                    Text("\(status.title) \(clipLength(elapsed))")
+                case nil:
+                    Text(status.title)
                 }
-            case .stopped(let elapsed):
-                Text("\(status.title) \(clipLength(elapsed))")
-            case nil:
-                Text(status.title)
             }
         }
         .monospacedDigit()
+    }
+
+    /// The shortcut that gives Tilde the keyboard, while another app has it: the HUD says to
+    /// press it.
+    private var reactivateKey: Shortcut? {
+        guard !hud.hasKeyboard, controller.session != nil else {
+            return nil
+        }
+        return controller.shortcuts.shortcut(for: .startAnnotation)
     }
 
     /// The subtitle on one line: where the report goes, in full, or what to do now. It never
@@ -651,6 +664,9 @@ struct HUDView: View {
         }
         if controller.isPickingWindow {
             return controller.isSourcePickerOpen ? .inPicker : .choosingWindow
+        }
+        if reactivateKey != nil {
+            return .reactivate
         }
         let pauses = controller.pauses
         if pauses.contains(.user) {

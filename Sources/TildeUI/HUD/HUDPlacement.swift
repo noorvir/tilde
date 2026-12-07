@@ -1,4 +1,7 @@
 import AppKit
+import os
+
+private let hudLog = Logger(subsystem: "dev.tilde.app", category: "keys")
 
 /// Where the session's HUD is: in its floating panel over the screen, or in the toolbar of
 /// Tilde's browser while the session is limited to the browser.
@@ -44,16 +47,27 @@ final class HUDPlacement: ObservableObject {
     init(browser: BrowserController, makePanel: @escaping () -> HUDPanel) {
         self.browser = browser
         self.makePanel = makePanel
-        let names: [Notification.Name] = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification]
+        let names: [Notification.Name] = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification]
         for name in names {
             keyObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 // A window that resigns is still the key window while its notification is sent.
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        self?.hasKeyboard = NSApp.keyWindow != nil
+                        self?.readKeyboard()
                     }
                 }
             })
+        }
+    }
+
+    /// Reads whether a window of Tilde has the keyboard. Also after Tilde takes it: a panel
+    /// that kept its key status while Tilde was not active sends no notice when it is again.
+    func readKeyboard() {
+        let key = NSApp.keyWindow
+        let has = key != nil
+        if has != hasKeyboard {
+            hudLog.notice("HUD keyboard \(has ? "on" : "off", privacy: .public): key window \(key.map { String(describing: type(of: $0)) } ?? "none", privacy: .public), active \(NSApp.isActive)")
+            hasKeyboard = has
         }
     }
 
