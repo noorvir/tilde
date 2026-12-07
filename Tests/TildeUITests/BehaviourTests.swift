@@ -1074,20 +1074,21 @@ struct BehaviourTests {
         #expect(detector.handle(isFlagsChanged: true, flags: [], at: 1.15, watching: [.control]) == nil)
     }
 
-    @Test func theStartKeyBringsAnnotatingUp() {
+    @Test func theStartKeyPausesAndResumesTheMode() {
         let action = AnnotationController.doubleTapAction
-        // Arguments: key, start key, pause key, paused, has a session.
-        #expect(action(.control, .control, nil, false, false) == .start)
-        #expect(action(.control, .control, nil, true, true) == .resume)
-        // While annotating it does nothing; Esc pauses.
-        #expect(action(.control, .control, nil, false, true) == nil)
-        // The same key for start and pause: it also pauses while annotating.
-        #expect(action(.control, .control, .control, false, true) == .togglePause)
+        // Arguments: key, start key, pause key, paused, has a session, paused by the start key.
+        #expect(action(.control, .control, nil, false, false, false) == .start)
+        // It pauses the mode on screen, and resumes the mode it paused.
+        #expect(action(.control, .control, nil, false, true, false) == .togglePause)
+        #expect(action(.control, .control, nil, true, true, true) == .resume)
+        // After Esc paused, it only gives Tilde the keyboard: the HUD's keys choose the mode.
+        #expect(action(.control, .control, nil, true, true, false) == .takeKeyboard)
+        #expect(action(.control, .control, .control, false, true, false) == .togglePause)
         // Different keys each do only their own; the pause key is the pause command of the
         // mode, such as for the clip in recording mode.
-        #expect(action(.option, .control, .option, false, true) == .togglePause)
-        #expect(action(.option, .control, .option, false, false) == nil)
-        #expect(action(.control, nil, nil, false, false) == nil)
+        #expect(action(.option, .control, .option, false, true, false) == .togglePause)
+        #expect(action(.option, .control, .option, false, false, false) == nil)
+        #expect(action(.control, nil, nil, false, false, false) == nil)
     }
 
     // MARK: - Keys typed in other apps

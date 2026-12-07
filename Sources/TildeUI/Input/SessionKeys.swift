@@ -341,21 +341,26 @@ extension AnnotationController {
         case start
         case resume
         case togglePause
+        /// Tilde takes the keyboard, and the mode stays as it is.
+        case takeKeyboard
     }
 
-    /// What a double tap of `key` does. The start key brings annotating up: it starts a
-    /// session, or resumes a paused one, and does nothing while annotating. The pause key is
-    /// the pause command of the mode, as in the HUD and the menu. One key may do both.
+    /// What a double tap of `key` does. The start key starts a session, then pauses the mode
+    /// on screen and resumes it, as it was. After a pause by other means, such as Esc, it only
+    /// gives Tilde the keyboard, and the HUD's keys choose the mode. The pause key is the pause
+    /// command of the mode, as in the HUD and the menu.
     nonisolated static func doubleTapAction(
-        for key: DoubleTapKey, startKey: DoubleTapKey?, pauseKey: DoubleTapKey?, isPaused: Bool, hasSession: Bool
+        for key: DoubleTapKey, startKey: DoubleTapKey?, pauseKey: DoubleTapKey?, isPaused: Bool, hasSession: Bool,
+        isPausedByStartKey: Bool = false
     ) -> DoubleTapAction? {
         if key == startKey {
             if !hasSession {
                 return .start
             }
-            if isPaused {
-                return .resume
+            if !isPaused {
+                return .togglePause
             }
+            return isPausedByStartKey ? .resume : .takeKeyboard
         }
         if key == pauseKey, hasSession {
             return .togglePause
@@ -369,19 +374,18 @@ extension AnnotationController {
         }
         let action = Self.doubleTapAction(
             for: key, startKey: shortcuts.shortcut(for: .startAnnotation)?.doubleTapKey, pauseKey: shortcuts.shortcut(for: .togglePause)?.doubleTapKey,
-            isPaused: pauses.contains(.user), hasSession: session != nil
+            isPaused: pauses.contains(.user), hasSession: session != nil, isPausedByStartKey: isPausedByStartKey
         )
         switch action {
         case .togglePause, .resume:
             dispatch(.togglePause)
+            isPausedByStartKey = pauses.contains(.user)
+        case .takeKeyboard:
+            takeKeyboard()
         case .start:
             startLocal()
         case nil:
             break
-        }
-        // The HUD's single keys work only while Tilde has the keyboard: the start key gives it.
-        if key == shortcuts.shortcut(for: .startAnnotation)?.doubleTapKey, action != .start {
-            takeKeyboard()
         }
     }
 

@@ -20,8 +20,13 @@ final class AnnotationController: ObservableObject {
             tracker.isPaused = !pauses.isEmpty
             camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
             syncSessionKeyTap()
+            if !pauses.contains(.user) {
+                isPausedByStartKey = false
+            }
         }
     }
+    /// The start key paused the mode on screen, so the start key resumes it.
+    var isPausedByStartKey = false
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
     private var isClipBusy: Bool {
         switch recording {
