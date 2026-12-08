@@ -635,9 +635,10 @@ struct HUDView: View {
     }
 
     /// The shortcut that gives Tilde the keyboard, while another app has it: the HUD says to
-    /// press it.
+    /// press it. Not in recording mode, where the HUD shows the clip's state and the app that
+    /// is recorded has the keyboard.
     private var reactivateKey: Shortcut? {
-        guard !hud.hasKeyboard, controller.session != nil else {
+        guard !hud.hasKeyboard, controller.session != nil, !controller.isRecordMode else {
             return nil
         }
         return controller.shortcuts.shortcut(for: .startAnnotation)
