@@ -23,8 +23,6 @@ final class DrawingPanel {
     var onEdited: () -> Void = {}
     /// The shapes or the wireframe's components changed.
     var onCanvasChanged: () -> Void = {}
-    /// A text field of the canvas got the keyboard, or lost it.
-    var onTyping: (Bool) -> Void = { _ in }
     var onClickAway: () -> Void = {}
     /// Add comment in the canvas's context menu.
     var onAddComment: () -> Void = {}

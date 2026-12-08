@@ -277,7 +277,6 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             owner?.onClickAway()
         case .typing(let isTyping):
             (panel as? CanvasPanel)?.isTyping = isTyping
-            owner?.onTyping(isTyping)
         case .noTool(let isNoTool):
             hasNoTool = isNoTool
         case .pointer(let point):

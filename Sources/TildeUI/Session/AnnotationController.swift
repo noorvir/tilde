@@ -19,7 +19,6 @@ final class AnnotationController: ObservableObject {
             updateOverlayInput()
             tracker.isPaused = !pauses.isEmpty
             camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
-            syncSessionKeyTap()
         }
     }
     /// The last other app that came forward: it takes the keyboard when the session gives it
@@ -193,8 +192,6 @@ final class AnnotationController: ObservableObject {
     static let carriedDraftsKey = "CarriedDraftsSession"
     /// The double tap, the hold key and the answers to a question.
     let keyMonitors: KeyMonitors
-    /// The session's single keys typed in other apps, while a session is on screen.
-    var sessionKeyTap: SessionKeyTap?
     let picker: ElementPicker
 
     // The session's windows show the session: a part that has one makes it with the
@@ -217,7 +214,6 @@ final class AnnotationController: ObservableObject {
     let defaults: UserDefaults
     let log = Logger(subsystem: "dev.tilde.app", category: "annotate")
     private var subscription: AnyCancellable?
-    private var keyTapSubscriptions: [AnyCancellable] = []
     /// The app that was in front when an agent's session opened Tilde's browser. The session
     /// ends with the browser closed and this app in front again, so the user is back in the chat.
     var returnApp: NSRunningApplication?
@@ -261,10 +257,6 @@ final class AnnotationController: ObservableObject {
         subscription = store.$sessions
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncWithStore() }
-        keyTapSubscriptions = [
-            shortcuts.$shortcuts.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncSessionKeyTap() },
-            wireframes.$isOn.receive(on: RunLoop.main).sink { [weak self] _ in self?.syncSessionKeyTap() },
-        ]
         browser.controller = self
         joinParts()
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -296,7 +288,6 @@ final class AnnotationController: ObservableObject {
         commentBox.onChange = { [weak self] isOpen in
             self?.tracker.isHeld = isOpen
             self?.saver.isHeld = isOpen
-            self?.syncSessionKeyTap()
             if isOpen {
                 self?.composerNoteID = UUID()
             }
@@ -354,7 +345,6 @@ final class AnnotationController: ObservableObject {
                 self?.drawChanged()
             }
         }
-        canvas.onTyping = { [weak self] in self?.sessionKeyTap?.isTildeTyping = $0 }
         canvas.onAddComment = { [weak self] in _ = self?.endDrawingGroup() }
         canvas.onClickAway = { [weak self] in
             self?.dispatch(.clickAway)

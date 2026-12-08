@@ -57,7 +57,7 @@ struct HUDView: View {
             }
         }
         .saturation(hud.hasKeyboard ? 1 : 0)
-        .opacity(hud.hasKeyboard ? 1 : 0.6)
+        .opacity(hud.hasKeyboard ? 1 : 0.8)
     }
 
     private var floating: some View {

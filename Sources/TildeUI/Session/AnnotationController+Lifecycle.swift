@@ -85,54 +85,6 @@ extension AnnotationController {
         }
     }
 
-    /// Updates the lock-protected key snapshot read by `SessionKeyTap` off the main thread.
-    func syncSessionKeyTap() {
-        sessionKeyTap?.keySnapshot = SessionKeyTap.KeySnapshot(
-            flow: flow,
-            isSessionOpen: session != nil,
-            wireframesOn: wireframes.isOn,
-            isCommentOpen: commentBox.pending != nil,
-            shortcuts: shortcuts.shortcuts
-        )
-    }
-
-    /// Takes the session's single keys from other apps without blocking the event tap on main.
-    private func startSessionKeyTap() {
-        let tap = SessionKeyTap { [weak self] event, snapshot, front in
-            let modifiers = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate])
-            guard modifiers.isEmpty else {
-                return false
-            }
-            // Only a key of the session asks the app in front what has its keyboard.
-            guard let result = SessionKeyTap.match(event, snapshot: snapshot) else {
-                return false
-            }
-            guard KeyFocus.current(front: front) == .other else {
-                return false
-            }
-            if !result.isRepeat {
-                let matched = result.matched
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        guard let self else {
-                            return
-                        }
-                        switch matched {
-                        case .returnInDraw:
-                            _ = self.returnInDraw()
-                        case .session(let key):
-                            self.perform(key)
-                        }
-                    }
-                }
-            }
-            return true
-        }
-        sessionKeyTap = tap
-        syncSessionKeyTap()
-        tap.start()
-    }
-
     /// While a session is on screen, macOS must not slow Tilde down as an app that is not in
     /// front and does nothing (App Nap): its timers follow the windows of the app in front,
     /// and the notes and components on them must not lag.
@@ -179,8 +131,6 @@ extension AnnotationController {
     func stopAnnotating() {
         clips.discard()
         keyMonitors.stopHold()
-        sessionKeyTap?.stop()
-        sessionKeyTap = nil
         PlainClickTap.stop()
         dispatch(.holdEnded)
         picker.windows.stop()

@@ -220,19 +220,6 @@ extension AnnotationController {
         }
     }
 
-    /// A key typed in another app while a session is on screen, such as after a click there
-    /// gave that app the keyboard. The session takes its single keys, without ⌘, ⌃ or ⌥, unless
-    /// the app's focused element takes text. True when the session took the key.
-    func handleOtherAppKey(_ event: NSEvent, focus: KeyFocus) -> Bool {
-        guard focus == .other, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else {
-            return false
-        }
-        if returnKeyInDraw(event) {
-            return true
-        }
-        return performShortcut(event)
-    }
-
     /// ↩ alone ends Draw's group of shapes and opens its comment, also right after a release,
     /// before Tilde heard of the group. True when it did.
     private func returnKeyInDraw(_ event: NSEvent) -> Bool {
