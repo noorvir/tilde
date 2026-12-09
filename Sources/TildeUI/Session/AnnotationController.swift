@@ -204,6 +204,8 @@ final class AnnotationController: ObservableObject {
     lazy var previewCard = PreviewCard { [unowned self] in PreviewPanel(controller: self, defaults: defaults) }
     /// Where the HUD is: floating, or in the toolbar of Tilde's browser.
     lazy var hud = HUDPlacement(browser: browser) { [unowned self] in HUDPanel(controller: self) }
+    /// What is new in this release: the offer under the HUD and its tour.
+    lazy var onboarding = HUDOnboarding(controller: self, defaults: defaults)
     lazy var overlays = OverlayStack(browser: browser) { [unowned self] frame, level, isWindowSized in
         OverlayWindow(frame: frame, level: level, isWindowSized: isWindowSized, controller: self)
     }
@@ -266,6 +268,8 @@ final class AnnotationController: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.activeSpaceChanged() }
         }
+        // Now, before a first session saves its mode: by that the onboarding knows a new install.
+        _ = onboarding
     }
 
     /// Tells the flow when no window of Tilde has the keyboard and another app is in front.
@@ -581,6 +585,9 @@ final class AnnotationController: ObservableObject {
 
     /// Esc, and the picker's "Select on screen" and "All apps".
     func escapePressed() {
+        if onboarding.endTour() {
+            return
+        }
         if wireframe.bar.handle(.escape) {
             return
         }

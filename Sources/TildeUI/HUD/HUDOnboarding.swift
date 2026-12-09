@@ -1,0 +1,247 @@
+import AppKit
+import Combine
+import SwiftUI
+import TildeCore
+import TildeOnboarding
+
+/// Where Tilde meets its onboarding, the `TildeOnboarding` module, which knows nothing of
+/// Tilde: this gives it the running version, says when the HUD has room for the offer, names
+/// the HUD's controls that a tour can point at, and lends it the HUD's surfaces and buttons.
+/// The offer shows under the HUD (`HUDReleaseChip`); the tour shows in a panel of its own.
+@MainActor
+final class HUDOnboarding {
+    /// The HUD's controls that a step of a tour can name as its anchor.
+    enum Anchor: String, CaseIterable {
+        /// The whole pill.
+        case hud
+        /// The title, which says what the session does now.
+        case status
+        /// The buttons of the modes.
+        case modes
+    }
+
+    let model: Onboarding
+    let anchors = OnboardingAnchors()
+    private unowned let controller: AnnotationController
+    private lazy var panel = TourPanel()
+    private var hudChanges: AnyCancellable?
+    private var tourChanges: AnyCancellable?
+    private var hudMoves: NSObjectProtocol?
+
+    /// `version`: the running app's; the bundle's when nil.
+    init(controller: AnnotationController, version: String? = nil, defaults: UserDefaults) {
+        self.controller = controller
+        let bundleVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        // A user who has had a session on screen has a mode saved.
+        let isNewInstall = defaults.object(forKey: "LastMode") == nil
+        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, defaults: defaults)
+
+        // A tour runs only while the HUD has room for it.
+        let parts = [
+            controller.objectWillChange, controller.hud.objectWillChange, controller.notices.objectWillChange,
+            controller.browserOffer.objectWillChange, controller.savedVideos.objectWillChange,
+        ]
+        hudChanges = Publishers.MergeMany(parts)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.interruptTourOutsideRoot() }
+    }
+
+    /// A release is offered under the HUD now.
+    var showsOffer: Bool {
+        model.flow.offer(mayShow: controller.hasRoomForOnboarding) != nil
+    }
+
+    /// Esc ends a tour. False when none is on show.
+    func endTour() -> Bool {
+        guard model.flow.step != nil else {
+            return false
+        }
+        model.send(.skip)
+        return true
+    }
+
+    private func interruptTourOutsideRoot() {
+        if model.flow.step != nil, !controller.hasRoomForOnboarding {
+            model.send(.interrupt)
+        }
+    }
+
+    // MARK: - The tour's panel
+
+    /// Shows each step of a tour in a panel beside the floating HUD, whose window this is,
+    /// and keeps it there when the HUD moves.
+    func showTours(beside hud: NSWindow) {
+        tourChanges = model.$flow
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak hud] _ in
+                if let hud {
+                    self?.placeTour(beside: hud)
+                }
+            }
+        hudMoves = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: hud, queue: .main) { [weak self, weak hud] _ in
+            MainActor.assumeIsolated {
+                if let hud {
+                    self?.placeTour(beside: hud)
+                }
+            }
+        }
+    }
+
+    private func placeTour(beside hud: NSWindow) {
+        guard let screen = controller.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
+            panel.orderOut(nil)
+            return
+        }
+        panel.show(coachMark.view, frame: coachMark.frame)
+    }
+
+    /// A coach mark placed beside the HUD.
+    struct PlacedCoachMark {
+        /// Where the coach mark is and where its arrow points.
+        let placement: CoachMarkPlacement
+        /// The coach mark with room for its shadow around it.
+        let view: AnyView
+        /// The view's frame.
+        let frame: NSRect
+    }
+
+    /// The coach mark of the tour's step on show. `hudFrame` is the frame of the HUD's window
+    /// and `bounds` where the coach mark must stay, both in one space whose y grows upward.
+    /// Nil when no step is on show.
+    func coachMark(hudFrame: NSRect, bounds: NSRect) -> PlacedCoachMark? {
+        guard let (step, number, count) = model.flow.step, let target = target(of: step, hudFrame: hudFrame) else {
+            return nil
+        }
+        let model = self.model
+        func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
+            CoachMark(step: step, number: number, count: count, arrow: arrow, chrome: Self.chrome) {
+                model.send(.skip)
+            } onNext: {
+                model.send(.next)
+            }
+        }
+
+        let size = NSHostingView(rootView: view(CoachMarkShape.Arrow(edge: .top, x: 0))).fittingSize
+        let placement = CoachMarkPlacement(size: size, pointingAt: target, in: bounds)
+        // The shadow has room on every side but the arrow's, where the panel would cover the
+        // HUD and take its clicks.
+        let shadow = Self.shadowRoom
+        let isBelowHUD = placement.arrow.edge == .top
+        let frame = NSRect(
+            x: placement.frame.minX - shadow, y: placement.frame.minY - (isBelowHUD ? shadow : 0),
+            width: placement.frame.width + 2 * shadow, height: placement.frame.height + shadow
+        )
+        let padded = view(placement.arrow).padding([.horizontal, isBelowHUD ? .bottom : .top], shadow)
+        return PlacedCoachMark(placement: placement, view: AnyView(padded), frame: frame)
+    }
+
+    private static let shadowRoom: CGFloat = 32
+
+    /// What a step's coach mark points at: its control from side to side, on the pill from
+    /// top to bottom, so the arrow touches the pill's edge. A step whose control the HUD
+    /// does not have points at the pill.
+    private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
+        guard let pill = anchors.frames[Anchor.hud.rawValue] else {
+            return nil
+        }
+        let control = anchors.frames[step.anchor] ?? pill
+        let content = CGRect(x: control.minX, y: pill.minY, width: control.width, height: pill.height)
+        return HUDPanel.screenRect(ofContent: content, inWindow: hudFrame)
+    }
+
+    /// The HUD's own surfaces and buttons, for the onboarding's views.
+    static let chrome = OnboardingChrome(
+        accent: .tildeBlue,
+        bar: { content in
+            AnyView(content.pillInsets(HUDAccessory.size, leading: .text).pill().environment(\.colorScheme, .dark))
+        },
+        card: { shape, content in
+            AnyView(content.hudSurface(shape).environment(\.pillSize, HUDAccessory.size).environment(\.colorScheme, .dark))
+        },
+        button: { button, action in
+            AnyView(HUDButton(image: button.symbol.map { Image(systemName: $0) }, title: button.title, isActive: button.isPrimary, help: button.help, action: action))
+        }
+    )
+}
+
+extension AnnotationController {
+    /// The HUD is at its root: the floating pill on screen with a session that has no mode
+    /// on, and nothing else on show in the pill or under it. Only then does the onboarding
+    /// show, so that it never stacks with a bar, a note, a question, a list or a picker.
+    var hasRoomForOnboarding: Bool {
+        guard case .open(let open) = mode, hud.isShown, !hud.isInBrowser else {
+            return false
+        }
+        let hasNoMode = open.activity == .annotating && open.canvas == nil && open.pauses == [.user]
+        let showsQuestionOrPanel = open.question != nil || open.panel != nil
+        let showsNote = notices.notice != nil || notices.pause != nil || savedVideos.saved != nil
+        let showsBrowserOffer = showsBrowserAccessory || browserOffer.showsToast
+        let showsList = hud.showsList && !drafts.isEmpty
+        return hasNoMode && !showsQuestionOrPanel && !showsNote && !showsBrowserOffer && !showsList
+    }
+}
+
+/// The offer of a release's tour, under the HUD while it has room for it.
+struct HUDReleaseChip: View {
+    @ObservedObject private var model: Onboarding
+    /// `AnnotationController.hasRoomForOnboarding`, which the HUD gives: it sees every change
+    /// that takes the room.
+    let hasRoom: Bool
+
+    init(onboarding: HUDOnboarding, hasRoom: Bool) {
+        model = onboarding.model
+        self.hasRoom = hasRoom
+    }
+
+    /// How the offer comes and goes, as the other bars under the HUD.
+    static let motion = Animation.spring(duration: 0.28)
+
+    var body: some View {
+        if let offer = model.flow.offer(mayShow: hasRoom) {
+            ReleaseChip(release: offer, chrome: HUDOnboarding.chrome) {
+                withAnimation(Self.motion) { model.send(.takeTour) }
+            } onDismiss: {
+                withAnimation(Self.motion) { model.send(.dismiss) }
+            }
+            .transition(.scale(scale: 0.5, anchor: .top).combined(with: .opacity))
+        }
+    }
+}
+
+extension View {
+    /// Names a control of the HUD that a tour's step can point at.
+    func onboardingAnchor(_ anchor: HUDOnboarding.Anchor) -> some View {
+        onboardingAnchor(anchor.rawValue)
+    }
+
+    /// Records the frames of the HUD's named controls under this view.
+    func onboardingAnchors(of onboarding: HUDOnboarding) -> some View {
+        onboardingAnchors(onboarding.anchors)
+    }
+}
+
+/// The panel of a tour's coach mark. As every panel of the session, it leaves the screen
+/// while the session is inactive.
+private final class TourPanel: FloatingPanel {
+    private let hosting = FirstMouseHostingView(rootView: AnyView(EmptyView()))
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        level = .screenSaver
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        isReleasedWhenClosed = false
+        // Its buttons leave the keyboard where it is.
+        becomesKeyOnlyIfNeeded = true
+        hosting.sizingOptions = []
+        contentView = hosting
+    }
+
+    func show(_ view: AnyView, frame: NSRect) {
+        hosting.rootView = view
+        setFrame(frame, display: true)
+        orderFrontRegardless()
+    }
+}

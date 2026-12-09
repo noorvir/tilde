@@ -1,0 +1,180 @@
+@testable import TildeUI
+import TildeCore
+import TildeOnboarding
+import AppKit
+import SwiftUI
+import Testing
+
+/// How the HUD connects the onboarding of a release: when the offer has room, what ends a
+/// tour, and where a step's coach mark goes for the HUD's real controls.
+@MainActor
+@Suite(.serialized)
+struct OnboardingTests {
+    let controller: AnnotationController
+
+    init() async throws {
+        controller = try await Fixtures.controller()
+        // A user who has had a session before, on a version with a release they have not seen.
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.11", defaults: defaults)
+    }
+
+    private var root: SessionFlow.Open {
+        SessionFlow.Open(pauses: [.user])
+    }
+
+    private func show(_ mode: SessionFlow.Mode, drafts: [Draft] = []) {
+        controller.setStateForTesting(session: Fixtures.session(), drafts: drafts, mode: mode)
+    }
+
+    // MARK: - The offer
+
+    @Test func theOfferShowsWhileTheHUDHasNoModeOnAndNothingElseOnShow() {
+        show(.open(root))
+        #expect(controller.onboarding.showsOffer)
+
+        // An inactive session keeps the offer: it greys with the HUD.
+        controller.hud.hasKeyboard = false
+        #expect(controller.onboarding.showsOffer)
+    }
+
+    @Test func theOfferWaitsWhileAModeIsOn() {
+        var draw = root
+        draw.canvas = .draw
+        var wireframe = root
+        wireframe.canvas = .wireframe
+        let modes = [
+            SessionFlow.Open(), draw, wireframe, SessionFlow.Open(activity: .recording(.ready), pauses: [.user]),
+            SessionFlow.Open(activity: .picking(isPickerOpen: true), pauses: [.user]), SessionFlow.Open(pauses: [.user, .hold]),
+        ]
+        for open in modes {
+            show(.open(open))
+            #expect(!controller.onboarding.showsOffer, "\(open)")
+        }
+    }
+
+    @Test func theOfferWaitsWhileSomethingElseIsOnShow() {
+        var question = root
+        question.question = .cancelSession
+        var preview = root
+        preview.panel = .preview
+        for open in [question, preview] {
+            show(.open(open), drafts: Fixtures.drafts(2))
+            #expect(!controller.onboarding.showsOffer, "\(open)")
+        }
+
+        show(.sending(operation: 0, returnTo: root))
+        #expect(!controller.onboarding.showsOffer)
+        show(.sent(operation: 0))
+        #expect(!controller.onboarding.showsOffer)
+
+        controller.setStateForTesting(session: Fixtures.session(), mode: .open(root), browserAccessoryURL: URL(string: "https://example.com"))
+        #expect(!controller.onboarding.showsOffer)
+        controller.setStateForTesting(session: Fixtures.session(), mode: .open(root), pauseNotice: .escape)
+        #expect(!controller.onboarding.showsOffer)
+        controller.setStateForTesting(session: Fixtures.session(), mode: .open(root), notice: .recordingStopped)
+        #expect(!controller.onboarding.showsOffer)
+        controller.setStateForTesting(session: Fixtures.session(), mode: .open(root), isHUDInBrowser: true)
+        #expect(!controller.onboarding.showsOffer)
+
+        // The list shows only with notes in it.
+        show(.open(root), drafts: Fixtures.drafts(2))
+        controller.hud.showsList = true
+        #expect(!controller.onboarding.showsOffer)
+        show(.open(root))
+        #expect(controller.onboarding.showsOffer)
+    }
+
+    @Test func theOfferComesBackWhenTheHUDHasRoomAgain() {
+        show(.open(SessionFlow.Open()))
+        #expect(!controller.onboarding.showsOffer)
+        show(.open(root))
+        #expect(controller.onboarding.showsOffer)
+    }
+
+    @Test func aDismissedOfferIsGone() {
+        show(.open(root))
+        controller.onboarding.model.send(.dismiss)
+        #expect(!controller.onboarding.showsOffer)
+    }
+
+    // MARK: - The tour
+
+    @Test func escEndsTheTourAndKeepsTheSession() {
+        show(.open(root))
+        controller.onboarding.model.send(.takeTour)
+        controller.onboarding.model.send(.next)
+
+        controller.escapePressed()
+        #expect(controller.onboarding.model.flow.phase == .idle)
+        #expect(controller.onboarding.model.seen.entries.map(\.reason) == [.toured])
+        #expect(controller.mode == .open(root))
+        #expect(controller.confirmation == nil)
+    }
+
+    @Test func aModeTurnedOnDuringTheTourPutsTheOfferBack() async throws {
+        show(.open(root))
+        controller.onboarding.model.send(.takeTour)
+
+        show(.open(SessionFlow.Open()))
+        try await until { controller.onboarding.model.flow.step == nil }
+        #expect(!controller.onboarding.showsOffer)
+        #expect(controller.onboarding.model.seen.entries.isEmpty)
+
+        show(.open(root))
+        #expect(controller.onboarding.showsOffer)
+    }
+
+    @Test func everyStepOfEveryReleaseNamesAControlOfTheHUD() {
+        for step in Releases.all.flatMap(\.steps) {
+            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil, "\(step.anchor)")
+        }
+    }
+
+    /// The HUD's real controls, laid out in a window that is not on screen, give each
+    /// step's coach mark its place: wherever the HUD's window is, the arrow's tip is under
+    /// or over the middle of the step's control, and the coach mark is whole on the screen.
+    @Test func aCoachMarkPointsAtItsControlWhereverTheHUDIs() async throws {
+        show(.open(root))
+        let onboarding = controller.onboarding
+        let content = NSSize(width: 700, height: 400)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: content), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: HUDView(controller: controller))
+        try await until { HUDOnboarding.Anchor.allCases.allSatisfy { onboarding.anchors.frames[$0.rawValue] != nil } }
+        let frames = onboarding.anchors.frames
+        let pill = try #require(frames["hud"])
+        #expect(pill.width == HUDView.width)
+
+        let screen = NSRect(x: -1920, y: 200, width: 1920, height: 1080)
+        // At the top left, the top right and the bottom of the screen, as far as a drag takes it.
+        let origins = [
+            NSPoint(x: screen.minX - 60, y: screen.maxY - content.height), NSPoint(x: screen.maxX - content.width + 60, y: screen.maxY - content.height),
+            NSPoint(x: screen.midX, y: screen.minY + 76 - content.height),
+        ]
+        onboarding.model.send(.takeTour)
+        for anchor in ["hud", "status", "modes"] {
+            #expect(onboarding.model.flow.step?.step.anchor == anchor)
+            let control = try #require(frames[anchor])
+            for origin in origins {
+                let hudFrame = NSRect(origin: origin, size: content)
+                let placement = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen)).placement
+                let card = placement.frame
+                #expect(card.width == CoachMark.width)
+                #expect(screen.contains(card), "\(anchor) at \(origin)")
+                #expect(abs(card.minX + placement.arrow.x - (hudFrame.minX + control.midX)) < 0.01, "\(anchor) at \(origin)")
+                // Clear of the pill, 4 pt from its edge, with the arrow on the pill's side.
+                let pillOnScreen = HUDPanel.screenRect(ofContent: pill, inWindow: hudFrame)
+                if origin.y == origins[2].y {
+                    #expect(placement.arrow.edge == .bottom)
+                    #expect(abs(card.minY - (pillOnScreen.maxY + 4)) < 0.01)
+                } else {
+                    #expect(placement.arrow.edge == .top)
+                    #expect(abs(card.maxY - (pillOnScreen.minY - 4)) < 0.01)
+                }
+            }
+            onboarding.model.send(.next)
+        }
+        #expect(onboarding.model.flow.phase == .idle)
+    }
+}

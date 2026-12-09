@@ -132,8 +132,12 @@ extension View {
     /// A card in the HUD's style: the list, the source picker, the comment box and the pause
     /// note.
     func hudCard(cornerRadius: CGFloat = 16) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius)
-        return clipShape(shape)
+        hudSurface(RoundedRectangle(cornerRadius: cornerRadius))
+    }
+
+    /// The look of a HUD card in any shape, such as a coach mark's with its arrow.
+    func hudSurface(_ shape: some InsettableShape) -> some View {
+        clipShape(shape)
             .background(shape.fill(Color.tildeInk))
             .overlay(shape.strokeBorder(Color.white.opacity(0.1)).allowsHitTesting(false))
             .shadow(color: .black.opacity(0.22), radius: 14, y: 4)

@@ -89,6 +89,7 @@ final class HUDPanel {
         snapDrag.moved = { [weak self] ended in
             self?.pillMoved(ended: ended)
         }
+        controller.onboarding.showTours(beside: window)
     }
 
     /// Shows the HUD on the screen that has the pointer, or with its top centre at `top`.

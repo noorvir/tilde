@@ -118,9 +118,11 @@ struct HUDView: View {
                 )
                     .transition(Self.zoom)
             }
+            HUDReleaseChip(onboarding: controller.onboarding, hasRoom: controller.hasRoomForOnboarding)
         }
         .padding(16)
         .fixedSize()
+        .onboardingAnchors(of: controller.onboarding)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }, action: onContentFrame)
         .tildeTooltipHost()
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
@@ -136,6 +138,7 @@ struct HUDView: View {
         .animation(.spring(duration: 0.28), value: browserOffer.url)
         .animation(.spring(duration: 0.28), value: browserOffer.showsToast)
         .animation(HUDPanel.motion, value: savedVideos.saved)
+        .animation(HUDReleaseChip.motion, value: controller.onboarding.showsOffer)
     }
 
     /// How the list appears and goes with the HUD: the same zoom as the pill.
@@ -344,6 +347,7 @@ struct HUDView: View {
 
     private var floatingPill: some View {
         capsule(pillContent, width: isConfirmingSend ? nil : Self.width)
+        .onboardingAnchor(.hud)
         // Opening and closing zoom the laid-out pill in and out of its centre. Under the
         // pointer it grows a little to show that it can be dragged; a drag that starts on a
         // button moves the HUD and does not press it.
@@ -443,24 +447,27 @@ struct HUDView: View {
 
             Rectangle().fill(.white.opacity(0.12)).frame(width: 1, height: 20)
 
-            // In recording mode another mode's button stops the clip, keeps it, then switches.
-            HUDButton(image: Image(systemName: "hand.point.up.left"), isOn: controller.isAnnotating, keys: keys(.annotationMode), help: "Annotate") {
-                controller.dispatch(.toggleAnnotating)
-            }
-            .disabled(!controller.accepts(.toggleAnnotating))
+            HStack(spacing: 4) {
+                // In recording mode another mode's button stops the clip, keeps it, then switches.
+                HUDButton(image: Image(systemName: "hand.point.up.left"), isOn: controller.isAnnotating, keys: keys(.annotationMode), help: "Annotate") {
+                    controller.dispatch(.toggleAnnotating)
+                }
+                .disabled(!controller.accepts(.toggleAnnotating))
 
-            // Recording mode starts by choosing what to record.
-            HUDButton(image: Image(systemName: "rectangle.dashed.badge.record"), isOn: controller.isRecordMode, keys: recordToggleKeys, help: "Record screen") {
-                controller.dispatch(.toggleRecordingMode)
-            }
-            .disabled(status.isBusy)
+                // Recording mode starts by choosing what to record.
+                HUDButton(image: Image(systemName: "rectangle.dashed.badge.record"), isOn: controller.isRecordMode, keys: recordToggleKeys, help: "Record screen") {
+                    controller.dispatch(.toggleRecordingMode)
+                }
+                .disabled(status.isBusy)
 
-            canvasButton(.draw, symbol: "pencil.tip", keys: keys(.drawingMode), help: "Draw")
-            // While the beta is off it shows only in a wireframe that was open when it went
-            // off, for its Done.
-            if wireframes.isOn || controller.isWireframe {
-                canvasButton(.wireframe, symbol: "squareshape.split.2x2.dotted", keys: controller.isWireframe ? ["⌘↩"] : ["W"], help: "Wireframe")
+                canvasButton(.draw, symbol: "pencil.tip", keys: keys(.drawingMode), help: "Draw")
+                // While the beta is off it shows only in a wireframe that was open when it went
+                // off, for its Done.
+                if wireframes.isOn || controller.isWireframe {
+                    canvasButton(.wireframe, symbol: "squareshape.split.2x2.dotted", keys: controller.isWireframe ? ["⌘↩"] : ["W"], help: "Wireframe")
+                }
             }
+            .onboardingAnchor(.modes)
         }
 
 
@@ -618,20 +625,23 @@ struct HUDView: View {
             ForEach(Self.titles, id: \.self) { title in
                 Text(title).hidden()
             }
-            if let reactivateKey {
-                Text("Press \(reactivateKey.chip)")
-            } else {
-                switch status.clock {
-                case .running(let since, let before):
-                    TimelineView(.periodic(from: since, by: 1)) { context in
-                        Text("\(status.title) \(clipLength(before + context.date.timeIntervalSince(since)))")
+            Group {
+                if let reactivateKey {
+                    Text("Press \(reactivateKey.chip)")
+                } else {
+                    switch status.clock {
+                    case .running(let since, let before):
+                        TimelineView(.periodic(from: since, by: 1)) { context in
+                            Text("\(status.title) \(clipLength(before + context.date.timeIntervalSince(since)))")
+                        }
+                    case .stopped(let elapsed):
+                        Text("\(status.title) \(clipLength(elapsed))")
+                    case nil:
+                        Text(status.title)
                     }
-                case .stopped(let elapsed):
-                    Text("\(status.title) \(clipLength(elapsed))")
-                case nil:
-                    Text(status.title)
                 }
             }
+            .onboardingAnchor(.status)
         }
         .monospacedDigit()
     }
