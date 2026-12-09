@@ -28,6 +28,13 @@ extension UXSpecs {
             let onSecond = CGRect(x: display.frame.midX - 100, y: display.frame.midY - 60, width: 200, height: 120)
             try await app.hover(over: CGPoint(x: display.frame.midX, y: display.frame.midY - 200))
             try await app.hover(over: CGPoint(x: onSecond.minX, y: onSecond.minY))
+            // The canvas is on the second display once the first display's shape is a note.
+            var canvas = try await app.waitToSee("Drawing canvas")
+            for _ in 0..<200 where !display.frame.intersects(canvas.frame) {
+                try await Task.sleep(for: .milliseconds(50))
+                canvas = try await app.waitToSee("Drawing canvas")
+            }
+            #expect(display.frame.intersects(canvas.frame), "The canvas is at \(canvas.frame), not on the display at \(display.frame)")
             try await app.drag(from: onSecond.origin, to: CGPoint(x: onSecond.maxX, y: onSecond.maxY))
             try await app.waitForBlue(in: onSecond.insetBy(dx: -10, dy: -10), atLeast: 20)
             try await app.waitNotToSee("Region")
