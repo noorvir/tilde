@@ -376,6 +376,7 @@ final class AnnotationController: ObservableObject {
         facts.wireframesOn = wireframes.isOn
         facts.toolIsDown = isToolDown
         facts.hasKeyboard = NSApp.keyWindow != nil
+        facts.inBrowser = hud.isInBrowser
         return facts
     }
 

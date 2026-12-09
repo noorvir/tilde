@@ -190,6 +190,23 @@ struct SessionFlowTests {
         #expect(held.session?.isInactive == false)
     }
 
+    /// In Tilde's browser no event makes the session inactive: the browser's window has the
+    /// keyboard, and its toolbar must take the click that resumes.
+    @Test func aSessionInTildesBrowserIsNeverInactive() {
+        for state in Self.states {
+            guard state.flow.session?.isInactive != true else {
+                continue
+            }
+            var facts = state.facts
+            facts.inBrowser = true
+            for event in Self.events {
+                var next = state.flow
+                _ = next.handle(event, facts)
+                #expect(next.session?.isInactive != true, "\(state.mode) + \(event)")
+            }
+        }
+    }
+
     /// Recording mode has no inactive state: the start shortcut gives the keyboard away and
     /// the clip and Tilde's panels stay as they are.
     @Test func recordingModeNeverGoesInactive() {

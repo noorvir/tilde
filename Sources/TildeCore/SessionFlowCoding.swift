@@ -171,7 +171,7 @@ extension SessionFlow: Codable {
 /// out), `commentHasText` and `commentIsOnDrawing` (false when left out).
 extension SessionFlow.Facts: Codable {
     enum Key: String, CodingKey, CaseIterable {
-        case notes, commentHasText, commentIsOnDrawing, wireframesOn, toolIsDown, hasKeyboard
+        case notes, commentHasText, commentIsOnDrawing, wireframesOn, toolIsDown, hasKeyboard, inBrowser
     }
 
     public init(from decoder: Decoder) throws {
@@ -182,6 +182,7 @@ extension SessionFlow.Facts: Codable {
         wireframesOn = try values.decodeIfPresent(Bool.self, forKey: .wireframesOn) ?? true
         toolIsDown = try values.decodeIfPresent(Bool.self, forKey: .toolIsDown) ?? false
         hasKeyboard = try values.decodeIfPresent(Bool.self, forKey: .hasKeyboard) ?? true
+        inBrowser = try values.decodeIfPresent(Bool.self, forKey: .inBrowser) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -192,6 +193,7 @@ extension SessionFlow.Facts: Codable {
         try values.encode(wireframesOn, forKey: .wireframesOn)
         try values.encode(toolIsDown, forKey: .toolIsDown)
         try values.encode(hasKeyboard, forKey: .hasKeyboard)
+        try values.encode(inBrowser, forKey: .inBrowser)
     }
 }
 

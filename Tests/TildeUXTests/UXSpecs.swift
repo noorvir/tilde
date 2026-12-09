@@ -69,6 +69,15 @@ struct UXSpecs {
             try await addNote(app, on: "Welcome page", comment: "Make this bigger")
             try await app.waitToSeeText(containing: "1 note")
 
+            // Annotate off in Tilde's browser: the browser stays in front with the keyboard,
+            // no other app comes forward, and the toolbar's button resumes.
+            try await app.press("Annotate")
+            try await app.waitToSee("Paused", timeout: 5)
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(try await app.focus().frontmost == app.pid, "a pause in Tilde's browser brought another app forward")
+            try await app.press("Annotate")
+            try await app.waitToSee("Annotating", timeout: 5)
+
             // With the hold key down, a click reaches the page while annotating.
             try await app.hold("option", down: true)
             try await app.clickText("Other page")

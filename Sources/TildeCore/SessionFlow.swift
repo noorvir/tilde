@@ -32,6 +32,9 @@ public struct SessionFlow: Equatable, Sendable {
         /// A window of Tilde has the keyboard. False while the session is active only after a
         /// click in another app: the start shortcut then brings Tilde forward.
         public var hasKeyboard = true
+        /// The session is in Tilde's browser, whose window has the keyboard and takes Tilde's
+        /// keys: no other app takes it, so the session never goes inactive there.
+        public var inBrowser = false
 
         public init(
             notes: Int = 0, unfinished: Int = 0, commentHasText: Bool = false, commentIsOnDrawing: Bool = false,
@@ -603,7 +606,9 @@ public struct SessionFlow: Equatable, Sendable {
             return open.pauses.contains(.user) ? togglePause(&open) : endOtherAppPause(&open)
 
         case .startShortcut:
-            return open.isInactive || !facts.hasKeyboard ? goActive(&open) : goInactive(&open)
+            // `resumesOnStart` alone: a pause in Tilde's browser, which is never inactive.
+            let isAway = open.isInactive || open.resumesOnStart || !facts.hasKeyboard
+            return isAway ? goActive(&open) : goInactive(&open)
 
         case .requestClearAll:
             guard facts.notes > 0 else {
@@ -690,7 +695,7 @@ public struct SessionFlow: Equatable, Sendable {
         case .keyboardLeft:
             // A mode that goes on has the keyboard back at once, as after the hold key.
             if open.activity == .annotating, !open.pauses.contains(.hold) {
-                open.isInactive = true
+                open.isInactive = !facts.inBrowser
             }
             return []
 
@@ -936,7 +941,7 @@ public struct SessionFlow: Equatable, Sendable {
         }
         open.pauses.insert(.user)
         open.resumesOnStart = true
-        open.isInactive = true
+        open.isInactive = !facts.inBrowser
         return [.applyPause, .giveKeyboardBack, .takeKeyboard]
     }
 
@@ -947,7 +952,7 @@ public struct SessionFlow: Equatable, Sendable {
         guard open.activity == .annotating else {
             return [.giveKeyboardBack]
         }
-        open.isInactive = true
+        open.isInactive = !facts.inBrowser
         guard !open.pauses.contains(.user) else {
             return [.giveKeyboardBack]
         }
@@ -1262,7 +1267,7 @@ public struct SessionFlow: Equatable, Sendable {
     }
 
     private func pauseForOtherApp(_ open: inout Open) -> [Effect] {
-        open.isInactive = true
+        open.isInactive = !facts.inBrowser
         guard !open.pauses.contains(.otherApp) else {
             return []
         }
