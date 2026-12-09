@@ -199,7 +199,7 @@ extension AnnotationController {
         return true
     }
 
-    func perform(_ key: SessionKey) {
+    private func perform(_ key: SessionKey) {
         switch key {
         case .wireframe(let key):
             if case .tool(let tool) = key {

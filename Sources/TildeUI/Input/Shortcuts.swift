@@ -349,12 +349,6 @@ final class ShortcutStore: ObservableObject {
     /// The in-app action for a key press while Tilde has the keyboard: while drawing a tool or
     /// colour first, then a mode, which does nothing while drawing.
     func inAppAction(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isDrawing: Bool) -> Action? {
-        Self.inAppAction(in: shortcuts, keyCode: keyCode, modifiers: modifiers, isDrawing: isDrawing)
-    }
-
-    nonisolated static func inAppAction(
-        in shortcuts: [Action: Shortcut], keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isDrawing: Bool
-    ) -> Action? {
         let groups: [Action.Group] = isDrawing ? [.drawingTools, .colors, .modes] : [.modes]
         for group in groups {
             if let action = Action.allCases.first(where: { $0.group == group && shortcuts[$0]?.combo?.matches(keyCode: keyCode, modifiers: modifiers) == true }) {

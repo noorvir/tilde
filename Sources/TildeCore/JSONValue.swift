@@ -148,7 +148,7 @@ extension JSONValue: ExpressibleByDictionaryLiteral {
 }
 
 /// Incoming JSON-RPC 2.0 request or notification parsed at transport boundaries.
-public struct JSONRPCRequest: Sendable, Decodable {
+public struct JSONRPCRequest: Sendable {
     public let id: JSONValue?
     public let method: String?
     public let params: JSONObject?

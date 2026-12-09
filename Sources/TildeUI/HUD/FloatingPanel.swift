@@ -71,8 +71,9 @@ class FloatingPanel: NSPanel {
         }
     }
 
-    /// Whether the panel can go on screen now; if not, it does when the session is active.
-    private var showsNow: Bool {
+    /// Whether the panel can go on screen now; if not, notes that it does when the session
+    /// is active.
+    private func showsNowOrWaits() -> Bool {
         if Self.isSessionActive || staysWhileInactive {
             return true
         }
@@ -81,25 +82,25 @@ class FloatingPanel: NSPanel {
     }
 
     override func orderFront(_ sender: Any?) {
-        if showsNow {
+        if showsNowOrWaits() {
             super.orderFront(sender)
         }
     }
 
     override func orderFrontRegardless() {
-        if showsNow {
+        if showsNowOrWaits() {
             super.orderFrontRegardless()
         }
     }
 
     override func makeKeyAndOrderFront(_ sender: Any?) {
-        if showsNow {
+        if showsNowOrWaits() {
             super.makeKeyAndOrderFront(sender)
         }
     }
 
     override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
-        if place == .out || showsNow {
+        if place == .out || showsNowOrWaits() {
             super.order(place, relativeTo: otherWin)
         }
     }
