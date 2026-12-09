@@ -50,9 +50,16 @@ final class HUDPanel {
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         // A click on the HUD gives Tilde the keyboard, for Esc and ↩.
-        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak window, weak controller] event in
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak window, weak controller] event in
+            let isDown = event.type == .leftMouseDown
             if event.window === window {
-                MainActor.assumeIsolated { controller?.takeKeyboard() }
+                MainActor.assumeIsolated {
+                    if isDown {
+                        controller?.hudPressed()
+                    } else {
+                        controller?.hudReleased()
+                    }
+                }
             }
             return event
         }

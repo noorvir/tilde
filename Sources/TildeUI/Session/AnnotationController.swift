@@ -26,6 +26,10 @@ final class AnnotationController: ObservableObject {
     /// The user's app, which takes the keyboard when the session gives it away.
     let otherApp = OtherAppKeyboard()
     private var keyboardObservers: [NSObjectProtocol] = []
+    /// Counts the events sent to the flow: tells whether a press on the HUD did anything.
+    private(set) var dispatchCount = 0
+    /// The count after a press made the inactive session active, until the press ends.
+    var countAtHUDPress: Int?
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
     private var isClipBusy: Bool {
         switch recording {
@@ -406,6 +410,7 @@ final class AnnotationController: ObservableObject {
         if event != .editNote {
             saveTypedComments()
         }
+        dispatchCount += 1
         var next = flow
         let effects = next.handle(event, facts)
         let questionChanged = next.session?.question != flow.session?.question

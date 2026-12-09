@@ -714,8 +714,8 @@ struct UXSpecs {
     /// on screen pauses, the HUD names the key that makes it active, and the app behind has the
     /// keyboard: a letter goes into its text field. Active again, the mode goes on as it was and
     /// the letters are Tilde's: in annotation mode, in Draw and in Wireframe. A click on a
-    /// button of the inactive HUD only makes the session active, as a click anywhere on it:
-    /// the button does not act too. After Esc paused, a click in the app makes the session
+    /// button of the inactive HUD makes the session active and the button acts, once, in
+    /// that one click. After Esc paused, a click in the app makes the session
     /// inactive: the app has the keys, also Esc, which does not end the session. Double Ctrl
     /// then resumes no mode: the HUD's keys choose it.
     @Test func doubleControlSwitchesTheSessionBetweenActiveAndInactive() async throws {
@@ -767,7 +767,7 @@ struct UXSpecs {
             try await leaveAndComeBack(.a, "a", mode: "annotation mode")
 
             // A click on the inactive HUD's Annotate button makes the session active and
-            // annotating goes on: the button does not pause it again.
+            // annotating goes on: the button acts once, and does not pause it again.
             try await app.doubleTap("control")
             try await app.waitToSee("Press ⌃⌃", timeout: 5)
             try await app.press("Annotate")
@@ -824,6 +824,17 @@ struct UXSpecs {
             try await app.key(.a)
             try await app.waitToSee("Annotating", timeout: 5)
             #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue, Key.escape.rawValue])
+
+            // After Esc paused and a click in the app, no mode resumes by itself: a click on
+            // the inactive HUD's Annotate button turns annotation mode on, in that one click.
+            try await app.key(.escape)
+            try await app.waitToSee("Paused", timeout: 5)
+            try await app.click(at: field)
+            try await app.waitToSee("Press ⌃⌃", timeout: 5)
+            try await app.press("Annotate")
+            try await app.waitToSee("Annotating", timeout: 5)
+            try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
+            step("a click on the inactive HUD's button acts")
         }
     }
 

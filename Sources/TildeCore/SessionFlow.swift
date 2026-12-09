@@ -235,6 +235,9 @@ public struct SessionFlow: Equatable, Sendable {
         case holdBegan, holdEnded, otherAppInFront, scopeAppInFront
         /// No window of Tilde has the keyboard any more: a click in another app took it.
         case keyboardLeft
+        /// A press on the inactive HUD: the session is active, with its mode paused as it is,
+        /// so that the button under the press then acts as on an active HUD.
+        case activate
         case openComment, clickAway, submitComment, openPreview, closePreview, toggleList
         /// `finishDrawing` is Done, in Draw mode and in Wireframe mode.
         case startDrawing, finishDrawing, undoDrawing, redoDrawing, shapeFinished
@@ -691,6 +694,13 @@ public struct SessionFlow: Equatable, Sendable {
 
         case .scopeAppInFront:
             return endOtherAppPause(&open)
+
+        case .activate:
+            guard open.isInactive else {
+                return []
+            }
+            open.isInactive = false
+            return open.pauses.remove(.otherApp) != nil ? [.applyPause, .comeForward] : [.comeForward]
 
         case .keyboardLeft:
             // A mode that goes on has the keyboard back at once, as after the hold key.

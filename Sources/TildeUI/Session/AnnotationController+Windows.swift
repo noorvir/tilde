@@ -79,12 +79,39 @@ extension AnnotationController {
         makeOverlayKey()
     }
 
+    /// A press on the floating HUD. On an inactive HUD it first makes the session active, with
+    /// the mode still paused: the button under the press then acts as on an active HUD, in
+    /// the same click.
+    func hudPressed() {
+        guard isInactive else {
+            takeKeyboard()
+            return
+        }
+        dispatch(.activate)
+        countAtHUDPress = dispatchCount
+    }
+
+    /// The press ended. One that made the session active and was on no button resumes the
+    /// mode that went inactive, as the start shortcut does. A turn later: a button acts
+    /// while the release is handled.
+    func hudReleased() {
+        guard let count = countAtHUDPress else {
+            return
+        }
+        countAtHUDPress = nil
+        DispatchQueue.main.async { [self] in
+            if dispatchCount == count, flow.session?.resumesOnStart == true {
+                dispatch(.startShortcut)
+            }
+        }
+    }
+
     /// A click on the floating HUD gives Tilde the keyboard, so Esc and ↩ reach it next: the
     /// overlay, or in Draw and Wireframe the canvas, which has their keys. The HUD is a
     /// non-activating panel: without this, keys stay with the app in front.
     func takeKeyboard() {
         // An inactive session is active again, as with the start shortcut, whose rule then
-        // calls this again. The HUD's controls are off until then, so the click does no more.
+        // calls this again.
         if isInactive {
             dispatch(.startShortcut)
             return

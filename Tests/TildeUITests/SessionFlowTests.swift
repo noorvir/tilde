@@ -88,7 +88,7 @@ struct SessionFlowTests {
     static let events: [SessionFlow.Event] = [
         .begin, .ended, .escape, .togglePause, .toggleAnnotating, .resume, .startShortcut,
         .requestClearAll, .requestCancel, .requestDeleteNote, .confirm, .dismissConfirmation, .restore, .openBrowser, .deleteNote, .editNote, .holdBegan, .holdEnded, .otherAppInFront,
-        .scopeAppInFront, .keyboardLeft, .openComment, .clickAway, .submitComment, .openPreview, .closePreview, .toggleList,
+        .scopeAppInFront, .keyboardLeft, .activate, .openComment, .clickAway, .submitComment, .openPreview, .closePreview, .toggleList,
         .startDrawing, .finishDrawing, .undoDrawing, .redoDrawing, .shapeFinished, .startWireframe, .wireframeTaken,
         .toggleRecordingMode, .record, .stop,
         .clipStarted(3), .clipStarted(2), .clipStartFailed(3), .clipStartFailed(2), .clipFinished(3), .clipFinished(2),
@@ -147,6 +147,25 @@ struct SessionFlowTests {
                 #expect(next.session?.pauses.contains(.user) == !open.resumesOnStart)
             }
         }
+    }
+
+    /// A press on a button of the inactive HUD: the session is active with the mode still
+    /// paused, and the button's own event then acts once. Annotate resumes; it does not
+    /// resume and pause again.
+    @Test func aPressOnTheInactiveHUDActivatesBeforeItsButtonActs() {
+        var open = Self.inactive(Open(pauses: [.user]), resumes: true)
+        open.canvas = nil
+        var flow = SessionFlow(mode: .open(open))
+        #expect(flow.handle(.activate, SessionFlow.Facts()) == [.comeForward])
+        #expect(flow.session?.isInactive == false && flow.session?.pauses == [.user])
+        #expect(flow.handle(.toggleAnnotating, SessionFlow.Facts()) == [.applyPause, .takeKeyboard])
+        #expect(flow.session?.pauses.isEmpty == true && flow.session?.isInactive == false)
+
+        // On no button, the release resumes as the start shortcut does.
+        var background = SessionFlow(mode: .open(open))
+        _ = background.handle(.activate, SessionFlow.Facts())
+        #expect(background.handle(.startShortcut, SessionFlow.Facts()) == [.applyPause, .comeForward])
+        #expect(background.session?.pauses.isEmpty == true)
     }
 
     /// Every way to resume makes an inactive session active: the pause command, Annotate and
