@@ -17,6 +17,12 @@ protocol AnnotationSurface: NSWindow {}
 /// plays the alert sound that a window plays for them.
 class FloatingPanel: NSPanel {
     private var returnApp: NSRunningApplication?
+    /// A panel gives the front place back to the user's app and takes the keyboard again:
+    /// until that ends, a moment with no key window does not mean that the keyboard left.
+    private static var handBacks = 0
+    static var isHandingBack: Bool { handBacks > 0 }
+    /// Called when a hand-back ends, to read then whether Tilde has the keyboard.
+    static var onHandBackEnd: (() -> Void)?
 
     /// False while the session is inactive: the user's app has the screen and the keyboard.
     /// Each panel obeys this itself, so that nothing of the session, also nothing added
@@ -161,6 +167,12 @@ class FloatingPanel: NSPanel {
             // The user or Tilde went to another app meanwhile: that app keeps the keyboard.
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == own else {
                 return
+            }
+            // No window of Tilde is key for a moment here, and the keyboard has not left.
+            Self.handBacks += 1
+            defer {
+                Self.handBacks -= 1
+                Self.onHandBackEnd?()
             }
             let keyWindow = NSApp.keyWindow
             NSApp.yieldActivation(to: returnApp)

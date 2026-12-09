@@ -23,13 +23,9 @@ final class AnnotationController: ObservableObject {
             camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
         }
     }
-    /// The last other app that came forward: it takes the keyboard when the session gives it
-    /// back while Tilde itself is in front.
-    var lastOtherApp: NSRunningApplication?
-    /// Counts each time the keyboard changes hands, so a late retry of the one before stops.
-    var keyboardTurn = 0
+    /// The user's app, which takes the keyboard when the session gives it away.
+    let otherApp = OtherAppKeyboard()
     private var keyboardObservers: [NSObjectProtocol] = []
-    private var appObserver: NSObjectProtocol?
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
     private var isClipBusy: Bool {
         switch recording {
@@ -268,20 +264,16 @@ final class AnnotationController: ObservableObject {
         }
     }
 
+    /// Tells the flow when no window of Tilde has the keyboard and another app is in front.
+    private func readKeyboardLeft() {
+        guard isOpen, !isInactive, NSApp.keyWindow == nil, !NSApp.isActive, !FloatingPanel.isHandingBack else {
+            return
+        }
+        dispatch(.keyboardLeft)
+    }
+
     /// Gives each part what it asks of the session, and takes what it reports.
     private func joinParts() {
-        // The app in front when Tilde starts sends no notice of it.
-        if let front = NSWorkspace.shared.frontmostApplication, front != .current {
-            lastOtherApp = front
-        }
-        appObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            MainActor.assumeIsolated {
-                if let app, app != .current {
-                    self?.lastOtherApp = app
-                }
-            }
-        }
         // A click in another app takes the keyboard from Tilde's key panel: the session is
         // inactive then. Read a turn later: a window that resigns is still the key window
         // while its notice is sent, and another of Tilde's may take the keyboard from it.
@@ -289,14 +281,12 @@ final class AnnotationController: ObservableObject {
             keyboardObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        guard let self, self.isOpen, !self.isInactive, NSApp.keyWindow == nil, !NSApp.isActive else {
-                            return
-                        }
-                        self.dispatch(.keyboardLeft)
+                        self?.readKeyboardLeft()
                     }
                 }
             })
         }
+        FloatingPanel.onHandBackEnd = { [weak self] in self?.readKeyboardLeft() }
         camera.screen = { [weak self] in self?.hud.screen }
         saver.snapshot = { [weak self] in self?.snapshot }
         notices.onSentShown = { [weak self] operation in self?.dispatch(.sentShown(operation)) }
@@ -513,7 +503,7 @@ final class AnnotationController: ObservableObject {
             if !hud.isInBrowser, commentBox.pending == nil {
                 overlays.makeKey()
             }
-        case .giveKeyboardBack: giveKeyboardToOtherApp()
+        case .giveKeyboardBack: otherApp.giveKeyboard()
         case .comeForward: takeKeyboard()
         case .takeKeyboard: makeOverlayKey()
         case .showEscapeNotice: notices.showPause(.escape)
