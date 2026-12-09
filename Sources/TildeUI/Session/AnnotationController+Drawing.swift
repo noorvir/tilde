@@ -72,15 +72,27 @@ extension AnnotationController {
         }
     }
 
+    /// Esc in Draw: the shapes that no comment has taken yet leave the canvas, and the draft
+    /// that a crash would keep of them goes too.
+    func discardDrawnShapes() {
+        drawSaveTime.cancel()
+        liveDrawGroup = nil
+        liveDrawToken = UUID()
+        drawing.panel.discardNewShapes()
+        saver.save()
+    }
+
     /// Draw ended with shapes that have no comment yet: they become an unfinished note, which
-    /// its comment in the preview finishes. Saved to disk at once.
-    func keepDrawingDraft() async {
+    /// its comment in the preview finishes. Saved to disk at once. `taken`: the shapes, when
+    /// they are taken from the canvas already.
+    func keepDrawingDraft(of taken: DrawingPanel.Drawing? = nil) async {
         let sessionID = session?.id
         // The session may have ended meanwhile.
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
-        guard sessionID != nil, let note = await drawing.takeNote(), session?.id == sessionID else {
+        let made = if let taken { await drawing.note(of: taken) } else { await drawing.takeNote() }
+        guard sessionID != nil, let note = made, session?.id == sessionID else {
             return
         }
         add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: true)
@@ -98,12 +110,15 @@ extension AnnotationController {
             return
         }
         movingDraw = Task {
-            if drawing.panel.hasGroup {
-                await keepDrawingDraft()
-            }
+            // The canvas moves at once; the note of the shapes left behind, whose pictures take
+            // time, is made after.
+            let left = drawing.panel.hasGroup ? await drawing.panel.takeNewShapes() : nil
             if isDrawing, !isWireframe, pauses.isEmpty, commentBox.pending == nil {
                 drawing.start()
                 updateOverlayInput()
+            }
+            if let left, !left.ids.isEmpty {
+                await keepDrawingDraft(of: left)
             }
             movingDraw = nil
         }

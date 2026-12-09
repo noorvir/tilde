@@ -63,6 +63,11 @@ final class DrawingNotes: ObservableObject {
         guard let drawing = await panel.takeNewShapes(), !drawing.ids.isEmpty else {
             return nil
         }
+        return await note(of: drawing)
+    }
+
+    /// The note of shapes taken from the canvas, with their pictures.
+    func note(of drawing: DrawingPanel.Drawing) async -> NewNote? {
         let point = DrawingShapes.linkPoint(of: drawing.shapes)
         let link = await link(at: point, fallback: drawing.bounds)
         let center = CGPoint(x: drawing.bounds.midX, y: drawing.bounds.midY)

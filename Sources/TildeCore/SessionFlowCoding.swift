@@ -171,7 +171,7 @@ extension SessionFlow: Codable {
 /// out), `commentHasText` and `commentIsOnDrawing` (false when left out).
 extension SessionFlow.Facts: Codable {
     enum Key: String, CodingKey, CaseIterable {
-        case notes, commentHasText, commentIsOnDrawing, wireframesOn, toolIsDown, hasKeyboard, inBrowser
+        case notes, commentHasText, commentIsOnDrawing, wireframesOn, toolIsDown, hasShapes, hasKeyboard, inBrowser
     }
 
     public init(from decoder: Decoder) throws {
@@ -181,6 +181,7 @@ extension SessionFlow.Facts: Codable {
         commentIsOnDrawing = try values.decodeIfPresent(Bool.self, forKey: .commentIsOnDrawing) ?? false
         wireframesOn = try values.decodeIfPresent(Bool.self, forKey: .wireframesOn) ?? true
         toolIsDown = try values.decodeIfPresent(Bool.self, forKey: .toolIsDown) ?? false
+        hasShapes = try values.decodeIfPresent(Bool.self, forKey: .hasShapes) ?? false
         hasKeyboard = try values.decodeIfPresent(Bool.self, forKey: .hasKeyboard) ?? true
         inBrowser = try values.decodeIfPresent(Bool.self, forKey: .inBrowser) ?? false
     }
@@ -192,6 +193,7 @@ extension SessionFlow.Facts: Codable {
         try values.encode(commentIsOnDrawing, forKey: .commentIsOnDrawing)
         try values.encode(wireframesOn, forKey: .wireframesOn)
         try values.encode(toolIsDown, forKey: .toolIsDown)
+        try values.encode(hasShapes, forKey: .hasShapes)
         try values.encode(hasKeyboard, forKey: .hasKeyboard)
         try values.encode(inBrowser, forKey: .inBrowser)
     }

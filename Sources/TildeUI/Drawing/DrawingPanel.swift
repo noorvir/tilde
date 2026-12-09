@@ -243,8 +243,18 @@ final class DrawingPanel {
         active?.run("takeNewShapes()")
     }
 
+    /// Wherever they are: shapes can stay on the canvas of a screen that Draw has left.
     func remove(_ ids: [String]) {
-        active?.run("remove(\(Self.json(ids)))")
+        canvases.forEach { $0.run("remove(\(Self.json(ids)))") }
+    }
+
+    /// The shapes that no comment has taken yet leave the canvas.
+    func discardNewShapes() {
+        newShapes { [weak self] drawing in
+            if let ids = drawing?.ids, !ids.isEmpty {
+                self?.remove(ids)
+            }
+        }
     }
 
     /// Off the screen, nothing can take the mouse or a scroll from the apps below.

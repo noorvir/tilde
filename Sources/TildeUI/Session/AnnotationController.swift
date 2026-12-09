@@ -385,6 +385,7 @@ final class AnnotationController: ObservableObject {
         facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false
         facts.wireframesOn = wireframes.isOn
         facts.toolIsDown = isToolDown
+        facts.hasShapes = isDrawing && !isWireframe && drawing.panel.hasGroup
         facts.hasKeyboard = NSApp.keyWindow != nil
         facts.inBrowser = hud.isInBrowser
         return facts
@@ -468,6 +469,8 @@ final class AnnotationController: ObservableObject {
             }
             updateOverlayInput()
         // The canvas's last change, in Draw and Wireframe; never a saved note.
+        case .discardShapes:
+            discardDrawnShapes()
         case .undoShape:
             drawing.panel.undoCanvas()
         case .redoShape:
@@ -596,11 +599,6 @@ final class AnnotationController: ObservableObject {
         // In the picker, Esc first goes from an app's windows back to the apps.
         if isSourcePickerOpen, sourcePicker.openApp != nil {
             sourcePicker.openApp = nil
-            return
-        }
-        // In Draw, Esc first puts the tool down and keeps the group; at the root it opens the
-        // group's comment, as ↩ does.
-        if !isWireframe, drawing.isToolDown, endDrawingGroup() {
             return
         }
         dispatch(.escape)

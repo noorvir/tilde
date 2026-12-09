@@ -29,6 +29,8 @@ public struct SessionFlow: Equatable, Sendable {
         public var wireframesOn = true
         /// Draw or Wireframe has no tool chosen.
         public var toolIsDown = false
+        /// Draw has shapes that no comment has taken yet.
+        public var hasShapes = false
         /// A window of Tilde has the keyboard. False while the session is active only after a
         /// click in another app: the start shortcut then brings Tilde forward.
         public var hasKeyboard = true
@@ -264,6 +266,8 @@ public struct SessionFlow: Equatable, Sendable {
         /// Wireframe mode on the canvas, and off it; Done's note of its components. No tool
         /// draws, in Draw mode and in Wireframe mode.
         case showWireframe, endWireframe, takeWireframe, putToolDown
+        /// Draw's shapes that no comment has taken yet leave the canvas.
+        case discardShapes
         case keepKeyboard, giveKeyboardBack, takeKeyboard
         /// Tilde comes in front of the other apps with the keyboard.
         case comeForward
@@ -885,11 +889,15 @@ public struct SessionFlow: Equatable, Sendable {
         if open.panel == .preview {
             return closePreview(&open)
         }
-        // Esc puts the tool down, so that nothing draws; with no tool it ends Draw or Wireframe,
-        // as Done does. Only the pause command pauses them.
+        // Esc cancels: first Draw's shapes that have no comment yet, which only ↩ finishes;
+        // then it puts the tool down, so that nothing draws; with no tool it ends Draw or
+        // Wireframe, as Done does. Only the pause command pauses them.
         if open.isDrawing {
             guard open.pauses.isEmpty else {
                 return []
+            }
+            if open.canvas == .draw, facts.hasShapes {
+                return [.discardShapes]
             }
             guard facts.toolIsDown else {
                 return [.putToolDown]
