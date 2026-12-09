@@ -82,7 +82,7 @@ struct SessionFlowTests {
         case .cancelSession: return state.facts.notes > 0 || open.holdsClip
         case .restore: return true
         case .deleteNote: return state.facts.notes > 0 && open.panel == .preview
-        case .discardShapes: return open.canvas == .draw && state.facts.hasShapes
+        case .discardShapes: return open.canvas == .draw && state.facts.shapes > 1
         }
     }
 
@@ -338,7 +338,7 @@ struct SessionFlowTests {
             case .discardRecording: #expect(effects.contains(.exitRecording) && open.clipInProgress, "\(context)")
             case .restore: #expect(effects.contains(.restoreDrafts), "\(context)")
             case .deleteNote: #expect(effects == [.deleteAskedNote] && facts.notes > 0, "\(context)")
-            case .discardShapes: #expect(effects == [.discardShapes] && facts.hasShapes, "\(context)")
+            case .discardShapes: #expect(effects == [.discardShapes] && facts.shapes > 1, "\(context)")
             }
         }
     }

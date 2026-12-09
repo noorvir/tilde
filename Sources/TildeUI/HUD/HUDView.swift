@@ -594,7 +594,7 @@ struct HUDView: View {
             PillTextButton(title: "Discard", key: "↩", isDestructive: true) {
                 controller.dispatch(.confirm)
             }
-            .tildeTooltip("Discard the shapes with no comment")
+            .tildeTooltip("Discard the shapes of this drawing")
         }
     }
 

@@ -29,8 +29,8 @@ public struct SessionFlow: Equatable, Sendable {
         public var wireframesOn = true
         /// Draw or Wireframe has no tool chosen.
         public var toolIsDown = false
-        /// Draw has shapes that no comment has taken yet.
-        public var hasShapes = false
+        /// How many shapes Draw has that ↩ has not finished yet.
+        public var shapes = 0
         /// A window of Tilde has the keyboard. False while the session is active only after a
         /// click in another app: the start shortcut then brings Tilde forward.
         public var hasKeyboard = true
@@ -219,7 +219,7 @@ public struct SessionFlow: Equatable, Sendable {
         case restore
         /// Delete the note shown in the preview; asked by its Delete button and keys.
         case deleteNote
-        /// Throw away Draw's shapes that no comment has taken yet; asked by Esc.
+        /// Throw away Draw's shapes that ↩ has not finished, when there is more than one; asked by Esc.
         case discardShapes
     }
 
@@ -268,7 +268,7 @@ public struct SessionFlow: Equatable, Sendable {
         /// Wireframe mode on the canvas, and off it; Done's note of its components. No tool
         /// draws, in Draw mode and in Wireframe mode.
         case showWireframe, endWireframe, takeWireframe, putToolDown
-        /// Draw's shapes that no comment has taken yet leave the canvas.
+        /// Draw's shapes that ↩ has not finished leave the canvas.
         case discardShapes
         case keepKeyboard, giveKeyboardBack, takeKeyboard
         /// Tilde comes in front of the other apps with the keyboard.
@@ -531,7 +531,7 @@ public struct SessionFlow: Equatable, Sendable {
         case .clearAll: facts.notes > 0
         case .cancelSession: facts.notes > 0 || open.holdsClip
         case .deleteNote: facts.notes > 0
-        case .discardShapes: open.canvas == .draw && facts.hasShapes
+        case .discardShapes: open.canvas == .draw && facts.shapes > 0
         case .restore, nil: true
         }
         if !isAboutSomething {
@@ -884,7 +884,14 @@ public struct SessionFlow: Equatable, Sendable {
 
     private mutating func escape(_ open: inout Open) -> [Effect] {
         if open.panel == .comment {
-            return open.question == .discardComment ? keepWriting(&open) : leaveComment(&open)
+            if open.question == .discardComment {
+                return keepWriting(&open)
+            }
+            // ↩ finished the shapes: they stay as a note, also with no words.
+            if facts.commentIsOnDrawing, !facts.commentHasText {
+                return submitComment(&open)
+            }
+            return leaveComment(&open)
         }
         if open.question != nil {
             return dismiss(&open)
@@ -892,14 +899,17 @@ public struct SessionFlow: Equatable, Sendable {
         if open.panel == .preview {
             return closePreview(&open)
         }
-        // Esc cancels: first Draw's shapes that have no comment yet, which only ↩ finishes,
-        // and it asks before they go; then it puts the tool down, so that nothing draws; with no tool it ends Draw or
+        // Esc cancels: first Draw's shapes that ↩ has not finished. One shape goes at once;
+        // more are work to lose, so it asks first. Then it puts the tool down, so that nothing draws; with no tool it ends Draw or
         // Wireframe, as Done does. Only the pause command pauses them.
         if open.isDrawing {
             guard open.pauses.isEmpty else {
                 return []
             }
-            if open.canvas == .draw, facts.hasShapes {
+            if open.canvas == .draw, facts.shapes > 0 {
+                guard facts.shapes > 1 else {
+                    return [.discardShapes]
+                }
                 open.question = .discardShapes
                 return [.clearNotice]
             }

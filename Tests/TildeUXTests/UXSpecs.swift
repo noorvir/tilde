@@ -410,16 +410,28 @@ struct UXSpecs {
         let end = CGPoint(x: start.x + 200, y: start.y + 120)
         // R picks the rectangle while drawing; it does not go to recording mode.
         try await first.key(.r)
-        // Esc on a drawn shape asks first. Esc again keeps the shape; ↩ on the question
-        // removes it, and no comment opens.
+        // Esc removes the one shape that ↩ has not finished, and asks nothing.
         let drawn = CGRect(x: start.x - 10, y: start.y - 10, width: end.x - start.x + 20, height: end.y - start.y + 20)
         try await first.drag(from: start, to: end)
         try await first.waitForBlue(in: drawn, atLeast: 20)
         try await first.key(.escape)
+        try await first.waitForBlue(in: drawn, atMost: 0)
+        try await first.waitNotToSee("Discard the drawing?", timeout: 2)
+        try await first.waitNotToSee("add", timeout: 2)
+        try await first.waitToSee("Done, ⌘↩")
+
+        // With two shapes, Esc asks first. Esc again keeps them; ↩ on the question removes
+        // them, and no comment opens.
+        try await first.key(.r)
+        try await first.drag(from: start, to: CGPoint(x: start.x + 90, y: start.y + 60))
+        try await first.key(.r)
+        try await first.drag(from: CGPoint(x: start.x + 110, y: start.y), to: CGPoint(x: start.x + 200, y: start.y + 60))
+        try await first.waitForBlue(in: drawn, atLeast: 40)
+        try await first.key(.escape)
         try await first.waitToSee("Discard the drawing?")
         try await first.key(.escape)
         try await first.waitNotToSee("Discard the drawing?")
-        try await first.waitForBlue(in: drawn, atLeast: 20)
+        try await first.waitForBlue(in: drawn, atLeast: 40)
         try await first.key(.escape)
         try await first.waitToSee("Discard the drawing?")
         try await first.key(.enter)

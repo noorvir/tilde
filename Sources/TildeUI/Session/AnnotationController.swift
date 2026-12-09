@@ -186,6 +186,8 @@ final class AnnotationController: ObservableObject {
     var keepingDraw: Task<Void, Never>?
     /// Draw's canvas is on its way to the pointer's screen.
     var movingDraw: Task<Void, Never>?
+    /// Draw's shapes that ↩ has not finished, as the canvas counted them at the last Esc.
+    var countedShapes = 0
     /// Makes the pictures of the wireframe's draft after the mode ends; the canvas stays for it.
     var keepingWireframe: Task<Void, Never>?
     /// The note that the delete question asks about.
@@ -385,7 +387,7 @@ final class AnnotationController: ObservableObject {
         facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false
         facts.wireframesOn = wireframes.isOn
         facts.toolIsDown = isToolDown
-        facts.hasShapes = isDrawing && !isWireframe && drawing.panel.hasGroup
+        facts.shapes = isDrawing && !isWireframe && drawing.panel.hasGroup ? max(1, countedShapes) : 0
         facts.hasKeyboard = NSApp.keyWindow != nil
         facts.inBrowser = hud.isInBrowser
         return facts
@@ -599,6 +601,15 @@ final class AnnotationController: ObservableObject {
         // In the picker, Esc first goes from an app's windows back to the apps.
         if isSourcePickerOpen, sourcePicker.openApp != nil {
             sourcePicker.openApp = nil
+            return
+        }
+        // In Draw, Esc depends on how many shapes ↩ has not finished: the canvas counts them
+        // first, so that the flow decides with the number as it is now.
+        if isDrawing, !isWireframe, drawing.panel.hasGroup, confirmation == nil, commentBox.pending == nil {
+            drawing.panel.newShapes { [weak self] drawn in
+                self?.countedShapes = drawn?.ids.count ?? 0
+                self?.dispatch(.escape)
+            }
             return
         }
         dispatch(.escape)
