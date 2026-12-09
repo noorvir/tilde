@@ -83,8 +83,9 @@ extension AnnotationController {
     /// overlay, or in Draw and Wireframe the canvas, which has their keys. The HUD is a
     /// non-activating panel: without this, keys stay with the app in front.
     func takeKeyboard() {
-        // An inactive session is active again, as with the start shortcut.
-        if gaveKeyboardBack, NSApp.keyWindow == nil {
+        // An inactive session is active again, as with the start shortcut, whose rule then
+        // calls this again. The HUD's controls are off until then, so the click does no more.
+        if isInactive {
             dispatch(.startShortcut)
             return
         }
@@ -99,8 +100,7 @@ extension AnnotationController {
             overlays.makeKey()
             return
         }
-        // The HUD lights up at once; macOS takes a moment to bring Tilde forward.
-        hud.expectKeyboard(true)
+        keyboardTurn += 1
         NSApp.activate(ignoringOtherApps: true)
         // An open comment box takes the typing, as before the session went inactive.
         if commentBox.pending != nil {
@@ -119,6 +119,12 @@ extension AnnotationController {
     /// The way that fits is tried first, and the other one if a window of Tilde still has the
     /// keyboard after it.
     func giveKeyboardToOtherApp() {
+        // A window of Tilde that is not the session's has the keyboard, such as Tilde's
+        // browser or Settings: it keeps it, and no other app comes in front of it.
+        if let key = NSApp.keyWindow, !(key is FloatingPanel) {
+            return
+        }
+        keyboardTurn += 1
         let front = NSWorkspace.shared.frontmostApplication
         let isOtherAppInFront = front.map { $0 != .current && $0.isActive } ?? false
         let other = lastOtherApp.flatMap { $0.isTerminated ? nil : $0 } ?? (front == .current ? nil : front) ?? Self.appOfTopWindow()
@@ -150,9 +156,9 @@ extension AnnotationController {
 
     private func returnKeyboard(_ ways: [KeyboardReturn], to other: NSRunningApplication?) {
         guard let way = ways.first, hasKeyboardStill else {
-            hud.readKeyboard()
             return
         }
+        let turn = keyboardTurn
         switch way {
         case .stepBack:
             NSApp.deactivate()
@@ -165,7 +171,8 @@ extension AnnotationController {
         // macOS takes the keyboard away a moment later, or not at all.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.gaveKeyboardBack else {
+                // Not once the keyboard changed hands again.
+                guard let self, self.keyboardTurn == turn else {
                     return
                 }
                 let isGiven = !self.hasKeyboardStill

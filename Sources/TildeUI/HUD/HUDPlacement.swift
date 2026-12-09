@@ -18,8 +18,6 @@ final class HUDPlacement: ObservableObject {
     @Published var display: CGDirectDisplayID?
     /// The list of notes shows under the floating HUD.
     @Published var showsList = false
-    /// A window of Tilde has the keyboard, so the HUD's keys work; the HUD dims while it has not.
-    @Published var hasKeyboard = true
     /// The list and its button, in the panel's SwiftUI space; the list's is zero while it does
     /// not show. A press outside both closes the list.
     var listFrame: CGRect = .zero
@@ -42,50 +40,9 @@ final class HUDPlacement: ObservableObject {
         return shown ?? NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
     }
 
-    private var keyObservers: [NSObjectProtocol] = []
-
     init(browser: BrowserController, makePanel: @escaping () -> HUDPanel) {
         self.browser = browser
         self.makePanel = makePanel
-        let names: [Notification.Name] = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification]
-        for name in names {
-            keyObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                // A window that resigns is still the key window while its notification is sent.
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        self?.readKeyboard()
-                    }
-                }
-            })
-        }
-    }
-
-    /// Until then a reading that disagrees with `expectKeyboard` waits.
-    private var keyboardSettles = Date.distantPast
-
-    /// The session gives the keyboard away or takes it: the HUD shows that at once, before
-    /// macOS has changed the app in front, and a reading after that corrects it.
-    func expectKeyboard(_ has: Bool) {
-        hasKeyboard = has
-        keyboardSettles = Date() + 0.5
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            self?.readKeyboard()
-        }
-    }
-
-    /// Reads whether a window of Tilde has the keyboard. Also after Tilde takes it: a panel
-    /// that kept its key status while Tilde was not active sends no notice when it is again.
-    func readKeyboard() {
-        let key = NSApp.keyWindow
-        let has = key != nil
-        // The key window changes more than once while the keyboard changes hands.
-        if has != hasKeyboard, Date() < keyboardSettles {
-            return
-        }
-        if has != hasKeyboard {
-            hudLog.notice("HUD keyboard \(has ? "on" : "off", privacy: .public): key window \(key.map { String(describing: type(of: $0)) } ?? "none", privacy: .public), active \(NSApp.isActive)")
-            hasKeyboard = has
-        }
     }
 
     /// Puts the HUD where the session is. `inBrowser`: the session is limited to Tilde's

@@ -9,7 +9,7 @@ import Foundation
 extension SessionFlow: Codable {
     private enum Key: String, CodingKey, CaseIterable {
         case mode, pauses, drawing, wireframe, panel, question, clip, operation, then, pickerOpen, returnTo
-        case choosesInPicker, lastOperation, resumesOnStart
+        case choosesInPicker, lastOperation, resumesOnStart, isInactive
     }
 
     private struct AnyKey: CodingKey {
@@ -65,6 +65,7 @@ extension SessionFlow: Codable {
         open.panel = try values.decodeIfPresent(Panel.self, forKey: .panel)
         open.question = try values.decodeIfPresent(Question.self, forKey: .question)
         open.resumesOnStart = try values.decodeIfPresent(Bool.self, forKey: .resumesOnStart) ?? false
+        open.isInactive = try values.decodeIfPresent(Bool.self, forKey: .isInactive) ?? false
 
         switch try values.decodeIfPresent(String.self, forKey: .mode) ?? "annotating" {
         case "recording":
@@ -134,6 +135,9 @@ extension SessionFlow: Codable {
         try values.encodeIfPresent(open.question, forKey: .question)
         if open.resumesOnStart {
             try values.encode(true, forKey: .resumesOnStart)
+        }
+        if open.isInactive {
+            try values.encode(true, forKey: .isInactive)
         }
 
         switch open.activity {

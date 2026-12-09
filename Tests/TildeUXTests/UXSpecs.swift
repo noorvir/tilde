@@ -705,9 +705,11 @@ struct UXSpecs {
     /// Double Ctrl during a session switches it between active and inactive. Inactive, the mode
     /// on screen pauses, the HUD names the key that makes it active, and the app behind has the
     /// keyboard: a letter goes into its text field. Active again, the mode goes on as it was and
-    /// the letters are Tilde's: in annotation mode, in Draw and in Wireframe. After Esc paused,
-    /// a click in the app makes the session inactive, and double Ctrl then resumes no mode: the
-    /// HUD's keys choose it.
+    /// the letters are Tilde's: in annotation mode, in Draw and in Wireframe. A click on a
+    /// button of the inactive HUD only makes the session active, as a click anywhere on it:
+    /// the button does not act too. After Esc paused, a click in the app gives the app the
+    /// keyboard and the session stays active; double Ctrl then brings Tilde forward and
+    /// resumes no mode: the HUD's keys choose it.
     @Test func doubleControlSwitchesTheSessionBetweenActiveAndInactive() async throws {
         let window = try ChangingWindow()
         defer { window.close() }
@@ -756,6 +758,18 @@ struct UXSpecs {
 
             try await leaveAndComeBack(.a, "a", mode: "annotation mode")
 
+            // A click on the inactive HUD's Annotate button makes the session active and
+            // annotating goes on: the button does not pause it again.
+            try await app.doubleTap("control")
+            try await app.waitToSee("Press ⌃⌃", timeout: 5)
+            try await app.press("Annotate")
+            try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
+            try await app.waitToSee("Annotating", timeout: 5)
+            try await Task.sleep(for: .milliseconds(600))
+            let afterClick = try await app.seen().map(\.name)
+            #expect(afterClick.contains("Annotating") && !afterClick.contains("Press ⌃⌃"), "a click on the inactive HUD's button")
+            step("a click on the inactive HUD's button: active again")
+
             // An open comment box leaves the screen with its text, and comes back with it.
             try await app.click(at: try #require(window.field))
             try await app.waitToSee("add", timeout: 5)
@@ -790,11 +804,15 @@ struct UXSpecs {
             try await app.waitToSee("Paused", timeout: 5)
             let field = try #require(window.field)
             try await app.click(at: field)
-            try await app.waitToSee("Press ⌃⌃", timeout: 5)
             try await typeInTheApp(.d, "d", "after Esc")
+            // The session is active still: the HUD does not ask for the shortcut.
+            #expect(!(try await app.seen().contains { $0.name == "Press ⌃⌃" }))
             try await app.doubleTap("control")
             try await app.waitToSee("Paused", timeout: 5)
-            try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
+            for _ in 0..<60 where try await app.focus().app == window.pid {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(try await app.focus().app != window.pid, "double Ctrl brings Tilde forward")
             try await app.key(.a)
             try await app.waitToSee("Annotating", timeout: 5)
             #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue])

@@ -146,7 +146,6 @@ enum Surfaces {
         }
         apply(state, drafts: try drafts(state), to: controller)
         controller.hud.showsList = state.list ?? false
-        controller.hud.hasKeyboard = state.inBackground != true
         controller.notices.showSent(state.sent ?? "", status: state.sentStatus == .failed ? .failed : .done)
         if let color = state.drawingColor {
             controller.setDrawingColor(color)
@@ -196,6 +195,7 @@ enum Surfaces {
         var open = SessionFlow.Open()
         if state.paused == true {
             open.pauses.insert(.user)
+            open.isInactive = state.inactive == true
         }
         if state.autoPaused == true {
             open.pauses.insert(.otherApp)

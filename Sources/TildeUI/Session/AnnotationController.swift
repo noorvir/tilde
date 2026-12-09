@@ -16,6 +16,8 @@ final class AnnotationController: ObservableObject {
     /// What the session on screen does; every change goes through `dispatch(_:)`.
     @Published private(set) var flow = SessionFlow(mode: .idle) {
         didSet {
+            // First: the panels follow it before any effect of the change runs.
+            FloatingPanel.isSessionActive = !isInactive
             updateOverlayInput()
             tracker.isPaused = !pauses.isEmpty
             camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
@@ -24,6 +26,8 @@ final class AnnotationController: ObservableObject {
     /// The last other app that came forward: it takes the keyboard when the session gives it
     /// back while Tilde itself is in front.
     var lastOtherApp: NSRunningApplication?
+    /// Counts each time the keyboard changes hands, so a late retry of the one before stops.
+    var keyboardTurn = 0
     private var appObserver: NSObjectProtocol?
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
     private var isClipBusy: Bool {
@@ -42,6 +46,8 @@ final class AnnotationController: ObservableObject {
         }
         return open.pauses
     }
+    /// The session is inactive: see `SessionFlow.Open.isInactive`, its one record.
+    var isInactive: Bool { flow.session?.isInactive ?? false }
     /// The clip of recording mode, or nil in any other mode.
     var recording: SessionFlow.Clip? { flow.clip }
     var isPickingWindow: Bool { flow.isPicking }
@@ -70,7 +76,8 @@ final class AnnotationController: ObservableObject {
         }
         return isWireframe ? wireframe.tool == nil : drawing.isToolDown
     }
-    /// Draw or Wireframe paused: what was drawn stays on screen, and the tools wait.
+    /// Draw or Wireframe paused: the tools wait. What was drawn leaves the screen while the
+    /// session is inactive.
     var isDrawingPaused: Bool { isDrawing && !pauses.isEmpty }
     /// Whether the overlay takes the pointer (hover, picks, clicks, the crosshair) and the
     /// keyboard: while annotating, and while choosing a window in any mode.
@@ -88,12 +95,6 @@ final class AnnotationController: ObservableObject {
     /// its start, after Esc or Done, and in every mode. Not after the user paused, which gives
     /// the keyboard to the app in front, nor while another app in front pauses the session.
     @Published var holdsKeyboard = false
-    /// The user paused, and the app in front has the keyboard until the session goes on.
-    var gaveKeyboardBack = false {
-        didSet {
-            FloatingPanel.isSessionActive = !gaveKeyboardBack
-        }
-    }
     @Published var drafts: [Draft] = [] {
         didSet {
             if let session, drafts.count != oldValue.count {
@@ -421,10 +422,7 @@ final class AnnotationController: ObservableObject {
                 run(effect)
             }
         }
-        if !pauses.contains(.user) {
-            gaveKeyboardBack = false
-        }
-        holdsKeyboard = session != nil && !gaveKeyboardBack && !pauses.contains(.otherApp)
+        holdsKeyboard = session != nil && !isInactive && !pauses.contains(.otherApp)
     }
 
     private func run(_ effect: SessionFlow.Effect) {
@@ -494,19 +492,13 @@ final class AnnotationController: ObservableObject {
             // The canvas has had the keyboard: Esc and ⌘↩ belong to the overlay again.
             makeOverlayKey()
         case .keepKeyboard:
-            gaveKeyboardBack = false
             // The next Esc must reach Tilde; a click in another app gives that app the keyboard.
             // A comment that is open, as after Done in Wireframe, keeps the keyboard.
             if !hud.isInBrowser, commentBox.pending == nil {
                 overlays.makeKey()
             }
-        case .giveKeyboardBack:
-            gaveKeyboardBack = true
-            hud.expectKeyboard(false)
-            giveKeyboardToOtherApp()
-        case .comeForward:
-            gaveKeyboardBack = false
-            takeKeyboard()
+        case .giveKeyboardBack: giveKeyboardToOtherApp()
+        case .comeForward: takeKeyboard()
         case .takeKeyboard: makeOverlayKey()
         case .showEscapeNotice: notices.showPause(.escape)
         case .showOtherAppNotice: notices.showPause(.otherApp)

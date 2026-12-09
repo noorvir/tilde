@@ -286,6 +286,27 @@ struct BehaviourTests {
         }
     }
 
+    /// The flow's inactive state is the one record: the panels and the Esc hot key follow it
+    /// when it is set, and again before a resume's effects run, so the overlay can take
+    /// the keyboard.
+    @Test func thePanelsAndTheEscKeyFollowTheFlowsInactiveState() {
+        var open = SessionFlow.Open(pauses: [.user])
+        open.isInactive = true
+        open.resumesOnStart = true
+        controller.setStateForTesting(session: Fixtures.session(), mode: .open(open))
+        #expect(controller.isInactive)
+        #expect(!FloatingPanel.isSessionActive)
+
+        controller.dispatch(.togglePause)
+        #expect(!controller.isInactive)
+        #expect(FloatingPanel.isSessionActive)
+        #expect(controller.holdsKeyboard)
+        #expect(controller.pauses.isEmpty)
+
+        controller.setStateForTesting(session: nil, mode: .idle)
+        #expect(FloatingPanel.isSessionActive)
+    }
+
     // MARK: - Send
 
     /// "Copied" shows only once the report is saved and on the clipboard; while a screenshot

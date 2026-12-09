@@ -37,7 +37,12 @@ struct SessionFlowTests {
         for canvas in [SessionFlow.Canvas.draw, .wireframe] {
             opens.append(Open(canvas: canvas))
             opens.append(Open(pauses: [.user], canvas: canvas))
+            opens.append(inactive(Open(pauses: [.user], canvas: canvas), resumes: true))
         }
+        // Inactive: after the start shortcut or the pause command, and after Esc and then the
+        // start shortcut, which resumes no mode.
+        opens.append(inactive(Open(pauses: [.user]), resumes: true))
+        opens.append(inactive(Open(pauses: [.user]), resumes: false))
         let modes = opens.map(SessionFlow.Mode.open) + opens.prefix(18).map { .sending(operation: 3, returnTo: $0) }
             + [.sent(operation: 3), .idle]
         // With and without notes, and with and without text in the comment: the first
@@ -49,6 +54,13 @@ struct SessionFlowTests {
         }
         return states.filter(isReachable)
     }()
+
+    private static func inactive(_ open: Open, resumes: Bool) -> Open {
+        var open = open
+        open.isInactive = true
+        open.resumesOnStart = resumes
+        return open
+    }
 
     /// Only states a session can be in: a question is about something that is there.
     private static func isReachable(_ state: State) -> Bool {
@@ -104,6 +116,60 @@ struct SessionFlowTests {
         default:
             false
         }
+    }
+
+    // MARK: - Inactive
+
+    /// Inactive is only ever a pause by the user of annotating: no event leaves a session
+    /// inactive in recording mode, while choosing, or with a mode going on.
+    @Test func anInactiveSessionIsAnnotatingAndPausedByTheUser() {
+        everyTransition { state, event, next, _ in
+            guard let open = next.session, open.isInactive else {
+                return
+            }
+            #expect(open.activity == .annotating && open.pauses.contains(.user), "\(state.mode) + \(event) gave \(open)")
+        }
+    }
+
+    /// The start shortcut, and so a click on the HUD, makes an inactive session active,
+    /// wherever the keyboard is: also with Tilde's browser or Settings as the key window.
+    @Test func theStartShortcutMakesAnInactiveSessionActive() {
+        for state in Self.states {
+            guard case .open(let open) = state.mode, open.isInactive else {
+                continue
+            }
+            for hasKeyboard in [true, false] {
+                var facts = state.facts
+                facts.hasKeyboard = hasKeyboard
+                var next = state.flow
+                let effects = next.handle(.startShortcut, facts)
+                #expect(next.session?.isInactive == false && effects.contains(.comeForward), "\(open) gave \(effects)")
+                #expect(next.session?.pauses.contains(.user) == !open.resumesOnStart)
+            }
+        }
+    }
+
+    /// Every way to resume makes an inactive session active: the pause command, Annotate and
+    /// the menu's Resume, not only the start shortcut.
+    @Test func aResumeMakesAnInactiveSessionActive() {
+        for state in Self.states {
+            guard case .open(let open) = state.mode, open.isInactive else {
+                continue
+            }
+            for event in [SessionFlow.Event.togglePause, .toggleAnnotating, .resume] {
+                var next = state.flow
+                _ = next.handle(event, state.facts)
+                #expect(next.session?.isInactive == false, "\(open) + \(event)")
+            }
+        }
+    }
+
+    /// Recording mode has no inactive state: the start shortcut gives the keyboard away and
+    /// the clip and Tilde's panels stay as they are.
+    @Test func recordingModeNeverGoesInactive() {
+        var flow = SessionFlow(mode: .open(Open(activity: .recording(.recording))))
+        #expect(flow.handle(.startShortcut, SessionFlow.Facts()) == [.giveKeyboardBack])
+        #expect(flow.session?.isInactive == false)
     }
 
     /// A question waits for its answer: under it, only the answers, Esc, the session's end

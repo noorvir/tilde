@@ -254,7 +254,7 @@ final class ShortcutStore: ObservableObject {
 
         var title: String {
             switch self {
-            case .startAnnotation: "Start or resume annotating"
+            case .startAnnotation: "Start, or switch active and inactive"
             case .togglePause: "Pause"
             case .annotationMode: "Annotate"
             case .recordingMode: "Recording mode"
@@ -271,7 +271,7 @@ final class ShortcutStore: ObservableObject {
 
         var subtitle: String {
             switch self {
-            case .startAnnotation: "Starts a session, or resumes a paused one"
+            case .startAnnotation: "Starts a session; in one, switches it between active and inactive"
             case .togglePause: "Esc also pauses; Esc again discards"
             case .annotationMode: "Annotation mode on or off"
             case .recordingMode: "Into or out of recording mode, as the record toggle"

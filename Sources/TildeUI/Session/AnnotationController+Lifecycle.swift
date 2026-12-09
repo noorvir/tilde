@@ -103,7 +103,6 @@ extension AnnotationController {
         usedCanvas = false
         saver.stop()
         session = nil
-        gaveKeyboardBack = false
         holdsKeyboard = false
         drafts = []
         layouts = [:]

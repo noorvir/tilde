@@ -11,5 +11,5 @@
   "drawing": true,
   "paused": true,
   "tool": "ellipse",
-  "inBackground": true
+  "inactive": true
 }

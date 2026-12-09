@@ -156,8 +156,8 @@ struct UIState: Decodable {
     /// The remote machine's status dot: green, yellow, grey or red.
     var machineDot: NodeSetup.Dot?
     var list: Bool?
-    /// Another app has the keyboard: the HUD dims and names the key that gives it back.
-    var inBackground: Bool?
+    /// The session is inactive: the HUD greys and names the key that makes it active again.
+    var inactive: Bool?
     var hudInBrowser: Bool?
     var hover: Bool?
     var drawing: Bool?

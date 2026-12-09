@@ -29,7 +29,8 @@ public struct SessionFlow: Equatable, Sendable {
         public var wireframesOn = true
         /// Draw or Wireframe has no tool chosen.
         public var toolIsDown = false
-        /// A window of Tilde has the keyboard: the session is active, and the HUD's keys work.
+        /// A window of Tilde has the keyboard. False while the session is active only after a
+        /// click in another app: the start shortcut then brings Tilde forward.
         public var hasKeyboard = true
 
         public init(
@@ -68,6 +69,11 @@ public struct SessionFlow: Equatable, Sendable {
         /// The pause gave the keyboard to the app in front, so the start shortcut resumes it.
         /// Not after Esc, where the HUD keeps the keyboard and its keys choose the mode.
         public var resumesOnStart = false
+        /// The session is inactive: Tilde gave the keyboard to the app in front, by the start
+        /// shortcut or the pause command. The one record of that: the HUD greys, its controls
+        /// and Tilde's panels stop, and Esc goes to the other app. Only while annotating is
+        /// paused by the user; the start shortcut or a click on the HUD ends it.
+        public var isInactive = false
 
         public init(
             activity: Activity = .annotating, pauses: Set<PauseReason> = [], canvas: Canvas? = nil, panel: Panel? = nil,
@@ -438,6 +444,9 @@ public struct SessionFlow: Equatable, Sendable {
             if !open.pauses.contains(.user) {
                 open.resumesOnStart = false
             }
+            if !open.pauses.contains(.user) || open.activity != .annotating {
+                open.isInactive = false
+            }
             mode = leaving ?? .open(open)
             leaving = nil
             return effects
@@ -590,7 +599,7 @@ public struct SessionFlow: Equatable, Sendable {
             return open.pauses.contains(.user) ? togglePause(&open) : endOtherAppPause(&open)
 
         case .startShortcut:
-            return facts.hasKeyboard ? goInactive(&open) : goActive(&open)
+            return open.isInactive || !facts.hasKeyboard ? goActive(&open) : goInactive(&open)
 
         case .requestClearAll:
             guard facts.notes > 0 else {
@@ -907,7 +916,7 @@ public struct SessionFlow: Equatable, Sendable {
         case .annotating:
             break
         }
-        // A pause keeps Draw, with the drawing on screen; the canvas lets the mouse through.
+        // A pause keeps Draw; its canvas leaves the screen while the session is inactive.
         if open.pauses.contains(.user) {
             // Annotate pressed on purpose resumes, whatever app was last in front.
             open.pauses.remove(.user)
@@ -916,14 +925,19 @@ public struct SessionFlow: Equatable, Sendable {
         }
         open.pauses.insert(.user)
         open.resumesOnStart = true
-        return [.applyPause, .giveKeyboardBack, .takeKeyboard]
+        open.isInactive = true
+        return [.applyPause, .giveKeyboardBack]
     }
 
     /// The start shortcut while Tilde has the keyboard: the session goes inactive. The mode on
     /// screen pauses, as the pause command does, and the app behind takes the keyboard. A
     /// clip records on, and a session with no mode on only gives the keyboard away.
     private func goInactive(_ open: inout Open) -> [Effect] {
-        guard open.activity == .annotating, !open.pauses.contains(.user) else {
+        guard open.activity == .annotating else {
+            return [.giveKeyboardBack]
+        }
+        open.isInactive = true
+        guard !open.pauses.contains(.user) else {
             return [.giveKeyboardBack]
         }
         open.pauses.insert(.user)
@@ -934,6 +948,7 @@ public struct SessionFlow: Equatable, Sendable {
     /// The start shortcut while another app has the keyboard: the session is active again.
     /// Tilde takes the keyboard, and the mode that went inactive resumes as it was.
     private func goActive(_ open: inout Open) -> [Effect] {
+        open.isInactive = false
         guard open.activity == .annotating, open.resumesOnStart, open.pauses.contains(.user) else {
             return [.showHUD, .comeForward]
         }
@@ -1048,6 +1063,7 @@ public struct SessionFlow: Equatable, Sendable {
             return []
         }
         open.pauses.insert(.user)
+        open.isInactive = false
         return finished + [.applyPause, .keepKeyboard]
     }
 

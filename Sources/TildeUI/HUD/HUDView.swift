@@ -56,8 +56,11 @@ struct HUDView: View {
                 floating
             }
         }
-        .saturation(hud.hasKeyboard ? 1 : 0)
-        .opacity(hud.hasKeyboard ? 1 : 0.8)
+        // An inactive session: the HUD is grey and its controls are off; a click on it makes
+        // the session active again (`HUDPanel`).
+        .saturation(controller.isInactive ? 0 : 1)
+        .opacity(controller.isInactive ? 0.8 : 1)
+        .disabled(controller.isInactive)
     }
 
     private var floating: some View {
@@ -634,11 +637,9 @@ struct HUDView: View {
         .monospacedDigit()
     }
 
-    /// The shortcut that gives Tilde the keyboard, while another app has it: the HUD says to
-    /// press it. Not in recording mode, where the HUD shows the clip's state and the app that
-    /// is recorded has the keyboard.
+    /// The shortcut that makes an inactive session active again: the HUD says to press it.
     private var reactivateKey: Shortcut? {
-        guard !hud.hasKeyboard, controller.session != nil, !controller.isRecordMode else {
+        guard controller.isInactive else {
             return nil
         }
         return controller.shortcuts.shortcut(for: .startAnnotation)
@@ -659,14 +660,15 @@ struct HUDView: View {
     }
 
     private var subtitleState: SubtitleState {
+        // First, as for the title: no notice shows under "Press ⌃⌃".
+        if reactivateKey != nil {
+            return .reactivate
+        }
         if let notice = notices.notice {
             return .notice(notice.rawValue)
         }
         if controller.isPickingWindow {
             return controller.isSourcePickerOpen ? .inPicker : .choosingWindow
-        }
-        if reactivateKey != nil {
-            return .reactivate
         }
         let pauses = controller.pauses
         if pauses.contains(.user) {
