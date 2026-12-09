@@ -29,7 +29,7 @@ final class HUDOnboarding {
 
     /// The values now: a text names the shortcut that the user has set, not the default.
     private var values: [String: String] {
-        Self.values(with: controller.shortcuts)
+        controller.map { Self.values(with: $0.shortcuts) } ?? [:]
     }
 
     static func values(with shortcuts: ShortcutStore) -> [String: String] {
@@ -47,7 +47,9 @@ final class HUDOnboarding {
 
     let model: Onboarding
     let anchors = OnboardingAnchors()
-    private unowned let controller: AnnotationController
+    /// Weak: a change of the HUD reaches this on a later turn of the run loop, when the
+    /// controller can be gone.
+    private weak var controller: AnnotationController?
     private lazy var panel = TourPanel()
     private var hudChanges: AnyCancellable?
     private var tourChanges: AnyCancellable?
@@ -77,7 +79,7 @@ final class HUDOnboarding {
 
     /// A release is offered under the HUD now.
     var showsOffer: Bool {
-        model.flow.offer(mayShow: controller.hasRoomForOnboarding) != nil
+        model.flow.offer(mayShow: controller?.hasRoomForOnboarding == true) != nil
     }
 
     /// Esc ends a tour. False when none is on show.
@@ -90,14 +92,13 @@ final class HUDOnboarding {
     }
 
     private func interruptTourOutsideRoot() {
-        if model.flow.step != nil, !controller.hasRoomForOnboarding {
+        if model.flow.step != nil, controller?.hasRoomForOnboarding == false {
             model.send(.interrupt)
         }
     }
 
     private func reportSessionSwitch() {
-        let isInactive = controller.isInactive
-        guard isInactive != wasInactive else {
+        guard let isInactive = controller?.isInactive, isInactive != wasInactive else {
             return
         }
         wasInactive = isInactive
@@ -127,7 +128,7 @@ final class HUDOnboarding {
     }
 
     private func placeTour(beside hud: NSWindow) {
-        guard let screen = controller.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
+        guard let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
             panel.orderOut(nil)
             return
         }
