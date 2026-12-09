@@ -229,23 +229,64 @@ struct HUDReleaseChip: View {
     /// that takes the room.
     let hasRoom: Bool
 
+    /// The offer is out of the pill. It comes out a moment after the HUD has room for it, so
+    /// that the HUD opens first; a HUD that starts with room shows it at once.
+    @State private var isOut: Bool
+
     init(onboarding: HUDOnboarding, hasRoom: Bool) {
         model = onboarding.model
         self.hasRoom = hasRoom
+        _isOut = State(initialValue: hasRoom)
     }
 
-    /// How the offer comes and goes, as the other bars under the HUD.
+    /// How the offer goes, as the other bars under the HUD.
     static let motion = Animation.spring(duration: 0.28)
+    /// How the offer comes out of the pill: it drops and grows from the pill's lower edge.
+    static let arrival = Animation.spring(duration: 0.5, bounce: 0.35)
+    /// The time the HUD has to open before the offer comes out.
+    static let wait = Duration.milliseconds(450)
+
+    private static let fromThePill = AnyTransition.modifier(
+        active: OutOfThePill(progress: 0), identity: OutOfThePill(progress: 1)
+    )
 
     var body: some View {
-        if let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
-            ReleaseChip(release: offer, labels: labels, chrome: HUDOnboarding.chrome) {
-                withAnimation(Self.motion) { model.send(.takeTour) }
-            } onDismiss: {
-                withAnimation(Self.motion) { model.send(.dismiss) }
+        VStack(spacing: 0) {
+            if isOut, let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
+                ReleaseChip(release: offer, labels: labels, chrome: HUDOnboarding.chrome) {
+                    withAnimation(Self.motion) { model.send(.takeTour) }
+                } onDismiss: {
+                    withAnimation(Self.motion) { model.send(.dismiss) }
+                }
+                .transition(.asymmetric(insertion: Self.fromThePill, removal: .scale(scale: 0.5, anchor: .top).combined(with: .opacity)))
             }
-            .transition(.scale(scale: 0.5, anchor: .top).combined(with: .opacity))
         }
+        .task(id: hasRoom) {
+            guard hasRoom else {
+                isOut = false
+                return
+            }
+            guard !isOut else {
+                return
+            }
+            try? await Task.sleep(for: Self.wait)
+            if !Task.isCancelled {
+                withAnimation(Self.arrival) { isOut = true }
+            }
+        }
+    }
+}
+
+/// The offer on its way out of the pill above it: small and behind the pill's edge at 0, in
+/// its place at 1.
+private struct OutOfThePill: ViewModifier {
+    let progress: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(0.4 + 0.6 * progress, anchor: .top)
+            .offset(y: -18 * (1 - progress))
+            .opacity(progress)
     }
 }
 
