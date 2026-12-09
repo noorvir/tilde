@@ -184,6 +184,8 @@ final class AnnotationController: ObservableObject {
     var liveDrawToken = UUID()
     /// Keeps Draw's shapes as a draft after Draw ends; Send waits for it.
     var keepingDraw: Task<Void, Never>?
+    /// Draw's canvas is on its way to the pointer's screen.
+    var movingDraw: Task<Void, Never>?
     /// Makes the pictures of the wireframe's draft after the mode ends; the canvas stays for it.
     var keepingWireframe: Task<Void, Never>?
     /// The note that the delete question asks about.

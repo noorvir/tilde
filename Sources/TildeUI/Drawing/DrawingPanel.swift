@@ -79,8 +79,17 @@ final class DrawingPanel {
         }
     }
 
+    /// The frame of the screen whose canvas draws now.
+    var activeScreenFrame: CGRect? {
+        active?.frame
+    }
+
     func startDrawing(on screen: NSScreen, tool: String) {
         let canvas = canvas(for: screen.frame)
+        // One canvas draws: the one of the screen before lets the mouse through.
+        if active !== canvas {
+            active?.stopDrawing()
+        }
         active = canvas
         canvas.startDrawing(tool: tool, color: color)
     }

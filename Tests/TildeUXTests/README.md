@@ -34,6 +34,7 @@ Second VM (`tilde-ux-2`):
 | `aCopiedReportGoesToTheRemoteMachineWithItsImages` | A copied report's images go to the machine over ssh. |
 | `aPasteInACommentBoxLandsInTheSystemsFocusedTextAndFocusGoesBackAfter` | A dictation app's paste lands in the focused text; focus goes back after. |
 | `theHUDShowsOverAFullScreenAppOnASecondDisplayWhoseWindowRecordsWhileTheUserTypesInIt` | On a second display (`tilde-ux-display`, a virtual one) above right of the main one, over a full-screen app, the HUD is drawn where the pointer is and takes the keys; the app's window records until Stop while the user types in it; the app gets no window sharing window, on which AppKit asserts in some apps, and they crash. |
+| `drawGoesToTheDisplayThatThePointerGoesTo` | Draw goes to a second display with the pointer: a drag draws there and makes no region note. |
 | `settingsWorkAsUsualDuringASession` | Settings is a window, never annotated, during a session. |
 
 Alone in the first VM, after both halves:

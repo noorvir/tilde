@@ -87,6 +87,28 @@ extension AnnotationController {
         saver.save()
     }
 
+    /// Draw's canvas is on one screen. The pointer on another screen takes the canvas there, so
+    /// that a drag draws on it; shapes with no comment yet stay behind as an unfinished note.
+    /// A wireframe stays on the window it is on.
+    func moveDrawToPointersScreen() {
+        let pointer = NSEvent.mouseLocation
+        guard isDrawing, !isWireframe, pauses.isEmpty, commentBox.pending == nil, movingDraw == nil,
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }),
+              let from = drawing.panel.activeScreenFrame, from != screen.frame else {
+            return
+        }
+        movingDraw = Task {
+            if drawing.panel.hasGroup {
+                await keepDrawingDraft()
+            }
+            if isDrawing, !isWireframe, pauses.isEmpty, commentBox.pending == nil {
+                drawing.start()
+                updateOverlayInput()
+            }
+            movingDraw = nil
+        }
+    }
+
     /// The shape of the open comment changed: its link and the comment box go with it.
     func updateEditedDrawing() {
         guard let ids = commentBox.pending?.drawingIDs, !ids.isEmpty else {

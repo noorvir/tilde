@@ -6,6 +6,35 @@ import Testing
 extension UXSpecs {
     // MARK: - Recording over other apps
 
+    /// Draw is on the screen where it started. The pointer on a second display takes Draw
+    /// there: a drag draws a shape on that display and makes no region note, and the shape
+    /// left on the first display stays as a note.
+    @Test func drawGoesToTheDisplayThatThePointerGoesTo() async throws {
+        let display = try SecondDisplay(CGRect(x: 1728, y: -271, width: 1920, height: 1080))
+        defer { display.remove() }
+        try await withApp { app in
+            let main = try #require(TildeApp.screenFrames.first { !display.frame.intersects($0) })
+            try await app.hover(over: CGPoint(x: main.midX, y: main.midY))
+            try await app.doubleTap("control")
+            try await app.waitToSee("Annotating")
+            try await app.press("Draw")
+            try await app.waitToSee("Drawing canvas", timeout: 15)
+            try await app.key(.r)
+            let onMain = CGRect(x: main.midX - 150, y: main.midY + 60, width: 200, height: 120)
+            try await app.drag(from: onMain.origin, to: CGPoint(x: onMain.maxX, y: onMain.maxY))
+            try await app.waitForBlue(in: onMain.insetBy(dx: -10, dy: -10), atLeast: 20)
+            step("drawn on the main display")
+
+            let onSecond = CGRect(x: display.frame.midX - 100, y: display.frame.midY - 60, width: 200, height: 120)
+            try await app.hover(over: CGPoint(x: display.frame.midX, y: display.frame.midY - 200))
+            try await app.hover(over: CGPoint(x: onSecond.minX, y: onSecond.minY))
+            try await app.drag(from: onSecond.origin, to: CGPoint(x: onSecond.maxX, y: onSecond.maxY))
+            try await app.waitForBlue(in: onSecond.insetBy(dx: -10, dy: -10), atLeast: 20)
+            try await app.waitNotToSee("Region")
+            step("drawn on the second display")
+        }
+    }
+
     /// On a second display, above and to the right of the main one as a user's monitor can be,
     /// over an app in full screen with the keyboard in its text field: double Ctrl shows the HUD
     /// on that display's Space, where the pointer is, in front of the app, and the HUD takes the

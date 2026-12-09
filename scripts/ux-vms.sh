@@ -12,7 +12,7 @@ set -- ${TILDE_UX_VMS:-tilde-ux tilde-ux-2}
 first=$1
 second=$2
 # About half of the time, as measured: the specs of the second VM.
-split="aNodeIsInstalled|aClickInAnotherBrowser|anUpdateInstallsByItself|aCopiedReport|aPasteInACommentBox|theHUDShowsOverAFullScreenApp|settingsWorkAsUsualDuringASession"
+split="aNodeIsInstalled|aClickInAnotherBrowser|anUpdateInstallsByItself|aCopiedReport|aPasteInACommentBox|theHUDShowsOverAFullScreenApp|drawGoesToTheDisplay|settingsWorkAsUsualDuringASession"
 alone="aWireframeOnAWindowReachesTheAgentWithItsTwoPictures"
 
 # Built once, here: both runs copy it.

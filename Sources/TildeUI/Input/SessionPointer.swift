@@ -24,6 +24,7 @@ extension AnnotationController {
         // In Draw and Wireframe nothing behind the shapes is highlighted.
         if isDrawing {
             hover = nil
+            moveDrawToPointersScreen()
             return
         }
         guard commentBox.pending == nil, previewCard.id == nil else {
