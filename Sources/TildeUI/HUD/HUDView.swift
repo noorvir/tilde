@@ -548,6 +548,8 @@ struct HUDView: View {
                 Text("Replace \(count == 1 ? "the note" : "\(count) notes") with \(controller.restoreRecord?.notes.count ?? 0) saved?")
             case .deleteNote:
                 Text(isAskedNoteAClip ? "Delete the clip?" : "Delete the note?")
+            case .discardShapes:
+                Text("Discard the drawing?")
             }
         }
         .font(.system(size: 13, weight: .semibold))
@@ -588,12 +590,18 @@ struct HUDView: View {
                 controller.dispatch(.confirm)
             }
             .tildeTooltip(isAskedNoteAClip ? "Delete the clip" : "Delete the note")
+        case .discardShapes:
+            PillTextButton(title: "Discard", key: "↩", isDestructive: true) {
+                controller.dispatch(.confirm)
+            }
+            .tildeTooltip("Discard the shapes with no comment")
         }
     }
 
     private func cancelHelp(_ confirmation: SessionFlow.Question) -> String {
         switch confirmation {
         case .discardRecording: "Keep recording"
+        case .discardShapes: "Keep the drawing"
         case .deleteNote: isAskedNoteAClip ? "Keep the clip" : "Keep the note"
         default: "Keep everything"
         }

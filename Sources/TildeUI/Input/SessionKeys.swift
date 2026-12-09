@@ -161,6 +161,14 @@ extension AnnotationController {
             if key == kVK_Escape, wireframe.bar.handle(.escape) {
                 return true
             }
+            // A question takes every key, as on the overlay; ↩ alone confirms. Esc goes on to
+            // the canvas, which reports it.
+            if confirmation != nil, key != kVK_Escape {
+                if key == kVK_Return, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+                    dispatch(.confirm)
+                }
+                return true
+            }
             if undoCanvasKey(event) {
                 return true
             }

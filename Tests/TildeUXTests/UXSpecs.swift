@@ -410,11 +410,20 @@ struct UXSpecs {
         let end = CGPoint(x: start.x + 200, y: start.y + 120)
         // R picks the rectangle while drawing; it does not go to recording mode.
         try await first.key(.r)
-        // Esc cancels a drawn shape: it leaves the canvas, and no comment opens.
+        // Esc on a drawn shape asks first. Esc again keeps the shape; ↩ on the question
+        // removes it, and no comment opens.
         let drawn = CGRect(x: start.x - 10, y: start.y - 10, width: end.x - start.x + 20, height: end.y - start.y + 20)
         try await first.drag(from: start, to: end)
         try await first.waitForBlue(in: drawn, atLeast: 20)
         try await first.key(.escape)
+        try await first.waitToSee("Discard the drawing?")
+        try await first.key(.escape)
+        try await first.waitNotToSee("Discard the drawing?")
+        try await first.waitForBlue(in: drawn, atLeast: 20)
+        try await first.key(.escape)
+        try await first.waitToSee("Discard the drawing?")
+        try await first.key(.enter)
+        try await first.waitNotToSee("Discard the drawing?")
         try await first.waitForBlue(in: drawn, atMost: 0)
         try await first.waitNotToSee("add", timeout: 2)
         try await first.waitToSee("Done, ⌘↩")

@@ -219,6 +219,8 @@ public struct SessionFlow: Equatable, Sendable {
         case restore
         /// Delete the note shown in the preview; asked by its Delete button and keys.
         case deleteNote
+        /// Throw away Draw's shapes that no comment has taken yet; asked by Esc.
+        case discardShapes
     }
 
     public enum Event: Equatable, Sendable {
@@ -529,6 +531,7 @@ public struct SessionFlow: Equatable, Sendable {
         case .clearAll: facts.notes > 0
         case .cancelSession: facts.notes > 0 || open.holdsClip
         case .deleteNote: facts.notes > 0
+        case .discardShapes: open.canvas == .draw && facts.hasShapes
         case .restore, nil: true
         }
         if !isAboutSomething {
@@ -889,15 +892,16 @@ public struct SessionFlow: Equatable, Sendable {
         if open.panel == .preview {
             return closePreview(&open)
         }
-        // Esc cancels: first Draw's shapes that have no comment yet, which only ↩ finishes;
-        // then it puts the tool down, so that nothing draws; with no tool it ends Draw or
+        // Esc cancels: first Draw's shapes that have no comment yet, which only ↩ finishes,
+        // and it asks before they go; then it puts the tool down, so that nothing draws; with no tool it ends Draw or
         // Wireframe, as Done does. Only the pause command pauses them.
         if open.isDrawing {
             guard open.pauses.isEmpty else {
                 return []
             }
             if open.canvas == .draw, facts.hasShapes {
-                return [.discardShapes]
+                open.question = .discardShapes
+                return [.clearNotice]
             }
             guard facts.toolIsDown else {
                 return [.putToolDown]
@@ -1179,6 +1183,8 @@ public struct SessionFlow: Equatable, Sendable {
             return closePanel(&open) + [.restoreDrafts]
         case .deleteNote:
             return [.deleteAskedNote]
+        case .discardShapes:
+            return [.discardShapes]
         }
     }
 
