@@ -20,9 +20,12 @@ let package = Package(
         .target(name: "TildeCore", dependencies: ["TildeSkill"], swiftSettings: strict),
         // Adds Tilde's MCP entry and skill to agent apps; used by the menu and `tilde-mcp install`.
         .target(name: "TildeInstaller", dependencies: ["TildeSkill"], swiftSettings: strict),
+        // What is new in a release: the offer under the HUD and the tour. It uses no code of
+        // Tilde; Sources/TildeUI/HUD/HUDOnboarding.swift connects it.
+        .target(name: "TildeOnboarding", swiftSettings: strict),
         .target(
             name: "TildeUI",
-            dependencies: ["TildeCore", "TildeInstaller", .product(name: "Sparkle", package: "Sparkle")],
+            dependencies: ["TildeCore", "TildeInstaller", "TildeOnboarding", .product(name: "Sparkle", package: "Sparkle")],
             exclude: ["DrawingWeb"],
             swiftSettings: strict + [.unsafeFlags(["-enable-testing"], .when(configuration: .debug))]
         ),
@@ -49,6 +52,7 @@ let package = Package(
         .executableTarget(name: "tilde-ui-check", path: "Tests/Tools/tilde-ui-check", swiftSettings: strict),
         .testTarget(name: "TildeCoreTests", dependencies: ["TildeCore", "TildeSkill", "tilde-mcp"]),
         .testTarget(name: "TildeInstallerTests", dependencies: ["TildeInstaller", "TildeSkill"]),
+        .testTarget(name: "TildeOnboardingTests", dependencies: ["TildeOnboarding"]),
         // Behaviour tests of the UI; they render offscreen and need a logged-in Mac.
         .testTarget(name: "TildeUITests", dependencies: ["TildeCore", "TildeUI"]),
         // Black-box UX specs: they import nothing of Tilde and drive the built app like a user,
