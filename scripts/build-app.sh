@@ -45,6 +45,9 @@ for tool in Tilde tilde-mcp; do
     lipo -create -output "$app/Contents/MacOS/$tool" $(for arch in $archs; do echo "$stage/$arch/$tool"; done)
 done
 cp Sources/TildeUI/DrawingWeb/* "$app/Contents/Resources/"
+# The onboarding's texts: the resource bundle of the TildeOnboarding target, the same for every
+# architecture.
+cp -R "$bin/Tilde_TildeOnboarding.bundle" "$app/Contents/Resources/"
 # Sparkle, without the XPC services that only sandboxed apps use.
 ditto .build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework "$app/Contents/Frameworks/Sparkle.framework"
 rm -rf "$app/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$app/Contents/Frameworks/Sparkle.framework/XPCServices"

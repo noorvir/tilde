@@ -126,10 +126,28 @@ struct OnboardingTests {
         #expect(controller.onboarding.showsOffer)
     }
 
-    @Test func everyStepOfEveryReleaseNamesAControlOfTheHUD() {
-        for step in Releases.all.flatMap(\.steps) {
+    /// The content file's anchors are the HUD's, so every release in it can be offered, and
+    /// the README beside the file lists every anchor for who edits it.
+    @Test func theContentFileNamesOnlyControlsOfTheHUDAndItsREADMEListsThemAll() throws {
+        let content = try #require(OnboardingContent.bundled)
+        for step in content.releases.flatMap(\.steps) {
             #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil, "\(step.anchor)")
         }
+
+        let readme = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/TildeOnboarding/Resources/README.md")
+        let rows = try String(contentsOf: readme, encoding: .utf8).components(separatedBy: "## Anchors")[1].components(separatedBy: "\n## ")[0]
+            .split(separator: "\n").filter { $0.hasPrefix("| `") }
+        let listed = rows.compactMap { $0.split(separator: "`").dropFirst().first.map(String.init) }
+        #expect(listed.sorted() == HUDOnboarding.Anchor.allCases.map(\.rawValue).sorted())
+    }
+
+    @Test func theBundledReleaseIsOfferedAndItsTourHasItsSteps() throws {
+        let content = try #require(OnboardingContent.bundled)
+        let newest = try #require(content.releases.max { $0.version < $1.version })
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        let onboarding = HUDOnboarding(controller: controller, version: newest.version.description, defaults: defaults)
+        #expect(onboarding.model.flow.phase == .offered(newest))
     }
 
     /// The HUD's real controls, laid out in a window that is not on screen, give each
@@ -153,7 +171,8 @@ struct OnboardingTests {
             NSPoint(x: screen.midX, y: screen.minY + 76 - content.height),
         ]
         onboarding.model.send(.takeTour)
-        for anchor in ["hud", "status", "modes"] {
+        let steps = try #require(OnboardingContent.bundled?.releases.first { $0.version == ReleaseVersion("0.3.11") }?.steps)
+        for anchor in steps.map(\.anchor) {
             #expect(onboarding.model.flow.step?.step.anchor == anchor)
             let control = try #require(frames[anchor])
             for origin in origins {

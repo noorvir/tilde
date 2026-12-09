@@ -1,0 +1,34 @@
+{
+  "labels": {
+    "offer": "New in {version}",
+    "takeTour": "Take the tour",
+    "dismiss": "Dismiss",
+    "progress": "{number} of {count}",
+    "skip": "Skip",
+    "next": "Next",
+    "done": "Done"
+  },
+  "releases": [
+    {
+      "version": "0.3.11",
+      "changelog": "https://github.com/noorvir/tilde/releases/tag/v0.3.11",
+      "steps": [
+        {
+          "anchor": "hud",
+          "title": "Double Control switches the session",
+          "text": "Press Control twice to make the session inactive and give the keyboard to your app, and twice again to go on."
+        },
+        {
+          "anchor": "status",
+          "title": "The HUD shows an inactive session",
+          "text": "It turns grey and names the shortcut that makes the session active again; a click on the HUD does the same."
+        },
+        {
+          "anchor": "modes",
+          "title": "Your keys stay in your app",
+          "text": "The keys of the modes work only while the session is active, so they never take a key that you type in another app."
+        }
+      ]
+    }
+  ]
+}

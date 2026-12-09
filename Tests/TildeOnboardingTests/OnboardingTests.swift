@@ -18,8 +18,14 @@ struct OnboardingTests {
         return Release(version: ReleaseVersion(version)!, changelog: changelog.flatMap(URL.init(string:)), steps: tour)
     }
 
+    private static let labels = OnboardingContent.Labels(
+        offer: "New in {version}", takeTour: "Take the tour", dismiss: "Dismiss", progress: "{number} of {count}", skip: "Skip", next: "Next", done: "Done"
+    )
+    private static let anchors: Set = ["control1", "control2", "control3"]
+
     private func onboarding(_ version: String, isNewInstall: Bool = false) -> Onboarding {
-        Onboarding(version: version, isNewInstall: isNewInstall, releases: releases, defaults: defaults)
+        let content = OnboardingContent(labels: Self.labels, releases: releases)
+        return Onboarding(version: version, isNewInstall: isNewInstall, anchors: Self.anchors, content: content, defaults: defaults)
     }
 
     // MARK: - Which release is offered
@@ -88,7 +94,8 @@ struct OnboardingTests {
     @Test func skipEndsTheTourAtAnyStep() {
         for stepsTaken in 0..<3 {
             let defaults = MemoryDefaults()
-            let onboarding = Onboarding(version: "0.3.11", isNewInstall: false, releases: releases, defaults: defaults)
+            let content = OnboardingContent(labels: Self.labels, releases: releases)
+            let onboarding = Onboarding(version: "0.3.11", isNewInstall: false, anchors: Self.anchors, content: content, defaults: defaults)
             onboarding.send(.takeTour)
             for _ in 0..<stepsTaken {
                 onboarding.send(.next)
@@ -160,18 +167,85 @@ struct OnboardingTests {
         #expect(saved[0]["changelog"] as? String == "https://example.test/0.3.11")
     }
 
-    // MARK: - The releases
+    // MARK: - The content file
 
-    @Test func everyReleaseHasOneToThreeStepsOfOneSentenceWithNoEllipsis() {
-        #expect(!Releases.all.isEmpty)
-        #expect(Set(Releases.all.map(\.version)).count == Releases.all.count)
-        for release in Releases.all {
-            #expect((1...3).contains(release.steps.count))
-            for step in release.steps {
-                let words = step.title + step.text
-                #expect(!words.contains("…") && !words.contains("..."))
-                #expect(step.text.hasSuffix("."))
-                #expect(step.text.dropLast().contains(".") == false)
+    @Test func aReleaseWithAStepForAnUnknownControlIsNeverOffered() {
+        let content = OnboardingContent(labels: Self.labels, releases: releases)
+        // The app has no "control3", which the newest release's third step names.
+        let onboarding = Onboarding(version: "0.3.11", isNewInstall: false, anchors: ["control1", "control2"], content: content, defaults: defaults)
+        #expect(onboarding.flow.phase == .idle)
+        #expect(SeenReleases(defaults: defaults).entries.isEmpty)
+
+        // A release whose steps the app knows is offered as usual.
+        let next = Onboarding(version: "0.4.0", isNewInstall: false, anchors: ["control1", "control2"], content: content, defaults: defaults)
+        #expect(next.flow.phase == .offered(releases[1]))
+    }
+
+    @Test func withNoContentNothingIsOffered() {
+        let onboarding = Onboarding(version: "0.3.11", isNewInstall: false, anchors: Self.anchors, content: nil, defaults: defaults)
+        #expect(onboarding.flow.phase == .idle)
+        #expect(onboarding.labels == nil)
+    }
+
+    @Test func theLabelsTakeTheVersionAndTheStepsNumber() {
+        #expect(Self.labels.offer(of: releases[0]) == "New in 0.3.11")
+        #expect(Self.labels.progress(number: 2, count: 3) == "2 of 3")
+    }
+
+    @Test func aFileWithAMissingKeyOrAVersionThatIsNoneIsRefused() throws {
+        let labels = #""labels":{"offer":"New in {version}","takeTour":"a","dismiss":"b","progress":"{number} of {count}","skip":"c","next":"d","done":"e"}"#
+        func content(releases: String) throws -> OnboardingContent {
+            try OnboardingContent(json: Data("{\(labels),\"releases\":\(releases)}".utf8))
+        }
+        let step = #"{"anchor":"hud","title":"Title","text":"Text."}"#
+
+        #expect(try content(releases: #"[{"version":"1.2","steps":[\#(step)]}]"#).releases[0].changelog == nil)
+        #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2 beta","steps":[\#(step)]}]"#) }
+        #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"new","steps":[\#(step)]}]"#) }
+        #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2"}]"#) }
+        #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2","steps":[{"anchor":"hud","title":"Title"}]}]"#) }
+        #expect(throws: DecodingError.self) { try OnboardingContent(json: Data(#"{"releases":[]}"#.utf8)) }
+    }
+
+    /// The file that ships: it decodes, its versions are unique, and no text is empty or has
+    /// an ellipsis. The UI's tests check its anchors against the HUD's.
+    @Test func theBundledFileIsValid() throws {
+        let file = try #require(OnboardingContent.bundledFile)
+        let json = try Data(contentsOf: file)
+        let content = try OnboardingContent(json: json)
+        #expect(OnboardingContent.bundled == content)
+
+        #expect(!content.releases.isEmpty)
+        #expect(Set(content.releases.map(\.version)).count == content.releases.count)
+        let labels = content.labels
+        #expect(labels.offer(of: content.releases[0]).contains(content.releases[0].version.description))
+        #expect(labels.progress(number: 7, count: 9).contains("7") && labels.progress(number: 7, count: 9).contains("9"))
+        var texts = [labels.offer(of: content.releases[0]), labels.takeTour, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.next, labels.done]
+        for release in content.releases {
+            #expect(!release.steps.isEmpty, "\(release.version)")
+            #expect(release.changelog.map { $0.scheme == "https" && $0.host != nil } ?? true, "\(release.version)")
+            texts += release.steps.flatMap { [$0.anchor, $0.title, $0.text] }
+        }
+        for text in texts {
+            #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            #expect(!text.contains("…") && !text.contains("..."), "\(text)")
+        }
+    }
+
+    /// A key that the format does not have, such as a misspelt "changelog", would be dropped
+    /// without a word.
+    @Test func theBundledFileHasNoUnknownKeys() throws {
+        let file = try #require(OnboardingContent.bundledFile)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        #expect(Set(json.keys) == ["labels", "releases"])
+        let labels = try #require(json["labels"] as? [String: Any])
+        #expect(Set(labels.keys) == ["offer", "takeTour", "dismiss", "progress", "skip", "next", "done"])
+        for release in try #require(json["releases"] as? [[String: Any]]) {
+            #expect(Set(release.keys).isSubset(of: ["version", "changelog", "steps"]), "\(release.keys)")
+            // A changelog that is no URL would decode as none.
+            #expect(release["changelog"] == nil || (release["changelog"] as? String).flatMap(URL.init(string:)) != nil)
+            for step in try #require(release["steps"] as? [[String: Any]]) {
+                #expect(Set(step.keys) == ["anchor", "title", "text"], "\(step.keys)")
             }
         }
     }

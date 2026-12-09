@@ -7,11 +7,18 @@ import Foundation
 public final class Onboarding: ObservableObject {
     @Published public private(set) var flow: OnboardingFlow
     public let seen: SeenReleases
+    /// The texts of the offer and the tour; nil with no content.
+    public let labels: OnboardingContent.Labels?
 
     /// `version`: the running app's, such as "0.3.11". `isNewInstall`: the user has not used
-    /// the app before, so the release it starts at counts as seen.
-    public init(version: String, isNewInstall: Bool, releases: [Release] = Releases.all, defaults: UserDefaults) {
+    /// the app before, so the release it starts at counts as seen. `anchors`: the names of
+    /// the controls that the app can point at; a release with a step for another is left out.
+    public init(version: String, isNewInstall: Bool, anchors: Set<String>, content: OnboardingContent? = .bundled, defaults: UserDefaults) {
         seen = SeenReleases(defaults: defaults)
+        labels = content?.labels
+        let releases = (content?.releases ?? []).filter { release in
+            release.steps.allSatisfy { anchors.contains($0.anchor) }
+        }
         let release = Self.release(for: version, among: releases)
         if let release, isNewInstall {
             seen.markSeen(release, .installed)

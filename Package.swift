@@ -22,7 +22,11 @@ let package = Package(
         .target(name: "TildeInstaller", dependencies: ["TildeSkill"], swiftSettings: strict),
         // What is new in a release: the offer under the HUD and the tour. It uses no code of
         // Tilde; Sources/TildeUI/HUD/HUDOnboarding.swift connects it.
-        .target(name: "TildeOnboarding", swiftSettings: strict),
+        // Its texts are in Resources/releases.json, which scripts/build-app.sh puts in the app.
+        .target(
+            name: "TildeOnboarding", exclude: ["Resources/README.md"], resources: [.copy("Resources/releases.json")],
+            swiftSettings: strict
+        ),
         .target(
             name: "TildeUI",
             dependencies: ["TildeCore", "TildeInstaller", "TildeOnboarding", .product(name: "Sparkle", package: "Sparkle")],

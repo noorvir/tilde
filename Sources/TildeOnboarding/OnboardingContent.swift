@@ -1,0 +1,66 @@
+import Foundation
+
+/// The onboarding's texts and releases, as `Resources/releases.json` has them; the README
+/// beside that file documents the format.
+public struct OnboardingContent: Equatable, Decodable, Sendable {
+    /// The texts of the offer and of a coach mark's controls.
+    public struct Labels: Equatable, Decodable, Sendable {
+        let offer: String
+        public let takeTour: String
+        public let dismiss: String
+        let progress: String
+        public let skip: String
+        public let next: String
+        public let done: String
+
+        public init(offer: String, takeTour: String, dismiss: String, progress: String, skip: String, next: String, done: String) {
+            self.offer = offer
+            self.takeTour = takeTour
+            self.dismiss = dismiss
+            self.progress = progress
+            self.skip = skip
+            self.next = next
+            self.done = done
+        }
+
+        /// Such as "New in 0.3.11".
+        public func offer(of release: Release) -> String {
+            offer.replacingOccurrences(of: "{version}", with: release.version.description)
+        }
+
+        /// Such as "2 of 3".
+        public func progress(number: Int, count: Int) -> String {
+            progress.replacingOccurrences(of: "{number}", with: String(number)).replacingOccurrences(of: "{count}", with: String(count))
+        }
+    }
+
+    public let labels: Labels
+    public let releases: [Release]
+
+    public init(labels: Labels, releases: [Release]) {
+        self.labels = labels
+        self.releases = releases
+    }
+
+    public init(json: Data) throws {
+        self = try JSONDecoder().decode(OnboardingContent.self, from: json)
+    }
+
+    /// The content that ships with the app; nil where the file is missing or invalid, which
+    /// the tests catch: the app then offers nothing.
+    public static let bundled: OnboardingContent? = bundledFile.flatMap { try? Data(contentsOf: $0) }.flatMap { try? OnboardingContent(json: $0) }
+
+    /// `releases.json` in this module's resource bundle: in the app's resources, or beside
+    /// the executable or the test bundle of a package build.
+    public static var bundledFile: URL? {
+        let main = Bundle.main
+        let folders = [main.resourceURL, main.bundleURL] + Bundle.allBundles.map { $0.bundleURL.deletingLastPathComponent() }
+        for folder in folders.compactMap({ $0 }) {
+            let bundle = Bundle(url: folder.appendingPathComponent("Tilde_TildeOnboarding.bundle"))
+            if let file = bundle?.url(forResource: "releases", withExtension: "json") {
+                return file
+            }
+        }
+        return nil
+    }
+}

@@ -10,18 +10,20 @@ public struct CoachMark: View {
     let number: Int
     let count: Int
     let arrow: CoachMarkShape.Arrow
+    let labels: OnboardingContent.Labels
     let chrome: OnboardingChrome
     let onSkip: () -> Void
     let onNext: () -> Void
 
     public init(
-        step: TourStep, number: Int, count: Int, arrow: CoachMarkShape.Arrow, chrome: OnboardingChrome,
+        step: TourStep, number: Int, count: Int, arrow: CoachMarkShape.Arrow, labels: OnboardingContent.Labels, chrome: OnboardingChrome,
         onSkip: @escaping () -> Void, onNext: @escaping () -> Void
     ) {
         self.step = step
         self.number = number
         self.count = count
         self.arrow = arrow
+        self.labels = labels
         self.chrome = chrome
         self.onSkip = onSkip
         self.onNext = onNext
@@ -38,12 +40,12 @@ public struct CoachMark: View {
                 .foregroundStyle(.white.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 4) {
-                Text("\(number) of \(count)")
+                Text(labels.progress(number: number, count: count))
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(.white.opacity(0.5))
                 Spacer(minLength: 8)
-                chrome.button("Skip", help: "End the tour", action: onSkip)
-                chrome.button(isLast ? "Done" : "Next", help: isLast ? "End the tour" : "Show the next step", isPrimary: true, action: onNext)
+                chrome.button(labels.skip, help: "End the tour", action: onSkip)
+                chrome.button(isLast ? labels.done : labels.next, help: isLast ? "End the tour" : "Show the next step", isPrimary: true, action: onNext)
             }
             .padding(.top, 5)
         }

@@ -1,15 +1,17 @@
 import SwiftUI
 
-/// The offer of a release's tour: a dot that pulses, "New in 0.3.11", the tour's button and
-/// a dismiss button.
+/// The offer of a release's tour: a dot that pulses, the release's name, the tour's button
+/// and a dismiss button.
 public struct ReleaseChip: View {
     let release: Release
+    let labels: OnboardingContent.Labels
     let chrome: OnboardingChrome
     let onTour: () -> Void
     let onDismiss: () -> Void
 
-    public init(release: Release, chrome: OnboardingChrome, onTour: @escaping () -> Void, onDismiss: @escaping () -> Void) {
+    public init(release: Release, labels: OnboardingContent.Labels, chrome: OnboardingChrome, onTour: @escaping () -> Void, onDismiss: @escaping () -> Void) {
         self.release = release
+        self.labels = labels
         self.chrome = chrome
         self.onTour = onTour
         self.onDismiss = onDismiss
@@ -20,15 +22,15 @@ public struct ReleaseChip: View {
             HStack(spacing: 2) {
                 HStack(spacing: 6) {
                     SonarDot(color: chrome.accent)
-                    Text("New in \(release.version.description)")
+                    Text(labels.offer(of: release))
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1)
                 }
                 .padding(.trailing, 6)
                 .accessibilityElement(children: .combine)
-                chrome.button("Take the tour", help: "See what is new", action: onTour)
-                chrome.button(symbol: "xmark", help: "Dismiss", action: onDismiss)
+                chrome.button(labels.takeTour, help: "See what is new", action: onTour)
+                chrome.button(symbol: "xmark", help: labels.dismiss, action: onDismiss)
             }
         ))
     }

@@ -10,7 +10,8 @@ import TildeOnboarding
 /// The offer shows under the HUD (`HUDReleaseChip`); the tour shows in a panel of its own.
 @MainActor
 final class HUDOnboarding {
-    /// The HUD's controls that a step of a tour can name as its anchor.
+    /// The HUD's controls that a step of a tour can name as its anchor. The README beside the
+    /// onboarding's `releases.json` lists them for who edits that file.
     enum Anchor: String, CaseIterable {
         /// The whole pill.
         case hud
@@ -34,7 +35,8 @@ final class HUDOnboarding {
         let bundleVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         // A user who has had a session on screen has a mode saved.
         let isNewInstall = defaults.object(forKey: "LastMode") == nil
-        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, defaults: defaults)
+        let anchors = Set(Anchor.allCases.map(\.rawValue))
+        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, defaults: defaults)
 
         // A tour runs only while the HUD has room for it.
         let parts = [
@@ -109,12 +111,12 @@ final class HUDOnboarding {
     /// and `bounds` where the coach mark must stay, both in one space whose y grows upward.
     /// Nil when no step is on show.
     func coachMark(hudFrame: NSRect, bounds: NSRect) -> PlacedCoachMark? {
-        guard let (step, number, count) = model.flow.step, let target = target(of: step, hudFrame: hudFrame) else {
+        guard let (step, number, count) = model.flow.step, let labels = model.labels, let target = target(of: step, hudFrame: hudFrame) else {
             return nil
         }
         let model = self.model
         func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
-            CoachMark(step: step, number: number, count: count, arrow: arrow, chrome: Self.chrome) {
+            CoachMark(step: step, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
                 model.send(.skip)
             } onNext: {
                 model.send(.next)
@@ -138,8 +140,8 @@ final class HUDOnboarding {
     private static let shadowRoom: CGFloat = 32
 
     /// What a step's coach mark points at: its control from side to side, on the pill from
-    /// top to bottom, so the arrow touches the pill's edge. A step whose control the HUD
-    /// does not have points at the pill.
+    /// top to bottom, so the arrow touches the pill's edge. A control that is not laid out
+    /// gives the pill.
     private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
         guard let pill = anchors.frames[Anchor.hud.rawValue] else {
             return nil
@@ -197,8 +199,8 @@ struct HUDReleaseChip: View {
     static let motion = Animation.spring(duration: 0.28)
 
     var body: some View {
-        if let offer = model.flow.offer(mayShow: hasRoom) {
-            ReleaseChip(release: offer, chrome: HUDOnboarding.chrome) {
+        if let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
+            ReleaseChip(release: offer, labels: labels, chrome: HUDOnboarding.chrome) {
                 withAnimation(Self.motion) { model.send(.takeTour) }
             } onDismiss: {
                 withAnimation(Self.motion) { model.send(.dismiss) }
