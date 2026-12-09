@@ -863,7 +863,6 @@ final class TestPage {
         try scrollPage("panel", body: "<body style=\"margin:0;overflow:hidden\"><main id=panel style=\"height:100vh;overflow:auto\">\(rows)</main>", scroll: "panel.scrollTop=120")
         try scrollPage("whole", body: "<body style=\"margin:0\">\(rows)", scroll: "window.scrollTo(0,120)")
         try "<!doctype html><title>Other</title><h1>Other page heading</h1>".write(to: folder.appendingPathComponent("other.html"), atomically: true, encoding: .utf8)
-        try "<!doctype html><title>Field</title><input autofocus>".write(to: folder.appendingPathComponent("field.html"), atomically: true, encoding: .utf8)
         // A page that runs: it asks the server for /beat five times a second while it is loaded.
         try """
         <!doctype html><meta charset=utf-8><title>Live</title><h1 style="margin: 300px 40px">Live page</h1>
@@ -933,7 +932,6 @@ final class TestPage {
 }
 
 /// Safari with one page, as the user's other browser.
-/// Safari, or another browser, as the user's own.
 final class Safari {
     private let app: NSRunningApplication
 
@@ -941,24 +939,10 @@ final class Safari {
         self.app = app
     }
 
-    static let chrome = "/Applications/Google Chrome.app"
-
-    /// Opens `url` in Safari, or in the browser at `path`, which comes forward with no click.
-    static func open(_ url: String, inAppAt path: String = "/Applications/Safari.app") async throws -> Safari {
+    static func open(_ url: String) async throws -> Safari {
         let page = try #require(URL(string: url))
-        // Right after it quit, a browser cannot start for a moment.
-        for _ in 0..<10 {
-            if let app = try? await NSWorkspace.shared.open([page], withApplicationAt: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration()) {
-                return Safari(app: app)
-            }
-            try await Task.sleep(for: .milliseconds(500))
-        }
-        let app = try await NSWorkspace.shared.open([page], withApplicationAt: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
+        let app = try await NSWorkspace.shared.open([page], withApplicationAt: URL(fileURLWithPath: "/Applications/Safari.app"), configuration: NSWorkspace.OpenConfiguration())
         return Safari(app: app)
-    }
-
-    var pid: Int {
-        Int(app.processIdentifier)
     }
 
     /// Quits it and waits until it is gone, so that its pages run no more. It asks the
