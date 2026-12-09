@@ -90,6 +90,91 @@ struct UXSpecs {
         }
     }
 
+    // MARK: - Tabs
+
+    private func selectTab(_ app: TildeApp, _ title: String) async throws {
+        let tab = try await app.waitToSee(title, role: "AXButton")
+        try await app.click(at: CGPoint(x: tab.frame.midX, y: tab.frame.midY))
+    }
+
+    /// The user's pages are tabs of Tilde's browser: ⌘T opens one with the keyboard in the
+    /// address field and ⌘W closes it; an agent's page opens in a new tab and the user's page
+    /// stays; and a note shows on its own page's tab only.
+    @Test func aNoteShowsOnlyOnItsPagesTabAndAnAgentsPageOpensInANewTab() async throws {
+        let page = try TestPage()
+        defer { page.stop() }
+        try await withApp { app in
+            // The user's own page, in the browser's first tab.
+            try await app.menu("Open Browser")
+            try await app.waitToSee("Paused", timeout: 15)
+            try await app.waitToSee("New Tab", role: "AXButton")
+            let address = try await app.waitToSee("Search or enter website", role: "AXTextField")
+            try await app.click(at: CGPoint(x: address.frame.midX, y: address.frame.midY))
+            try await app.type(page.url)
+            try await app.key(.enter)
+            try await app.waitToSee("Welcome page", timeout: 20)
+            try await app.waitToSee("Test page", role: "AXButton")
+            step("first tab")
+
+            // ⌘T: a second tab, whose address field has the keyboard. ⌘W closes it, and the
+            // window stays with the first page.
+            try await app.key(.t, command: true)
+            try await app.waitToSee("New Tab", role: "AXButton")
+            try await app.waitNotToSee("Welcome page")
+            try await app.type(page.url + "other.html")
+            try await app.key(.enter)
+            try await app.waitToSee("Other page heading", timeout: 20)
+            try await app.waitToSee("Other", role: "AXButton")
+            try await app.waitToSee("Test page", role: "AXButton")
+            try await app.key(.w, command: true)
+            try await app.waitToSee("Welcome page")
+            #expect(try await !app.seen().contains { $0.name == "Other" && $0.role == "AXButton" })
+            step("second tab opened and closed")
+
+            // The user's session ends and the browser stays. An agent's page opens in a new
+            // tab, in front, and the user's page keeps its tab.
+            try await app.press("Close")
+            try await app.waitNotToSee("Paused")
+            try await app.waitToSee("Welcome page")
+            let agent = try await MCPAgent(port: app.port, name: "codex-mcp-client")
+            _ = try await agent.call("start_annotation", ["url": page.url + "other.html", "wait_seconds": 0])
+            try await app.waitToSee("Other page heading", timeout: 20)
+            try await app.waitToSee("Other", role: "AXButton")
+            try await app.waitToSee("Test page", role: "AXButton")
+            step("agent's page in a new tab")
+
+            // A note on the first tab's page is drawn there: its number on the heading.
+            try await selectTab(app, "Test page")
+            let heading = try await app.waitToSee("Welcome page")
+            try await annotate(app)
+            try await addNote(app, on: "Welcome page", comment: "On the first tab")
+            try await app.waitToSeeText(containing: "1 note")
+            // The heading's row of the page, left of the notes panel.
+            let window = try await app.waitToSee("Test page", role: "AXWindow").frame
+            let row = CGRect(x: heading.frame.minX, y: heading.frame.minY - 20, width: window.maxX - 320 - heading.frame.minX, height: heading.frame.height + 30)
+            try await selectTab(app, "Test page")
+            try await app.waitForBlue(in: row, atLeast: 20)
+
+            // Not on the other tab's page, and again on its own.
+            try await selectTab(app, "Other")
+            try await app.waitToSee("Other page heading")
+            try await app.waitForBlue(in: row, atMost: 0)
+            try await app.waitToSeeText(containing: "1 note")
+            try await selectTab(app, "Test page")
+            try await app.waitToSee("Welcome page")
+            try await app.waitForBlue(in: row, atLeast: 20)
+            step("note on its tab only")
+
+            // ⌘W while annotating closes the tab, not the window.
+            try await selectTab(app, "Other")
+            try await app.waitToSee("Other page heading")
+            try await app.key(.w, command: true)
+            try await app.waitToSee("Welcome page")
+            #expect(try await !app.seen().contains { $0.name == "Other" && $0.role == "AXButton" })
+            try await app.waitForBlue(in: row, atLeast: 20)
+        }
+    }
+
     // MARK: - Another browser
 
     /// The first click on an element in another browser offers Tilde's browser, which opens

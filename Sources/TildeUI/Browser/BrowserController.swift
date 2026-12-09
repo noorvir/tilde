@@ -264,6 +264,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     /// Opens a blank tab, with the keyboard in the address field.
     @objc func newTab(_ sender: Any?) {
         tabs.open()
+        // From the overlay on the page, the keyboard goes to the browser's window first.
+        window?.makeKey()
         openLocation(nil)
     }
 
@@ -281,13 +283,22 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         pages.remove(id)
     }
 
-    /// ⌘W: the active tab in the browser's window, or else the window in front.
+    /// ⌘W: the active tab in the browser, or else the window in front.
     @objc func closeTabOrWindow(_ sender: Any?) {
-        if window?.isKeyWindow == true {
+        if hasKeyboard {
             closeTab(tabs.active)
         } else {
             NSApp.keyWindow?.performClose(sender)
         }
+    }
+
+    /// Whether the keyboard is in the browser: in its window, or in the overlay on its page,
+    /// which is a child window of it.
+    private var hasKeyboard: Bool {
+        guard let window, let key = NSApp.keyWindow else {
+            return false
+        }
+        return key === window || key.parent === window
     }
 
     @objc func selectNextTab(_ sender: Any?) {
@@ -303,15 +314,19 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         tabs.select(number: sender.tag)
     }
 
-    /// Browser commands work while the browser window is in front. ⌘W closes other windows
-    /// too.
+    /// Browser commands work while the browser window is in front; the commands of its tabs
+    /// also from the overlay on its page. ⌘W closes other windows too.
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        let isInFront = window?.isKeyWindow == true
-        if item.action == #selector(closeTabOrWindow(_:)) {
-            item.title = isInFront ? "Close Tab" : "Close"
-            return isInFront || NSApp.keyWindow != nil
+        switch item.action {
+        case #selector(closeTabOrWindow(_:)):
+            item.title = hasKeyboard ? "Close Tab" : "Close"
+            return NSApp.keyWindow != nil
+        case #selector(newTab(_:)), #selector(selectNextTab(_:)), #selector(selectPreviousTab(_:)), #selector(selectTabNumber(_:)):
+            return hasKeyboard
+        default:
+            break
         }
-        guard isInFront else {
+        guard window?.isKeyWindow == true else {
             return false
         }
         switch item.action {
