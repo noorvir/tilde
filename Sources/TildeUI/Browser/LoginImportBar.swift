@@ -46,8 +46,7 @@ struct LoginImportBar: View {
             .padding(.leading, 12)
             .padding(.trailing, 6)
             .frame(height: 32)
-            // Dark as the HUD on the light window, for the HUD's buttons in it.
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.1)))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
             .environment(\.colorScheme, .dark)
             .padding([.horizontal, .bottom], BrowserMetrics.frame)
             .loginImportSheet(choice: $choice, browser: browser)
