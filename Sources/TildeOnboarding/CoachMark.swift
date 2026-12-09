@@ -40,11 +40,16 @@ public struct CoachMark: View {
                 .foregroundStyle(.white.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 4) {
-                Text(labels.progress(number: number, count: count))
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.5))
+                // A tour of one step has nothing to count and nothing to skip.
+                if count > 1 {
+                    Text(labels.progress(number: number, count: count))
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.5))
+                }
                 Spacer(minLength: 8)
-                chrome.button(labels.skip, help: "End the tour", action: onSkip)
+                if count > 1 {
+                    chrome.button(labels.skip, help: "End the tour", action: onSkip)
+                }
                 chrome.button(isLast ? labels.done : labels.next, help: isLast ? "End the tour" : "Show the next step", isPrimary: true, action: onNext)
             }
             .padding(.top, 5)

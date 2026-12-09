@@ -19,13 +19,35 @@ public struct TourStep: Equatable, Decodable, Sendable {
     /// The name of the control, which the app resolves to a frame.
     public let anchor: String
     public let title: String
-    /// One sentence.
     public let text: String
+    /// The name of what the user does to go to the next step, where the step asks for an
+    /// action; the app says when it is done. "Next" works too.
+    public let advance: String?
 
-    public init(anchor: String, title: String, text: String) {
+    public init(anchor: String, title: String, text: String, advance: String? = nil) {
         self.anchor = anchor
         self.title = title
         self.text = text
+        self.advance = advance
+    }
+
+    /// The step with each `{name}` in its title and text replaced by the app's value for
+    /// that name, such as the shortcut that the user has set. A name with no value stays.
+    public func filled(with values: [String: String]) -> TourStep {
+        var title = title
+        var text = text
+        for (name, value) in values {
+            title = title.replacingOccurrences(of: "{\(name)}", with: value)
+            text = text.replacingOccurrences(of: "{\(name)}", with: value)
+        }
+        return TourStep(anchor: anchor, title: title, text: text, advance: advance)
+    }
+
+    /// The names of the values that the title and text ask for.
+    public var valueNames: Set<String> {
+        let parts = (title + " " + text).split(separator: "{").dropFirst()
+        let names = parts.compactMap { part in part.contains("}") ? part.split(separator: "}", omittingEmptySubsequences: false).first.map(String.init) : nil }
+        return Set(names)
     }
 }
 

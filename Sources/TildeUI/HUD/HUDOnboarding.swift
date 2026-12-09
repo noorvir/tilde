@@ -21,6 +21,26 @@ final class HUDOnboarding {
         case modes
     }
 
+    /// A value that a step's text can ask for by name, as `{startShortcut}`.
+    enum Value: String, CaseIterable {
+        /// The shortcut set for "Start, or switch active and inactive", as key caps.
+        case startShortcut
+    }
+
+    /// The values now: a text names the shortcut that the user has set, not the default.
+    private var values: [String: String] {
+        let start = controller.shortcuts.shortcut(for: .startAnnotation)
+        return [Value.startShortcut.rawValue: start?.chip ?? "the start shortcut"]
+    }
+
+    /// What the user does that takes a step to the next one, as the step's `advance`.
+    enum Action: String, CaseIterable {
+        case sessionInactive
+        case sessionActive
+    }
+
+    private var wasInactive = false
+
     let model: Onboarding
     let anchors = OnboardingAnchors()
     private unowned let controller: AnnotationController
@@ -45,7 +65,10 @@ final class HUDOnboarding {
         ]
         hudChanges = Publishers.MergeMany(parts)
             .receive(on: RunLoop.main)
-            .sink { [weak self] in self?.interruptTourOutsideRoot() }
+            .sink { [weak self] in
+                self?.interruptTourOutsideRoot()
+                self?.reportSessionSwitch()
+            }
     }
 
     /// A release is offered under the HUD now.
@@ -66,6 +89,16 @@ final class HUDOnboarding {
         if model.flow.step != nil, !controller.hasRoomForOnboarding {
             model.send(.interrupt)
         }
+    }
+
+    private func reportSessionSwitch() {
+        let isInactive = controller.isInactive
+        guard isInactive != wasInactive else {
+            return
+        }
+        wasInactive = isInactive
+        let action: Action = isInactive ? .sessionInactive : .sessionActive
+        model.send(.did(action.rawValue))
     }
 
     // MARK: - The tour's panel
@@ -111,9 +144,10 @@ final class HUDOnboarding {
     /// and `bounds` where the coach mark must stay, both in one space whose y grows upward.
     /// Nil when no step is on show.
     func coachMark(hudFrame: NSRect, bounds: NSRect) -> PlacedCoachMark? {
-        guard let (step, number, count) = model.flow.step, let labels = model.labels, let target = target(of: step, hudFrame: hudFrame) else {
+        guard let (shown, number, count) = model.flow.step, let labels = model.labels, let target = target(of: shown, hudFrame: hudFrame) else {
             return nil
         }
+        let step = shown.filled(with: values)
         let model = self.model
         func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
             CoachMark(step: step, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
@@ -224,7 +258,9 @@ extension View {
 
 /// The panel of a tour's coach mark. As every panel of the session, it leaves the screen
 /// while the session is inactive.
-private final class TourPanel: FloatingPanel {
+/// No `FloatingPanel`, as the HUD is none: a step that is about the inactive session stays
+/// on screen, and in use, while the session is inactive.
+private final class TourPanel: NSPanel {
     private let hosting = FirstMouseHostingView(rootView: AnyView(EmptyView()))
 
     init() {

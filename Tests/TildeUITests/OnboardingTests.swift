@@ -143,6 +143,29 @@ struct OnboardingTests {
         #expect(listed.sorted() == HUDOnboarding.Anchor.allCases.map(\.rawValue).sorted())
     }
 
+    /// A step's text names the shortcut that the user has set: the content file asks for it
+    /// by name, and asks for no value that the HUD does not have.
+    @Test func aStepNamesTheShortcutThatTheUserHasSet() throws {
+        let content = try #require(OnboardingContent.bundled)
+        let steps = content.releases.flatMap(\.steps)
+        for name in steps.flatMap(\.valueNames) {
+            #expect(HUDOnboarding.Value(rawValue: name) != nil, "\(name)")
+        }
+        for text in steps.flatMap({ [$0.title, $0.text] }) {
+            #expect(!text.contains("Control") && !text.contains("⌃"), "\(text)")
+        }
+
+        for action in steps.compactMap(\.advance) {
+            #expect(HUDOnboarding.Action(rawValue: action) != nil, "\(action)")
+        }
+
+        let step = TourStep(anchor: "hud", title: "{startShortcut} switches", text: "Press {startShortcut}, then {other}.")
+        let filled = step.filled(with: ["startShortcut": "⌥⌥"])
+        #expect(filled.title == "⌥⌥ switches")
+        #expect(filled.text == "Press ⌥⌥, then {other}.")
+        #expect(step.valueNames == ["startShortcut", "other"])
+    }
+
     @Test func theBundledReleaseIsOfferedAndItsTourHasItsSteps() throws {
         let content = try #require(OnboardingContent.bundled)
         let newest = try #require(content.releases.max { $0.version < $1.version })

@@ -11,5 +11,6 @@
   "notes": 2,
   "paused": true,
   "release": "0.3.11",
-  "tourStep": 2
+  "tourStep": 1,
+  "inactive": true
 }

@@ -207,6 +207,23 @@ struct OnboardingTests {
         #expect(throws: DecodingError.self) { try OnboardingContent(json: Data(#"{"releases":[]}"#.utf8)) }
     }
 
+    /// A step that asks for an action goes on when the user does it, and not for another.
+    @Test func aStepGoesOnWhenTheUserDoesItsAction() {
+        let steps = [TourStep(anchor: "control1", title: "One", text: "Text", advance: "done1"), TourStep(anchor: "control2", title: "Two", text: "Text")]
+        let release = Release(version: ReleaseVersion("1.0")!, steps: steps)
+        var flow = OnboardingFlow(offering: release)
+        _ = flow.handle(.did("done1"))
+        #expect(flow.phase == .offered(release))
+
+        _ = flow.handle(.takeTour)
+        _ = flow.handle(.did("other"))
+        #expect(flow.phase == .touring(release, step: 0))
+        _ = flow.handle(.did("done1"))
+        #expect(flow.phase == .touring(release, step: 1))
+        _ = flow.handle(.did("done1"))
+        #expect(flow.phase == .touring(release, step: 1))
+    }
+
     /// The file that ships: it decodes, its versions are unique, and no text is empty or has
     /// an ellipsis. The UI's tests check its anchors against the HUD's.
     @Test func theBundledFileIsValid() throws {

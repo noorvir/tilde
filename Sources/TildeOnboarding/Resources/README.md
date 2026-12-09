@@ -20,7 +20,8 @@
 | `releases[].steps[]` | array | yes | Coach marks in tour order. At least 1. |
 | `releases[].steps[].anchor` | string | yes | HUD element the arrow points at. One of the names below. |
 | `releases[].steps[].title` | string | yes | Bold first line. |
-| `releases[].steps[].text` | string | yes | Body. One sentence. |
+| `releases[].steps[].text` | string | yes | Body. One or two short sentences. |
+| `releases[].steps[].advance` | string | no | Action that takes the tour to the next step when the user does it. One of the names below. "Next" works too. |
 
 No other keys. No ellipsis (`…` or `...`) in any text.
 
@@ -33,6 +34,25 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `modes` | Group of mode buttons: Annotate, Record, Draw, Wireframe. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
+
+## Values
+
+A step's `title` and `text` can name a value in braces. The app puts the user's current value there.
+
+| Name | Value |
+| --- | --- |
+| `{startShortcut}` | Shortcut set for "Start, or switch active and inactive", as key caps, e.g. `⌃⌃`. Never write this shortcut as fixed text. |
+
+Defined in `HUDOnboarding.Value`. A new value needs a code change there.
+
+## Actions
+
+| Name | The user |
+| --- | --- |
+| `sessionInactive` | Makes the session inactive. |
+| `sessionActive` | Makes the session active again. |
+
+Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 ## Rules
 

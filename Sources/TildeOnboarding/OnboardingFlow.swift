@@ -13,6 +13,8 @@ public struct OnboardingFlow: Equatable, Sendable {
     public enum Event: Sendable {
         case takeTour
         case next
+        /// The user did what this name stands for; goes on when the step on show waits for it.
+        case did(String)
         /// Ends the tour at any step.
         case skip
         case dismiss
@@ -49,6 +51,13 @@ public struct OnboardingFlow: Equatable, Sendable {
 
     /// Returns the release that the user has now seen, and how, when the event ends its offer.
     public mutating func handle(_ event: Event) -> (release: Release, reason: SeenReleases.Reason)? {
+        if case .did(let action) = event {
+            guard step?.step.advance == action else {
+                return nil
+            }
+            return handle(.next)
+        }
+
         switch (phase, event) {
         case (.offered(let release), .takeTour):
             guard !release.steps.isEmpty else {
