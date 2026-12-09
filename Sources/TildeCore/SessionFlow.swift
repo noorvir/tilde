@@ -926,7 +926,7 @@ public struct SessionFlow: Equatable, Sendable {
         open.pauses.insert(.user)
         open.resumesOnStart = true
         open.isInactive = true
-        return [.applyPause, .giveKeyboardBack]
+        return [.applyPause, .giveKeyboardBack, .takeKeyboard]
     }
 
     /// The start shortcut while Tilde has the keyboard: the session goes inactive. The mode on

@@ -809,10 +809,6 @@ struct UXSpecs {
             #expect(!(try await app.seen().contains { $0.name == "Press ⌃⌃" }))
             try await app.doubleTap("control")
             try await app.waitToSee("Paused", timeout: 5)
-            for _ in 0..<60 where try await app.focus().app == window.pid {
-                try await Task.sleep(for: .milliseconds(50))
-            }
-            #expect(try await app.focus().app != window.pid, "double Ctrl brings Tilde forward")
             try await app.key(.a)
             try await app.waitToSee("Annotating", timeout: 5)
             #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue])

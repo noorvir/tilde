@@ -56,11 +56,11 @@ struct HUDView: View {
                 floating
             }
         }
-        // An inactive session: the HUD is grey and its controls are off; a click on it makes
-        // the session active again (`HUDPanel`).
+        // An inactive session: the HUD is grey and takes no click on its controls; a click
+        // anywhere on it makes the session active again (`HUDPanel`).
         .saturation(controller.isInactive ? 0 : 1)
         .opacity(controller.isInactive ? 0.8 : 1)
-        .disabled(controller.isInactive)
+        .allowsHitTesting(!controller.isInactive)
     }
 
     private var floating: some View {
