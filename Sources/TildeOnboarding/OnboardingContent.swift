@@ -54,7 +54,8 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
     /// the executable or the test bundle of a package build.
     public static var bundledFile: URL? {
         let main = Bundle.main
-        let folders = [main.resourceURL, main.bundleURL] + Bundle.allBundles.map { $0.bundleURL.deletingLastPathComponent() }
+        let code = Bundle(for: CodeMarker.self)
+        let folders = [main.resourceURL, main.bundleURL, code.bundleURL.deletingLastPathComponent()]
         for folder in folders.compactMap({ $0 }) {
             let bundle = Bundle(url: folder.appendingPathComponent("Tilde_TildeOnboarding.bundle"))
             if let file = bundle?.url(forResource: "releases", withExtension: "json") {
@@ -64,3 +65,6 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
         return nil
     }
 }
+
+/// Tells which bundle has this module's code: the test bundle in a test run.
+private final class CodeMarker {}
