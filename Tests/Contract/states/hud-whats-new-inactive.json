@@ -11,5 +11,5 @@
   "notes": 2,
   "paused": true,
   "release": "0.3.11",
-  "inBackground": true
+  "inactive": true
 }

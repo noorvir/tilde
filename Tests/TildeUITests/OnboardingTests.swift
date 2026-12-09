@@ -35,7 +35,9 @@ struct OnboardingTests {
         #expect(controller.onboarding.showsOffer)
 
         // An inactive session keeps the offer: it greys with the HUD.
-        controller.hud.hasKeyboard = false
+        var inactive = root
+        inactive.isInactive = true
+        show(.open(inactive))
         #expect(controller.onboarding.showsOffer)
     }
 
