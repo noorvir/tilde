@@ -162,9 +162,10 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// The height of the row of tabs: the window's title bar, so that the traffic lights
-    /// centre on the tabs whatever height macOS gives the bar.
+    /// centre on the tabs whatever height macOS gives the bar. A window in full screen has no
+    /// title bar, and the row keeps its usual height.
     var tabRowHeight: CGFloat {
-        guard let window else {
+        guard let window, window.contentLayoutRect.maxY < window.frame.height else {
             return BrowserMetrics.tabRowHeight
         }
         return window.frame.height - window.contentLayoutRect.maxY
@@ -187,7 +188,6 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     /// already, else in a blank tab, else in a new one; the user's pages stay.
     func show(_ url: URL? = nil) {
         let window = self.window ?? makeWindow()
-        self.window = window
 
         if let url {
             _ = tabs.show(page: PageAnchor.pageURL(url) ?? url.absoluteString, pages: pages.shown)
@@ -661,6 +661,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         window.toolbarStyle = .unifiedCompact
         window.isReleasedWhenClosed = false
         window.delegate = self
+        // The content reads the title bar's height from the window.
+        self.window = window
         window.contentView = NSHostingView(rootView: BrowserView(browser: self))
         // The frame the user last left wins, moved onto a screen if its display is gone; the
         // first time, the window fills the height and half the width of the pointer's screen.
