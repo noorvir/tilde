@@ -34,9 +34,11 @@ enum Renderer {
         context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
 
         if let layer = view.layer {
-            // Layers draw with a top-left origin here.
-            context.translateBy(x: 0, y: size.height)
-            context.scaleBy(x: 1, y: -1)
+            // The layers of a flipped view, as a hosting view is, draw with a top-left origin.
+            if view.isFlipped {
+                context.translateBy(x: 0, y: size.height)
+                context.scaleBy(x: 1, y: -1)
+            }
             layer.render(in: context)
         } else {
             let graphics = NSGraphicsContext(cgContext: context, flipped: false)

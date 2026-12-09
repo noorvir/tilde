@@ -99,7 +99,10 @@ enum Surfaces {
         case .hud:
             let controller = try await controller(state)
             controller.wireframe.bar = state.wireframeBar ?? WireframeBar()
-            return try await hosted(HUDView(controller: controller), size: size)
+            guard let step = state.tourStep else {
+                return try await hosted(HUDView(controller: controller), size: size)
+            }
+            return try await tour(step: step, of: controller, size: size, appearance: appearance)
 
         case .wireframeAdjust:
             // The content of the native popover, whose frame, arrow and material AppKit draws;
@@ -136,8 +139,41 @@ enum Surfaces {
         }
     }
 
+    /// The HUD with the coach mark of a step of the tour, which the app shows in a panel of
+    /// its own: here both are in one view the size of the picture, which stands for the HUD's
+    /// window and for the screen, so the coach mark is where the app would put it.
+    private static func tour(step: Int, of controller: AnnotationController, size: CGSize, appearance: NSAppearance.Name) async throws -> CGImage {
+        let onboarding = controller.onboarding
+        onboarding.model.send(.takeTour)
+        for _ in 1..<step {
+            onboarding.model.send(.next)
+        }
+        let hud = NSHostingView(rootView: HUDView(controller: controller).transaction { $0.disablesAnimations = true })
+        // A first drawing lays the HUD out, which gives the frames of its controls.
+        _ = try await Renderer.render(hud, size: size, appearance: appearance)
+
+        let bounds = NSRect(origin: .zero, size: size)
+        guard let coachMark = onboarding.coachMark(hudFrame: bounds, bounds: bounds) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "No step \(step) in the tour"))
+        }
+        let mark = NSHostingView(rootView: coachMark.view.transaction { $0.disablesAnimations = true })
+        mark.frame = coachMark.frame
+        hud.frame = bounds
+        let both = NSView(frame: bounds)
+        both.wantsLayer = true
+        both.addSubview(hud)
+        both.addSubview(mark)
+        return try await Renderer.render(both, size: size, appearance: appearance)
+    }
+
     private static func controller(_ state: UIState) async throws -> AnnotationController {
         let controller = try await Fixtures.controller()
+        if let version = state.release {
+            // A user who has had a session before, so the release is new to them.
+            let defaults = MemoryDefaults()
+            defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+            controller.onboarding = HUDOnboarding(controller: controller, version: version, defaults: defaults)
+        }
         if let client = state.clientWithIcon {
             controller.clientIcon = { $0 == client ? Fixtures.appIcon : nil }
         }

@@ -150,6 +150,11 @@ struct UIState: Decodable {
     var pauseNotice: PauseNotice?
     /// The hint under the HUD that offers to open the page of another browser in Tilde's.
     var browserAccessory: Bool?
+    /// The app's version, which has a release that the user has not seen, such as "0.3.11":
+    /// the HUD offers the release's tour while it has room for the offer.
+    var release: String?
+    /// The step of the release's tour that is on show, from 1; none for the offer.
+    var tourStep: Int?
     var scoped: Bool?
     var pickingWindow: Bool?
     var clientWithIcon: String?

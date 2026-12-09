@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "surface": "hud",
+  "size": [
+    600,
+    230
+  ],
+  "session": {
+    "client": "Codex"
+  },
+  "notes": 2,
+  "paused": true,
+  "release": "0.3.11",
+  "tourStep": 1
+}
