@@ -106,7 +106,7 @@ struct OnboardingTests {
     @Test func escEndsTheTourAndKeepsTheSession() {
         show(.open(root))
         controller.onboarding.model.send(.takeTour)
-        controller.onboarding.model.send(.next)
+        #expect(controller.onboarding.model.flow.step != nil)
 
         controller.escapePressed()
         #expect(controller.onboarding.model.flow.phase == .idle)
