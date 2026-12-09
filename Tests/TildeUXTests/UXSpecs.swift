@@ -108,7 +108,8 @@ struct UXSpecs {
             try await app.menu("Open Browser")
             try await app.waitToSee("Paused", timeout: 15)
             try await app.waitToSee("New Tab", role: "AXButton")
-            let address = try await app.waitToSee("Search or enter website", role: "AXTextField")
+            // The address field has no accessible name; it is the window's only text field.
+            let address = try #require(try await app.seen().first { $0.role == "AXTextField" })
             try await app.click(at: CGPoint(x: address.frame.midX, y: address.frame.midY))
             try await app.type(page.url)
             try await app.key(.enter)
