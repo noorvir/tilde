@@ -15,6 +15,7 @@ struct BrowserView: View {
                 tabs: browser.tabItems, active: browser.tabs.active, onSelect: browser.selectTab, onClose: browser.closeTab,
                 onNew: { browser.newTab(nil) }
             )
+            .frame(height: browser.tabRowHeight)
             if let controller = browser.controller {
                 BrowserToolbar(browser: browser, controller: controller)
             }
@@ -42,7 +43,7 @@ struct BrowserView: View {
         .tildeTooltipHostAboveAppKit()
         .overlay(alignment: .topTrailing) {
             if let controller = browser.controller {
-                EmbeddedPauseCard(hud: controller.hud, notices: controller.notices)
+                EmbeddedPauseCard(hud: controller.hud, notices: controller.notices, top: browser.topHeight)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: browser.showsNotes)
@@ -54,6 +55,8 @@ struct BrowserView: View {
 private struct EmbeddedPauseCard: View {
     @ObservedObject var hud: HUDPlacement
     @ObservedObject var notices: Notices
+    /// The height of what is above the page.
+    let top: CGFloat
 
     var body: some View {
         if hud.isInBrowser, let notice = notices.pause {
@@ -62,7 +65,7 @@ private struct EmbeddedPauseCard: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             .frame(width: HUDView.width, height: 72)
-            .padding(.top, BrowserMetrics.topHeight + 4)
+            .padding(.top, top + 4)
             .padding(.trailing, BrowserMetrics.frame)
             .transition(.opacity)
         }
@@ -75,14 +78,13 @@ enum BrowserMetrics {
     static let frame: CGFloat = 8
     static let pageRadius: CGFloat = 10
     static let panelWidth: CGFloat = 300
-    /// The row of tabs is the window's title bar, whose height a compact toolbar gives it.
+    /// The row of tabs is as high as the window's title bar, which macOS sets; this is its
+    /// height without a window, and on macOS 27.
     static let tabRowHeight: CGFloat = 40
     /// Where the tabs start: right of the traffic lights.
     static let tabRowInset: CGFloat = 80
     static let tabMaxWidth: CGFloat = 200
     static let toolbarHeight: CGFloat = 44
-    /// The row of tabs and the toolbar: what is above the page.
-    static let topHeight = tabRowHeight + toolbarHeight
     static let addressMinWidth: CGFloat = 240
     /// Room for the navigation buttons, the shortest address field and the HUD, so nothing in
     /// the toolbar is cut.

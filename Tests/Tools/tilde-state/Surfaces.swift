@@ -105,9 +105,10 @@ enum Surfaces {
             let tabs = (state.tabs ?? []).map { TabStrip.Item(id: UUID(), title: $0) }
             let top = VStack(spacing: 0) {
                 TabStrip(tabs: tabs, active: tabs[state.activeTab ?? 0].id, onSelect: { _ in }, onClose: { _ in }, onNew: {})
+                    .frame(height: browser.tabRowHeight)
                 BrowserToolbar(browser: browser, controller: controller)
             }
-            return try await hosted(top.background(Color(white: 0.1)), size: CGSize(width: BrowserMetrics.minWindowWidth, height: BrowserMetrics.topHeight))
+            return try await hosted(top.background(Color(white: 0.1)), size: CGSize(width: BrowserMetrics.minWindowWidth, height: browser.topHeight))
 
         case .hud:
             let controller = try await controller(state)

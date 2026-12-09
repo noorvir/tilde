@@ -161,6 +161,20 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         return window.convertToScreen(webView.convert(webView.bounds, to: nil))
     }
 
+    /// The height of the row of tabs: the window's title bar, so that the traffic lights
+    /// centre on the tabs whatever height macOS gives the bar.
+    var tabRowHeight: CGFloat {
+        guard let window else {
+            return BrowserMetrics.tabRowHeight
+        }
+        return window.frame.height - window.contentLayoutRect.maxY
+    }
+
+    /// The height of what is above the page: the row of tabs and the toolbar.
+    var topHeight: CGFloat {
+        tabRowHeight + BrowserMetrics.toolbarHeight
+    }
+
     /// The browser window's number while it is on screen.
     var windowNumber: Int? {
         guard let window, window.isVisible else {

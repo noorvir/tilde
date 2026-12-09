@@ -28,7 +28,6 @@ struct TabStrip: View {
             Spacer(minLength: BrowserMetrics.frame)
         }
         .padding(.leading, BrowserMetrics.tabRowInset)
-        .frame(height: BrowserMetrics.tabRowHeight)
     }
 }
 
