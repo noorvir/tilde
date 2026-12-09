@@ -74,6 +74,21 @@ enum DrawingShapes {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    /// A text this near a shape is the shape's label.
+    static let labelReach: CGFloat = 24
+
+    /// How many shapes these are as the user counts them: a text on or beside a shape is that
+    /// shape's label and counts with it; a text that stands alone is one.
+    static func count(of shapes: [JSONObject]) -> Int {
+        let texts = shapes.filter { $0["type"]?.stringValue == "text" }
+        let bodies = shapes.filter { $0["type"]?.stringValue != "text" }.map { bounds(of: [$0]).insetBy(dx: -labelReach, dy: -labelReach) }
+        let lone = texts.filter { text in
+            let box = bounds(of: [text])
+            return !bodies.contains { $0.intersects(box) }
+        }
+        return bodies.count + lone.count
+    }
+
     /// For the report: the shapes relative to `origin`, which is the top left of their window,
     /// or of the screen, and the element they are linked to.
     static func encode(_ shapes: [JSONObject], origin: CGPoint, element: Element?) -> String {

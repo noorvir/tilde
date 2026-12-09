@@ -607,7 +607,7 @@ final class AnnotationController: ObservableObject {
         // first, so that the flow decides with the number as it is now.
         if isDrawing, !isWireframe, drawing.panel.hasGroup, confirmation == nil, commentBox.pending == nil {
             drawing.panel.newShapes { [weak self] drawn in
-                self?.countedShapes = drawn?.ids.count ?? 0
+                self?.countedShapes = drawn.map { DrawingShapes.count(of: $0.shapes) } ?? 0
                 self?.dispatch(.escape)
             }
             return
