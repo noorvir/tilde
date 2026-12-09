@@ -242,9 +242,9 @@ struct HUDReleaseChip: View {
     /// How the offer goes, as the other bars under the HUD.
     static let motion = Animation.spring(duration: 0.28)
     /// How the offer comes out of the pill: it drops and grows from the pill's lower edge.
-    static let arrival = Animation.spring(duration: 0.5, bounce: 0.35)
+    static let arrival = Animation.spring(duration: 0.4, bounce: 0.35)
     /// The time the HUD has to open before the offer comes out.
-    static let wait = Duration.milliseconds(450)
+    static let wait = Duration.milliseconds(150)
 
     private static let fromThePill = AnyTransition.modifier(
         active: OutOfThePill(progress: 0), identity: OutOfThePill(progress: 1)
