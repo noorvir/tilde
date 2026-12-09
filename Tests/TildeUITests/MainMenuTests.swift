@@ -35,7 +35,7 @@ struct MainMenuTests {
         #expect(action("t") == #selector(BrowserController.newTab(_:)))
         #expect(action("w") == #selector(BrowserController.closeTabOrWindow(_:)))
         #expect(action("\t", .control) == #selector(BrowserController.selectNextTab(_:)))
-        #expect(action("\t", [.control, .shift]) == #selector(BrowserController.selectPreviousTab(_:)))
+        #expect(action("\u{19}", [.control, .shift]) == #selector(BrowserController.selectPreviousTab(_:)))
         #expect(action("}") == #selector(BrowserController.selectNextTab(_:)))
         #expect(action("{") == #selector(BrowserController.selectPreviousTab(_:)))
         for number in 1...9 {

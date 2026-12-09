@@ -41,22 +41,18 @@ enum MainMenu {
         let notes = view.addItem(withTitle: "Hide Notes", action: #selector(BrowserController.toggleNotes(_:)), keyEquivalent: "n")
         notes.keyEquivalentModifierMask = [.command, .option]
         notes.target = browser
-
-        let window = submenu("Window", in: menu)
-        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        window.addItem(withTitle: "New Tab", action: #selector(BrowserController.newTab(_:)), keyEquivalent: "t").target = browser
-        // ⌘W closes a tab of the browser, and the window in front anywhere else.
-        window.addItem(withTitle: "Close", action: #selector(BrowserController.closeTabOrWindow(_:)), keyEquivalent: "w").target = browser
-        window.addItem(.separator())
+        view.addItem(.separator())
+        view.addItem(withTitle: "New Tab", action: #selector(BrowserController.newTab(_:)), keyEquivalent: "t").target = browser
         // Each has two keys, as in other browsers; the second key's item does not show.
         let steps: [(String, Selector, String, NSEvent.ModifierFlags, Bool)] = [
             ("Show Next Tab", #selector(BrowserController.selectNextTab(_:)), "\t", [.control], false),
             ("Show Next Tab", #selector(BrowserController.selectNextTab(_:)), "}", [.command], true),
-            ("Show Previous Tab", #selector(BrowserController.selectPreviousTab(_:)), "\t", [.control, .shift], false),
+            // ⇧⇥ types a back tab.
+            ("Show Previous Tab", #selector(BrowserController.selectPreviousTab(_:)), "\u{19}", [.control, .shift], false),
             ("Show Previous Tab", #selector(BrowserController.selectPreviousTab(_:)), "{", [.command], true),
         ]
         for (title, action, key, modifiers, isHidden) in steps {
-            let item = window.addItem(withTitle: title, action: action, keyEquivalent: key)
+            let item = view.addItem(withTitle: title, action: action, keyEquivalent: key)
             item.keyEquivalentModifierMask = modifiers
             item.target = browser
             item.isHidden = isHidden
@@ -64,12 +60,17 @@ enum MainMenu {
         }
         // ⌘1 to ⌘8 select that tab and ⌘9 the last; the items do not show.
         for number in 1...9 {
-            let item = window.addItem(withTitle: "Show Tab \(number)", action: #selector(BrowserController.selectTabNumber(_:)), keyEquivalent: "\(number)")
+            let item = view.addItem(withTitle: "Show Tab \(number)", action: #selector(BrowserController.selectTabNumber(_:)), keyEquivalent: "\(number)")
             item.tag = number
             item.target = browser
             item.isHidden = true
             item.allowsKeyEquivalentWhenHidden = true
         }
+
+        let window = submenu("Window", in: menu)
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        // ⌘W closes a tab of the browser, and the window in front anywhere else.
+        window.addItem(withTitle: "Close", action: #selector(BrowserController.closeTabOrWindow(_:)), keyEquivalent: "w").target = browser
         return menu
     }
 
