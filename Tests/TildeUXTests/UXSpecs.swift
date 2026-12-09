@@ -75,8 +75,7 @@ struct UXSpecs {
             try await app.waitToSee("Paused", timeout: 5)
             try await Task.sleep(for: .milliseconds(700))
             #expect(try await app.focus().frontmost == app.pid, "a pause in Tilde's browser brought another app forward")
-            try await app.press("Annotate")
-            try await app.waitToSee("Annotating", timeout: 5)
+            try await annotate(app)
 
             // With the hold key down, a click reaches the page while annotating.
             try await app.hold("option", down: true)

@@ -504,7 +504,14 @@ final class AnnotationController: ObservableObject {
             if !hud.isInBrowser, commentBox.pending == nil {
                 overlays.makeKey()
             }
-        case .giveKeyboardBack: otherApp.giveKeyboard()
+        case .giveKeyboardBack:
+            // In Tilde's browser the page takes the keyboard from the overlay: the browser
+            // stays in front, and no other app comes forward.
+            if hud.isInBrowser, let window = browser.window {
+                window.makeKey()
+            } else {
+                otherApp.giveKeyboard()
+            }
         case .comeForward: takeKeyboard()
         case .takeKeyboard: makeOverlayKey()
         case .showEscapeNotice: notices.showPause(.escape)
