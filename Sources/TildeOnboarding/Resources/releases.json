@@ -17,12 +17,18 @@
         {
           "title": "Inactive mode",
           "text": "Press {startShortcut} to give the keyboard to your app. Press it again to come back. The HUD is grey while the session is inactive."
+        },
+        {
+          "title": "Tabs in Tilde's browser",
+          "text": "Open pages in tabs. A page that an agent opens gets a new tab."
         }
       ],
       "improvements": [
         "A click in another app makes the session inactive.",
         "A click on a button of the grey HUD makes the session active and does the button's action.",
-        "A short tour shows what is new after an update, and Settings has this changelog."
+        "A short tour shows what is new after an update, and Settings has this changelog.",
+        "Draw moves to the display that the pointer goes to.",
+        "In Draw, Esc removes the shape that is not finished, and asks first when there is more than one. Return finishes a drawing."
       ],
       "fixes": [
         "The mode keys no longer take keys that you type in another app."
