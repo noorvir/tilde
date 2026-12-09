@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "surface": "tabs",
+  "session": {
+    "client": "Codex"
+  },
+  "tabs": [
+    "New Tab"
+  ]
+}

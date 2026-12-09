@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "surface": "tabs",
+  "session": {
+    "client": "Codex"
+  },
+  "tabs": [
+    "Example Domain",
+    "Pricing"
+  ],
+  "activeTab": 1
+}

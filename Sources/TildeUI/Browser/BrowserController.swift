@@ -6,9 +6,16 @@ import SwiftUI
 import WebKit
 
 /// Tilde's built-in browser. Pages opened here give full DOM and React data when annotated.
-/// Uses the default persistent website data store, so logins survive restarts.
+/// Its window has tabs; "the page" is the active tab's everywhere below.
 @MainActor
 final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
+    @Published private(set) var tabs = BrowserTabs() {
+        didSet {
+            if tabs.active != oldValue.active {
+                activeTabChanged()
+            }
+        }
+    }
     @Published var address = ""
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
@@ -47,34 +54,55 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
-    /// The page's view, made when the browser first needs it: a web view starts WebKit's
-    /// processes, and Tilde mostly runs with its browser never opened.
-    private(set) lazy var webView = makeWebView()
+    /// The active tab's web view, made when the browser first needs it.
+    var webView: WKWebView {
+        let webView = pages.webView(for: tabs.active)
+        if webView !== observed {
+            observe(webView)
+        }
+        return webView
+    }
+    /// Holds the active tab's web view in the window, so that what follows the page's frame
+    /// follows one view whatever the tab.
+    let pageView = NSView()
     private(set) var window: NSWindow?
+    private lazy var pages = makePages()
+    private weak var observed: WKWebView?
     private var observations: [AnyCancellable] = []
     private var isResolving = false
     private var resolvesAgain = false
 
-    private func makeWebView() -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
-        configuration.userContentController.addUserScript(
-            WKUserScript(source: pickerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
-        )
-        let messages = PageMessages()
-        configuration.userContentController.add(messages, name: "tilde")
-        let webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.isInspectable = true
-        webView.allowsBackForwardNavigationGestures = true
-        messages.onChange = { [weak self] in
-            self?.resolveAnchors()
-            self?.controller?.refreshHover()
+    private func makePages() -> BrowserPages {
+        let pages = BrowserPages()
+        pages.onChange = { [weak self] id in
+            if let self, id == self.tabs.active {
+                self.resolveAnchors()
+                self.controller?.refreshHover()
+            }
         }
+        pages.onTitleChange = { [weak self] in self?.objectWillChange.send() }
+        pages.onOpen = { [weak self] opener, configuration, inFront in
+            guard let self else {
+                return nil
+            }
+            // The tab has its view before it is active, so that it keeps WebKit's configuration.
+            var tabs = self.tabs
+            let id = tabs.open(after: opener, inFront: inFront)
+            let webView = pages.webView(for: id, configuration: configuration)
+            self.tabs = tabs
+            return webView
+        }
+        pages.onClose = { [weak self] id in self?.closeTab(id) }
+        return pages
+    }
 
+    /// The page state is this web view's from now on.
+    private func observe(_ webView: WKWebView) {
+        observed = webView
         observations = [
             webView.publisher(for: \.url).sink { [weak self] url in
-                // The empty page of a closed window has no address.
-                self?.address = url == Self.blank ? "" : url?.absoluteString ?? ""
+                // A blank tab has no address.
+                self?.address = url == BrowserPages.blank ? "" : url?.absoluteString ?? ""
                 self?.pageURL = PageAnchor.pageURL(url)
                 self?.resolveAnchors()
             },
@@ -88,7 +116,35 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             },
             webView.publisher(for: \.title).sink { [weak self] title in self?.window?.title = title ?? "Tilde Browser" },
         ]
-        return webView
+    }
+
+    /// Another tab is the active one: its page is in the window and is the page that the rest
+    /// of Tilde reads, at once.
+    private func activeTabChanged() {
+        // The places of the notes on the tab before are not places on this page.
+        if !anchorRects.isEmpty {
+            anchorRects = [:]
+        }
+        showPage()
+        controller?.refreshHover()
+    }
+
+    /// Puts the active tab's web view in the window.
+    private func showPage() {
+        let webView = self.webView
+        guard webView.superview !== pageView else {
+            return
+        }
+        let hadKeyboard = (window?.firstResponder as? NSView)?.isDescendant(of: pageView) == true
+        for view in pageView.subviews {
+            view.removeFromSuperview()
+        }
+        webView.frame = pageView.bounds
+        webView.autoresizingMask = [.width, .height]
+        pageView.addSubview(webView)
+        if hadKeyboard {
+            window?.makeFirstResponder(webView)
+        }
     }
 
     /// The page's frame on screen, in AppKit coordinates, while the window is open.
@@ -113,13 +169,17 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         return window.windowNumber
     }
 
+    /// Brings the browser's window forward. `url`: a page to show too, in a tab that shows it
+    /// already, else in a blank tab, else in a new one; the user's pages stay.
     func show(_ url: URL? = nil) {
         let window = self.window ?? makeWindow()
         self.window = window
 
         if let url {
+            _ = tabs.show(page: PageAnchor.pageURL(url) ?? url.absoluteString, pages: pages.shown)
             webView.load(URLRequest(url: url))
         }
+        showPage()
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         // Activation is cooperative since macOS 14 and may be refused; raise the window anyway.
@@ -201,9 +261,57 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         showsNotes.toggle()
     }
 
-    /// Browser commands work while the browser window is in front.
+    /// Opens a blank tab, with the keyboard in the address field.
+    @objc func newTab(_ sender: Any?) {
+        tabs.open()
+        openLocation(nil)
+    }
+
+    func selectTab(_ id: BrowserTabs.ID) {
+        tabs.select(id)
+    }
+
+    /// Closes a tab and its page; the last tab closes the window.
+    func closeTab(_ id: BrowserTabs.ID) {
+        guard tabs.ids.count > 1 else {
+            close()
+            return
+        }
+        tabs.close(id)
+        pages.remove(id)
+    }
+
+    /// ⌘W: the active tab in the browser's window, or else the window in front.
+    @objc func closeTabOrWindow(_ sender: Any?) {
+        if window?.isKeyWindow == true {
+            closeTab(tabs.active)
+        } else {
+            NSApp.keyWindow?.performClose(sender)
+        }
+    }
+
+    @objc func selectNextTab(_ sender: Any?) {
+        tabs.step(1)
+    }
+
+    @objc func selectPreviousTab(_ sender: Any?) {
+        tabs.step(-1)
+    }
+
+    /// ⌘1 to ⌘9; the menu item's tag is the digit.
+    @objc func selectTabNumber(_ sender: NSMenuItem) {
+        tabs.select(number: sender.tag)
+    }
+
+    /// Browser commands work while the browser window is in front. ⌘W closes other windows
+    /// too.
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        guard window?.isKeyWindow == true else {
+        let isInFront = window?.isKeyWindow == true
+        if item.action == #selector(closeTabOrWindow(_:)) {
+            item.title = isInFront ? "Close Tab" : "Close"
+            return isInFront || NSApp.keyWindow != nil
+        }
+        guard isInFront else {
             return false
         }
         switch item.action {
@@ -346,8 +454,9 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         return anchor
     }
 
-    /// Selects a note and shows its element: scrolls to it on the open page, or opens its page
-    /// and scrolls once the element is found there (for up to 3 s).
+    /// Selects a note and shows its element: scrolls to it on the open page, or selects the tab
+    /// of its page, or else opens its page, and scrolls once the element is found there (for
+    /// up to 3 s).
     func reveal(_ id: UUID) {
         guard let anchor = anchors[id] else {
             return
@@ -355,7 +464,11 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         selectedNote = id
         guard anchor.url == pageURL else {
             pendingReveal = id
-            if let url = URL(string: anchor.url) {
+            let shown = pages.shown
+            if let tab = tabs.ids.first(where: { shown[$0] == anchor.url }) {
+                tabs.select(tab)
+                show()
+            } else if let url = URL(string: anchor.url) {
                 show(url)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
@@ -431,10 +544,13 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
                     resolveAnchors()
                 }
             }
+            let webView = self.webView
             let result = try? await webView.callAsyncJavaScript(
                 "return window.__tilde ? window.__tilde.resolve(anchors) : null", arguments: ["anchors": list], contentWorld: .page
             )
-            guard let json = result as? String, let data = json.data(using: .utf8),
+            // An answer about the page of a tab that is no longer the active one counts for
+            // nothing; the change of tab asked again.
+            guard webView === self.webView, let json = result as? String, let data = json.data(using: .utf8),
                   let rects = try? JSONDecoder().decode([String: Inspection.Rect?].self, from: data)
             else {
                 return
@@ -483,18 +599,21 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         NSApp.titledWindowWillClose(window)
-        // The window is kept for its frame, but not its page: nothing plays or runs on.
-        webView.pauseAllMediaPlayback()
-        webView.stopLoading()
-        webView.load(URLRequest(url: Self.blank))
+        // The window is kept for its frame, but not its pages: nothing plays or runs on, and
+        // one blank tab is left.
+        tabs.closeOthers()
+        pages.unload(keeping: tabs.active)
     }
 
-    /// The page of a closed window.
-    private static let blank = URL(string: "about:blank")!
-
-    /// Whether the browser shows a page: none before the first, nor after its window closed.
+    /// Whether the browser shows a page: none before the first, in a blank tab, nor after its
+    /// window closed.
     var hasPage: Bool {
-        webView.url != nil && webView.url != Self.blank
+        pages.shown[tabs.active] != nil
+    }
+
+    /// The row of tabs, with what each shows.
+    var tabItems: [TabStrip.Item] {
+        tabs.ids.map { TabStrip.Item(id: $0, title: pages.title(of: $0)) }
     }
 
     private func makeWindow() -> NSWindow {
@@ -507,10 +626,10 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         window.title = "Tilde Browser"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        // An empty unified toolbar makes the title bar toolbar-height, so the traffic lights
-        // centre on the address bar that the content draws there.
+        // An empty compact toolbar makes the title bar as high as the row of tabs that the
+        // content draws there, so the traffic lights centre on the tabs.
         window.toolbar = NSToolbar(identifier: "TildeBrowser")
-        window.toolbarStyle = .unified
+        window.toolbarStyle = .unifiedCompact
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentView = NSHostingView(rootView: BrowserView(browser: self))
@@ -575,18 +694,6 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         let font: String
         let scrollX: Double
         let scrollY: Double
-    }
-}
-
-/// Receives the page script's "changed" messages. A separate object, because the user
-/// content controller keeps its handlers strongly.
-private final class PageMessages: NSObject, WKScriptMessageHandler {
-    var onChange: @MainActor () -> Void = {}
-
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        MainActor.assumeIsolated {
-            onChange()
-        }
     }
 }
 

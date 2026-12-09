@@ -4,18 +4,23 @@ import WebKit
 
 /// Tilde's browser window: a dark Tilde frame, like the preview card, around the page as an
 /// inset rounded card, with the notes panel on the right and lines from notes to their
-/// elements. The page is the only light thing in the window.
+/// elements. The row of tabs is at the top, beside the traffic lights, and the toolbar is
+/// under it. The page is the only light thing in the window.
 struct BrowserView: View {
     @ObservedObject var browser: BrowserController
 
     var body: some View {
         VStack(spacing: 0) {
+            TabStrip(
+                tabs: browser.tabItems, active: browser.tabs.active, onSelect: browser.selectTab, onClose: browser.closeTab,
+                onNew: { browser.newTab(nil) }
+            )
             if let controller = browser.controller {
                 BrowserToolbar(browser: browser, controller: controller)
             }
             LoginImportBar(browser: browser)
             HStack(spacing: BrowserMetrics.frame) {
-                WebView(webView: browser.webView)
+                PageView(view: browser.pageView)
                     .clipShape(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius))
                     .overlay(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius).strokeBorder(Color.white.opacity(0.08)))
                     .anchorPreference(key: NoteGeometry.self, value: .bounds) { NoteGeometry.Value(page: $0) }
@@ -57,7 +62,7 @@ private struct EmbeddedPauseCard: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             .frame(width: HUDView.width, height: 72)
-            .padding(.top, BrowserMetrics.toolbarHeight + 4)
+            .padding(.top, BrowserMetrics.topHeight + 4)
             .padding(.trailing, BrowserMetrics.frame)
             .transition(.opacity)
         }
@@ -70,14 +75,21 @@ enum BrowserMetrics {
     static let frame: CGFloat = 8
     static let pageRadius: CGFloat = 10
     static let panelWidth: CGFloat = 300
-    static let toolbarHeight: CGFloat = 52
+    /// The row of tabs is the window's title bar, whose height a compact toolbar gives it.
+    static let tabRowHeight: CGFloat = 40
+    /// Where the tabs start: right of the traffic lights.
+    static let tabRowInset: CGFloat = 80
+    static let tabMaxWidth: CGFloat = 200
+    static let toolbarHeight: CGFloat = 44
+    /// The row of tabs and the toolbar: what is above the page.
+    static let topHeight = tabRowHeight + toolbarHeight
     static let addressMinWidth: CGFloat = 240
-    /// Room for the traffic lights, the navigation buttons, the shortest address field and
-    /// the HUD, so nothing in the toolbar is cut.
-    static let minWindowWidth: CGFloat = 84 + 3 * (30 + 4) + 4 + addressMinWidth + 4 + 4 + HUDView.embeddedWidth + frame
+    /// Room for the navigation buttons, the shortest address field and the HUD, so nothing in
+    /// the toolbar is cut.
+    static let minWindowWidth: CGFloat = frame + 3 * (30 + 4) + 4 + addressMinWidth + 4 + 4 + HUDView.embeddedWidth + frame
 }
 
-/// The title-bar row in the HUD's dark style: back, forward, reload and the address field,
+/// The row under the tabs in the HUD's dark style: back, forward, reload and the address field,
 /// then the session's HUD while the browser hosts it, or else the Tilde mark and the notes
 /// toggle.
 struct BrowserToolbar: View {
@@ -96,9 +108,9 @@ struct BrowserToolbar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            button("chevron.left", help: "Back", enabled: browser.canGoBack) { browser.webView.goBack() }
-            button("chevron.right", help: "Forward", enabled: browser.canGoForward) { browser.webView.goForward() }
-            button(browser.isLoading ? "xmark" : "arrow.clockwise", help: browser.isLoading ? "Stop" : "Reload", enabled: true) {
+            BrowserButton(symbol: "chevron.left", help: "Back", enabled: browser.canGoBack) { browser.webView.goBack() }
+            BrowserButton(symbol: "chevron.right", help: "Forward", enabled: browser.canGoForward) { browser.webView.goForward() }
+            BrowserButton(symbol: browser.isLoading ? "xmark" : "arrow.clockwise", help: browser.isLoading ? "Stop" : "Reload") {
                 browser.reloadOrStop()
             }
 
@@ -123,12 +135,12 @@ struct BrowserToolbar: View {
                     .foregroundStyle(.white.opacity(0.5))
                     .frame(width: 28)
                     .accessibilityLabel("Tilde")
-                button("sidebar.right", help: browser.showsNotes ? "Hide notes" : "Show notes", enabled: true, isOn: browser.showsNotes) {
+                BrowserButton(symbol: "sidebar.right", help: browser.showsNotes ? "Hide notes" : "Show notes", isOn: browser.showsNotes) {
                     browser.showsNotes.toggle()
                 }
             }
         }
-        .padding(.leading, 84)
+        .padding(.leading, BrowserMetrics.frame)
         .padding(.trailing, hud.isInBrowser ? BrowserMetrics.frame : BrowserMetrics.frame + 4)
         .frame(height: BrowserMetrics.toolbarHeight)
         .onAppear { draft = browser.address }
@@ -144,9 +156,22 @@ struct BrowserToolbar: View {
                 draft = address
             }
         }
+        // Another tab: its address, also over an address half typed for the tab before.
+        .onChange(of: browser.tabs.active) { _, _ in
+            draft = browser.address
+        }
     }
+}
 
-    private func button(_ symbol: String, help: String, enabled: Bool, isOn: Bool = false, action: @escaping () -> Void) -> some View {
+/// A symbol button of the browser's dark rows, 30 points square.
+struct BrowserButton: View {
+    let symbol: String
+    let help: String
+    var enabled = true
+    var isOn = false
+    let action: () -> Void
+
+    var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
@@ -162,12 +187,13 @@ struct BrowserToolbar: View {
     }
 }
 
-struct WebView: NSViewRepresentable {
-    let webView: WKWebView
+/// The browser's page in the window: the view that holds the active tab's web view.
+struct PageView: NSViewRepresentable {
+    let view: NSView
 
-    func makeNSView(context: Context) -> WKWebView {
-        webView
+    func makeNSView(context: Context) -> NSView {
+        view
     }
 
-    func updateNSView(_ view: WKWebView, context: Context) {}
+    func updateNSView(_ view: NSView, context: Context) {}
 }

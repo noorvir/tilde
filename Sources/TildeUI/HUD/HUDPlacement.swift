@@ -51,7 +51,7 @@ final class HUDPlacement: ObservableObject {
     func place(inBrowser: Bool, isPicking: Bool) {
         isInBrowser = inBrowser
         if inBrowser, isPicking, let frame = browser.window?.frame {
-            panel.show(top: NSPoint(x: frame.midX, y: frame.maxY - BrowserMetrics.toolbarHeight + 10))
+            panel.show(top: NSPoint(x: frame.midX, y: frame.maxY - BrowserMetrics.topHeight + 10))
         } else if inBrowser {
             panel.hide()
         } else if !isShown {

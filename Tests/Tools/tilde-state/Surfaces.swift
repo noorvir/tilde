@@ -96,6 +96,19 @@ enum Surfaces {
             let toolbar = BrowserToolbar(browser: browser, controller: controller).background(Color(white: 0.1))
             return try await hosted(toolbar, size: CGSize(width: BrowserMetrics.minWindowWidth, height: BrowserMetrics.toolbarHeight))
 
+        case .tabs:
+            // The top of the browser's window: the row of tabs over the toolbar.
+            let browser = BrowserController()
+            let controller = AnnotationController(store: SessionStore(), browser: browser, archive: Fixtures.archive(), defaults: MemoryDefaults())
+            try await Task.sleep(for: .milliseconds(20))
+            apply(state, drafts: try drafts(state), to: controller)
+            let tabs = (state.tabs ?? []).map { TabStrip.Item(id: UUID(), title: $0) }
+            let top = VStack(spacing: 0) {
+                TabStrip(tabs: tabs, active: tabs[state.activeTab ?? 0].id, onSelect: { _ in }, onClose: { _ in }, onNew: {})
+                BrowserToolbar(browser: browser, controller: controller)
+            }
+            return try await hosted(top.background(Color(white: 0.1)), size: CGSize(width: BrowserMetrics.minWindowWidth, height: BrowserMetrics.topHeight))
+
         case .hud:
             let controller = try await controller(state)
             controller.wireframe.bar = state.wireframeBar ?? WireframeBar()

@@ -81,7 +81,7 @@ final class SessionScope: ObservableObject {
             }
         }
         follower.onFrontApp = { [weak self] pid in self?.onFrontApp(pid) }
-        follower.start(window, page: window.number == browser.windowNumber ? browser.webView : nil)
+        follower.start(window, page: window.number == browser.windowNumber ? browser.pageView : nil)
         onFrontApp(Self.frontmostPID)
     }
 

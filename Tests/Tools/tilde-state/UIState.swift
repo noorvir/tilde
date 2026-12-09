@@ -7,7 +7,7 @@ import TildeInstaller
 /// A key or a value that it does not know is an error, so a typo cannot record another picture.
 struct UIState: Decodable {
     enum Surface: String, Decodable {
-        case toast, updateToast, namePrompt, settings, restorePrompt, tooltip, outline, notesPanel, toolbar, hud, wireframeAdjust, comment, preview, overlay, canvas
+        case toast, updateToast, namePrompt, settings, restorePrompt, tooltip, outline, notesPanel, toolbar, tabs, hud, wireframeAdjust, comment, preview, overlay, canvas
     }
     enum Appearance: String, Decodable {
         case light, dark
@@ -164,6 +164,10 @@ struct UIState: Decodable {
     /// The session is inactive: the HUD greys and names the key that makes it active again.
     var inactive: Bool?
     var hudInBrowser: Bool?
+    /// The titles of the browser's tabs, in the row's order.
+    var tabs: [String]?
+    /// The active tab's place in `tabs`; the first when absent.
+    var activeTab: Int?
     var hover: Bool?
     var drawing: Bool?
     /// Wireframe mode, in place of Draw mode.

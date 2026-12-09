@@ -2,7 +2,7 @@ import AppKit
 
 /// The app's main menu. Tilde lives in the menu bar, so this shows only while Tilde's
 /// browser or Settings is open; its key equivalents make the usual shortcuts work there:
-/// editing in text fields (⌘A, ⌘C, ⌘V, ⌘Z), browsing (⌘[, ⌘], ⌘R, ⌘L, zoom) and ⌘W.
+/// editing in text fields (⌘A, ⌘C, ⌘V, ⌘Z), browsing (⌘[, ⌘], ⌘R, ⌘L, zoom), tabs and ⌘W.
 @MainActor
 enum MainMenu {
     static func make(browser: BrowserController, settings: SettingsWindow) -> NSMenu {
@@ -44,7 +44,32 @@ enum MainMenu {
 
         let window = submenu("Window", in: menu)
         window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(withTitle: "New Tab", action: #selector(BrowserController.newTab(_:)), keyEquivalent: "t").target = browser
+        // ⌘W closes a tab of the browser, and the window in front anywhere else.
+        window.addItem(withTitle: "Close", action: #selector(BrowserController.closeTabOrWindow(_:)), keyEquivalent: "w").target = browser
+        window.addItem(.separator())
+        // Each has two keys, as in other browsers; the second key's item does not show.
+        let steps: [(String, Selector, String, NSEvent.ModifierFlags, Bool)] = [
+            ("Show Next Tab", #selector(BrowserController.selectNextTab(_:)), "\t", [.control], false),
+            ("Show Next Tab", #selector(BrowserController.selectNextTab(_:)), "}", [.command], true),
+            ("Show Previous Tab", #selector(BrowserController.selectPreviousTab(_:)), "\t", [.control, .shift], false),
+            ("Show Previous Tab", #selector(BrowserController.selectPreviousTab(_:)), "{", [.command], true),
+        ]
+        for (title, action, key, modifiers, isHidden) in steps {
+            let item = window.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = browser
+            item.isHidden = isHidden
+            item.allowsKeyEquivalentWhenHidden = true
+        }
+        // ⌘1 to ⌘8 select that tab and ⌘9 the last; the items do not show.
+        for number in 1...9 {
+            let item = window.addItem(withTitle: "Show Tab \(number)", action: #selector(BrowserController.selectTabNumber(_:)), keyEquivalent: "\(number)")
+            item.tag = number
+            item.target = browser
+            item.isHidden = true
+            item.allowsKeyEquivalentWhenHidden = true
+        }
         return menu
     }
 
