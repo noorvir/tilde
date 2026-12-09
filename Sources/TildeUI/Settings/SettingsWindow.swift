@@ -12,6 +12,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         case shortcuts
         case history
         case appearance
+        case changelog
 
         var id: String { rawValue }
 
@@ -22,6 +23,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .shortcuts: "Shortcuts"
             case .history: "History"
             case .appearance: "Appearance"
+            case .changelog: "Changelog"
             }
         }
 
@@ -32,6 +34,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .shortcuts: "keyboard.fill"
             case .history: "clock.fill"
             case .appearance: "paintpalette.fill"
+            case .changelog: "sparkles"
             }
         }
 
@@ -42,6 +45,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .shortcuts: Color(white: 0.3)
             case .history: .purple
             case .appearance: .blue
+            case .changelog: .green
             }
         }
     }
@@ -226,6 +230,8 @@ struct SettingsView: View {
             HistorySettings(history: model.history)
         case .appearance:
             AppearanceSettings(previews: model.wireframePreviews)
+        case .changelog:
+            ChangelogSettings(shortcuts: model.shortcuts)
         }
     }
 }

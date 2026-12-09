@@ -1,16 +1,66 @@
 import Foundation
 
-/// What is new in one version of the app: the steps of its tour.
+/// What is new in one version of the app: its entry in the changelog and the steps of its tour.
 public struct Release: Equatable, Decodable, Sendable {
+    /// One new thing, with a heading.
+    public struct Change: Equatable, Decodable, Sendable {
+        public let title: String
+        public let text: String
+
+        /// The change with the app's values in its text, as `TourStep.filled(with:)`.
+        func filled(with values: [String: String]) -> Change {
+            let step = TourStep(anchor: "", title: title, text: text).filled(with: values)
+            return Change(title: step.title, text: step.text)
+        }
+    }
+
     public let version: ReleaseVersion
-    /// The release's entry in the changelog, where it has one.
+    /// The day of the release, as "2026-12-09".
+    public let date: String?
+    /// The release's page on the web, where it has one.
     public let changelog: URL?
+    public let changes: [Change]
+    public let improvements: [String]
+    public let fixes: [String]
+    /// Empty for a release with no tour: it is in the changelog and is not offered.
     public let steps: [TourStep]
 
-    public init(version: ReleaseVersion, changelog: URL? = nil, steps: [TourStep]) {
+    public init(
+        version: ReleaseVersion, date: String? = nil, changelog: URL? = nil, changes: [Change] = [],
+        improvements: [String] = [], fixes: [String] = [], steps: [TourStep] = []
+    ) {
         self.version = version
+        self.date = date
         self.changelog = changelog
+        self.changes = changes
+        self.improvements = improvements
+        self.fixes = fixes
         self.steps = steps
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, date, changelog, changes, improvements, fixes, steps
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(ReleaseVersion.self, forKey: .version)
+        date = try container.decodeIfPresent(String.self, forKey: .date)
+        changelog = try container.decodeIfPresent(URL.self, forKey: .changelog)
+        changes = try container.decodeIfPresent([Change].self, forKey: .changes) ?? []
+        improvements = try container.decodeIfPresent([String].self, forKey: .improvements) ?? []
+        fixes = try container.decodeIfPresent([String].self, forKey: .fixes) ?? []
+        steps = try container.decodeIfPresent([TourStep].self, forKey: .steps) ?? []
+    }
+
+    /// The date as "Dec 9, 2026"; nil with no valid date.
+    public var dateText: String? {
+        let parts = (date ?? "").split(separator: "-").compactMap { Int($0) }
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        guard parts.count == 3, months.indices.contains(parts[1] - 1) else {
+            return nil
+        }
+        return "\(months[parts[1] - 1]) \(parts[2]), \(parts[0])"
     }
 }
 

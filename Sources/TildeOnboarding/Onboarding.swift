@@ -17,7 +17,7 @@ public final class Onboarding: ObservableObject {
         seen = SeenReleases(defaults: defaults)
         labels = content?.labels
         let releases = (content?.releases ?? []).filter { release in
-            release.steps.allSatisfy { anchors.contains($0.anchor) }
+            !release.steps.isEmpty && release.steps.allSatisfy { anchors.contains($0.anchor) }
         }
         let release = Self.release(for: version, among: releases)
         if let release, isNewInstall {

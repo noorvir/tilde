@@ -11,7 +11,22 @@
   "releases": [
     {
       "version": "0.3.11",
+      "date": "2026-12-09",
       "changelog": "https://github.com/noorvir/tilde/releases/tag/v0.3.11",
+      "changes": [
+        {
+          "title": "Inactive mode",
+          "text": "Press {startShortcut} to give the keyboard to your app. Press it again to come back. The HUD is grey while the session is inactive."
+        }
+      ],
+      "improvements": [
+        "A click in another app makes the session inactive.",
+        "A click on a button of the grey HUD makes the session active and does the button's action.",
+        "A short tour shows what is new after an update, and Settings has this changelog."
+      ],
+      "fixes": [
+        "The mode keys no longer take keys that you type in another app."
+      ],
       "steps": [
         {
           "anchor": "hud",
@@ -19,6 +34,110 @@
           "text": "Press {startShortcut} to give the keyboard to your app. Press it again to come back.",
           "advance": "sessionActive"
         }
+      ]
+    },
+    {
+      "version": "0.3.10",
+      "date": "2026-11-25",
+      "changes": [
+        {
+          "title": "Wireframe groups",
+          "text": "Draw a component inside another to group them, or use Group in the context menu. A group moves as one, and its children also move alone."
+        }
+      ],
+      "improvements": [
+        "Delete in a component's chip shows a trash can.",
+        "Every selected component shows as selected, and a group copies whole."
+      ],
+      "fixes": [
+        "A component's handles show again when the canvas takes the pointer."
+      ]
+    },
+    {
+      "version": "0.3.9",
+      "date": "2026-11-24",
+      "fixes": [
+        "A wireframe drag ends with the tool that started it."
+      ]
+    },
+    {
+      "version": "0.3.8",
+      "date": "2026-11-24",
+      "changes": [
+        {
+          "title": "Clip preview",
+          "text": "A recorded clip opens in a preview with a scrubber, the camera bubble in step with the clip, and a choice of backgrounds."
+        }
+      ],
+      "improvements": [
+        "Delete in the preview asks before it deletes a note or a clip.",
+        "A window's clip has the window's own corner radius."
+      ],
+      "fixes": [
+        "A saved video shows the camera from its first frame."
+      ]
+    },
+    {
+      "version": "0.3.7",
+      "date": "2026-11-21",
+      "changes": [
+        {
+          "title": "Full-screen windows",
+          "text": "The window picker lists full-screen windows on other Spaces. A choice of one brings its Space forward."
+        }
+      ]
+    },
+    {
+      "version": "0.3.6",
+      "date": "2026-11-18",
+      "fixes": [
+        "The session's keys work after a click on another app."
+      ]
+    },
+    {
+      "version": "0.3.5",
+      "date": "2026-11-18",
+      "fixes": [
+        "Remote install finds an app in all its places.",
+        "Tilde follows another app's window without a wait for that app."
+      ]
+    },
+    {
+      "version": "0.3.4",
+      "date": "2026-11-18",
+      "fixes": [
+        "A note's capture takes the area where the window is now.",
+        "Screen capture lists every app that has windows."
+      ]
+    },
+    {
+      "version": "0.3.3",
+      "date": "2026-11-18",
+      "fixes": [
+        "A ready update installs when only Tilde's panels are on screen."
+      ]
+    },
+    {
+      "version": "0.3.2",
+      "date": "2026-11-16",
+      "improvements": [
+        "Appearance has a Reset button for the colours and strengths.",
+        "Each style tile in Appearance shows one card."
+      ]
+    },
+    {
+      "version": "0.3.1",
+      "date": "2026-11-16",
+      "changes": [
+        {
+          "title": "Command name",
+          "text": "Choose the name of the command that starts Tilde in an agent. Settings warn when another skill has the name."
+        }
+      ],
+      "improvements": [
+        "The source picker lists phone screens.",
+        "A source dropdown under the source button replaces the third row of the HUD.",
+        "An update leaves each app's MCP entry as it is."
       ]
     }
   ]

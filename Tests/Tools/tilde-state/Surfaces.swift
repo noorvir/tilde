@@ -337,6 +337,7 @@ enum Surfaces {
         case .history: .history
         case .general: .configuration
         case .appearance: .appearance
+        case .changelog: .changelog
         }
         // The Appearance page's pictures, drawn before the page shows, as the page draws them.
         let previews = WireframePreviews(html: { try? CanvasSurface.html() })

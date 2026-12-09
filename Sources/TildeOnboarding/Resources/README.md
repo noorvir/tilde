@@ -16,8 +16,12 @@
 | `labels.done` | string | yes | `next` on the last step. |
 | `releases[]` | array | yes | Releases with a tour, any order. |
 | `releases[].version` | string | yes | Numbers and dots, e.g. `0.3.11`. Unique. |
-| `releases[].changelog` | string | no | URL of the release's changelog entry. Stored with the seen release; not shown. |
-| `releases[].steps[]` | array | yes | Coach marks in tour order. At least 1. |
+| `releases[].date` | string | no | Release day, `YYYY-MM-DD`. Shown in the changelog. |
+| `releases[].changelog` | string | no | URL of the release's page. Stored with the seen release; not shown. |
+| `releases[].changes[]` | array | no | Main changes, in the changelog (Settings > Changelog). Each: `title`, `text`. |
+| `releases[].improvements[]` | array | no | Short sentences under "Improvements" in the changelog. |
+| `releases[].fixes[]` | array | no | Short sentences under "Fixes" in the changelog. |
+| `releases[].steps[]` | array | no | Coach marks in tour order. None: the release has no tour and is not offered. |
 | `releases[].steps[].anchor` | string | yes | HUD element the arrow points at. One of the names below. |
 | `releases[].steps[].title` | string | yes | Bold first line. |
 | `releases[].steps[].text` | string | yes | Body. One or two short sentences. |

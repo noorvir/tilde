@@ -202,7 +202,10 @@ struct OnboardingTests {
         #expect(try content(releases: #"[{"version":"1.2","steps":[\#(step)]}]"#).releases[0].changelog == nil)
         #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2 beta","steps":[\#(step)]}]"#) }
         #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"new","steps":[\#(step)]}]"#) }
-        #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2"}]"#) }
+        // A release with no tour is in the changelog only.
+        #expect(try content(releases: #"[{"version":"1.2","date":"2026-12-09","fixes":["Fix"]}]"#).releases[0].steps.isEmpty)
+        #expect(Release(version: ReleaseVersion("1.2")!, date: "2026-12-09").dateText == "Dec 9, 2026")
+        #expect(Release(version: ReleaseVersion("1.2")!, date: "soon").dateText == nil)
         #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2","steps":[{"anchor":"hud","title":"Title"}]}]"#) }
         #expect(throws: DecodingError.self) { try OnboardingContent(json: Data(#"{"releases":[]}"#.utf8)) }
     }
@@ -239,7 +242,9 @@ struct OnboardingTests {
         #expect(labels.progress(number: 7, count: 9).contains("7") && labels.progress(number: 7, count: 9).contains("9"))
         var texts = [labels.offer(of: content.releases[0]), labels.takeTour, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.next, labels.done]
         for release in content.releases {
-            #expect(!release.steps.isEmpty, "\(release.version)")
+            #expect(!(release.changes.isEmpty && release.improvements.isEmpty && release.fixes.isEmpty), "\(release.version)")
+            #expect(release.dateText != nil, "\(release.version)")
+            texts += release.changes.flatMap { [$0.title, $0.text] } + release.improvements + release.fixes
             #expect(release.changelog.map { $0.scheme == "https" && $0.host != nil } ?? true, "\(release.version)")
             texts += release.steps.flatMap { [$0.anchor, $0.title, $0.text] }
         }

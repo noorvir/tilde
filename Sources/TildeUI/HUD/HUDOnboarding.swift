@@ -29,7 +29,11 @@ final class HUDOnboarding {
 
     /// The values now: a text names the shortcut that the user has set, not the default.
     private var values: [String: String] {
-        let start = controller.shortcuts.shortcut(for: .startAnnotation)
+        Self.values(with: controller.shortcuts)
+    }
+
+    static func values(with shortcuts: ShortcutStore) -> [String: String] {
+        let start = shortcuts.shortcut(for: .startAnnotation)
         return [Value.startShortcut.rawValue: start?.chip ?? "the start shortcut"]
     }
 

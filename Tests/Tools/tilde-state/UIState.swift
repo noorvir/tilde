@@ -99,7 +99,7 @@ struct UIState: Decodable {
 
     struct Settings: Decodable {
         enum Page: String, Decodable {
-            case agents, general, shortcuts, history, appearance
+            case agents, general, shortcuts, history, appearance, changelog
         }
 
         let page: Page
