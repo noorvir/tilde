@@ -23,7 +23,7 @@ struct BrowserView: View {
             HStack(spacing: BrowserMetrics.frame) {
                 PageView(view: browser.pageView)
                     .clipShape(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius))
-                    .overlay(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius).strokeBorder(Color.white.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius).strokeBorder(Color.primary.opacity(0.08)))
                     .anchorPreference(key: NoteGeometry.self, value: .bounds) { NoteGeometry.Value(page: $0) }
                 if browser.showsNotes, let controller = browser.controller {
                     NotesPanel(controller: controller, browser: browser)
@@ -33,7 +33,7 @@ struct BrowserView: View {
             }
             .padding([.horizontal, .bottom], BrowserMetrics.frame)
         }
-        .background(Color(white: 0.1))
+        .background(BrowserMetrics.background)
         .overlayPreferenceValue(NoteGeometry.self) { geometry in
             GeometryReader { proxy in
                 ConnectorLines(browser: browser, geometry: geometry, proxy: proxy)
@@ -86,9 +86,12 @@ enum BrowserMetrics {
     static let tabMaxWidth: CGFloat = 200
     static let toolbarHeight: CGFloat = 44
     static let addressMinWidth: CGFloat = 240
+    /// The window around the page: the Settings window's sidebar colour, light or dark with
+    /// the system.
+    static let background = SettingsColors.sidebar
     /// Room for the navigation buttons, the shortest address field and the HUD, so nothing in
     /// the toolbar is cut.
-    static let minWindowWidth: CGFloat = frame + 3 * (30 + 4) + 4 + addressMinWidth + 4 + 4 + HUDView.embeddedWidth + frame
+    static let minWindowWidth: CGFloat = frame + 3 * (30 + 4) + 4 + addressMinWidth + 4 + 4 + 8 + HUDView.embeddedWidth + frame
 }
 
 /// The row under the tabs in the HUD's dark style: back, forward, reload and the address field,
@@ -116,25 +119,29 @@ struct BrowserToolbar: View {
                 browser.reloadOrStop()
             }
 
-            TextField("", text: $draft, prompt: Text("Search or enter website").foregroundStyle(.white.opacity(0.4)))
+            TextField("", text: $draft, prompt: Text("Search or enter website").foregroundStyle(.primary.opacity(0.4)))
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .focused($editing)
                 .onSubmit { browser.load(draft) }
                 .padding(.horizontal, 12)
                 .frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.08)))
                 .frame(minWidth: BrowserMetrics.addressMinWidth, maxWidth: .infinity)
                 .padding(.leading, 4)
 
             if hud.isInBrowser {
+                // The HUD keeps its dark surface on the light toolbar.
                 HUDView(controller: controller, isEmbedded: true)
+                    .padding(.leading, 8)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.1)))
+                    .environment(\.colorScheme, .dark)
                     .padding(.leading, 4)
             } else {
                 Image(nsImage: TildeMark.menuBarImage())
                     .renderingMode(.template)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.primary.opacity(0.5))
                     .frame(width: 28)
                     .accessibilityLabel("Tilde")
                 BrowserButton(symbol: "sidebar.right", help: browser.showsNotes ? "Hide notes" : "Show notes", isOn: browser.showsNotes) {
@@ -178,11 +185,11 @@ struct BrowserButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(isOn ? 0.12 : 0)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(isOn ? 0.12 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.white.opacity(enabled ? 0.8 : 0.25))
+        .foregroundStyle(.primary.opacity(enabled ? 0.8 : 0.25))
         .disabled(!enabled)
         .help(help)
         .accessibilityLabel(help)

@@ -52,7 +52,7 @@ private struct Tab: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(isActive ? 0.9 : 0.5))
+            .foregroundStyle(.primary.opacity(isActive ? 0.9 : 0.5))
             .accessibilityLabel(title)
             .accessibilityAddTraits(isActive ? .isSelected : [])
 
@@ -63,11 +63,11 @@ private struct Tab: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(isActive ? 0.6 : 0.35))
+            .foregroundStyle(.primary.opacity(isActive ? 0.6 : 0.35))
             .help("Close tab")
             .accessibilityLabel("Close tab")
         }
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(isActive ? 0.12 : 0.04)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(isActive ? 0.12 : 0.04)))
         .background(MiddleClick(action: onClose))
     }
 }

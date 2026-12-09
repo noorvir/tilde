@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "surface": "toolbar",
+  "session": {
+    "client": "Codex"
+  },
+  "notes": 1,
+  "recording": "ready",
+  "pickingWindow": true,
+  "hudInBrowser": true,
+  "scoped": true,
+  "appearance": "light"
+}
