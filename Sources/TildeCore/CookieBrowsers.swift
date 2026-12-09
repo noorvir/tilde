@@ -7,7 +7,8 @@ public struct CookieBrowser: Hashable, Sendable, Identifiable {
     /// To tell whether the app is installed, and for its icon.
     public let bundleID: String
     public let profiles: [CookieProfile]
-    /// Safari's cookies need Full Disk Access for Tilde.
+    /// macOS keeps the browser's cookies from Tilde until Tilde has Full Disk Access: always
+    /// Safari's, and another browser's where macOS protects its data.
     public let needsFullDiskAccess: Bool
 
     public var id: String { bundleID }
@@ -42,19 +43,14 @@ extension BrowserCookies {
             guard !profiles.isEmpty else {
                 return nil
             }
-            return CookieBrowser(name: browser.name, bundleID: browser.bundleID, profiles: profiles, needsFullDiskAccess: false)
+            let files = chromium.filter { $0.browser == browser }.map(\.cookies)
+            return CookieBrowser(name: browser.name, bundleID: browser.bundleID, profiles: profiles, needsFullDiskAccess: !files.contains(where: isReadable))
         }
 
         let safari = [
             "Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies", "Library/Cookies/Cookies.binarycookies",
         ].map { home.appendingPathComponent($0) }
-        let readable = safari.first { file in
-            guard let handle = try? FileHandle(forReadingFrom: file) else {
-                return false
-            }
-            try? handle.close()
-            return true
-        }
+        let readable = safari.first(where: isReadable)
         browsers.append(CookieBrowser(
             name: "Safari", bundleID: "com.apple.Safari",
             profiles: [CookieProfile(source: .safari(readable ?? safari[0]), browser: "Safari", name: "Default")], needsFullDiskAccess: readable == nil
@@ -65,6 +61,33 @@ extension BrowserCookies {
             browsers.append(CookieBrowser(name: "Firefox", bundleID: "org.mozilla.firefox", profiles: firefox, needsFullDiskAccess: false))
         }
         return browsers
+    }
+
+    /// Whether Tilde can open the file. The file's mode does not tell: macOS refuses the read
+    /// itself where it protects an app's data.
+    static func isReadable(_ file: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: file) else {
+            return false
+        }
+        try? handle.close()
+        return true
+    }
+
+    /// The error is macOS's refusal to let Tilde read or copy a file.
+    public static func isPermissionDenied(_ error: Error) -> Bool {
+        let error = error as NSError
+        let isDenied = switch error.domain {
+        case NSCocoaErrorDomain: [NSFileReadNoPermissionError, NSFileWriteNoPermissionError].contains(error.code)
+        case NSPOSIXErrorDomain: [Int(EPERM), Int(EACCES)].contains(error.code)
+        default: false
+        }
+        if isDenied {
+            return true
+        }
+        guard let underlying = error.userInfo[NSUnderlyingErrorKey] as? Error else {
+            return false
+        }
+        return isPermissionDenied(underlying)
     }
 
     /// The profile's cookies that Tilde can use, and how many it had to skip.

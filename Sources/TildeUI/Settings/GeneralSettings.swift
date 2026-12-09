@@ -330,8 +330,13 @@ private struct ImportSheet: View {
                 onDone("✓ \(result.cookies.count) cookies from \(profile.title), \(time)")
             } catch is CancellationError {
                 return
+            } catch where BrowserCookies.isPermissionDenied(error) {
+                // The row now shows what the browser needs, with its Grant button.
+                browsers = BrowserCookies.browsers()
+                choose(browsers.first { $0.id == selected?.id })
+                self.error = "macOS did not let Tilde read \(profile.browser)'s cookies. Give Tilde Full Disk Access, then open Tilde again."
             } catch {
-                self.error = "Could not import: \(error)"
+                self.error = "Could not import: \(error.localizedDescription)"
             }
         }
     }

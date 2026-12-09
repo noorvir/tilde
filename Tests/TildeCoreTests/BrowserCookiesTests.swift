@@ -128,4 +128,14 @@ struct BrowserCookiesTests {
         }
         return url
     }
+
+    /// The copy of a cookie file that macOS protects fails with a Cocoa error over EPERM.
+    @Test func aRefusedCopyIsAPermissionError() {
+        let refused = NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))
+        let copy = NSError(domain: NSCocoaErrorDomain, code: NSFileWriteNoPermissionError, userInfo: [NSUnderlyingErrorKey: refused])
+        let wrapped = NSError(domain: "Other", code: 1, userInfo: [NSUnderlyingErrorKey: refused])
+        #expect(BrowserCookies.isPermissionDenied(copy))
+        #expect(BrowserCookies.isPermissionDenied(wrapped))
+        #expect(!BrowserCookies.isPermissionDenied(NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)))
+    }
 }
