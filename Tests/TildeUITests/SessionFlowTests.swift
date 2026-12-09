@@ -88,7 +88,7 @@ struct SessionFlowTests {
     static let events: [SessionFlow.Event] = [
         .begin, .ended, .escape, .togglePause, .toggleAnnotating, .resume, .startShortcut,
         .requestClearAll, .requestCancel, .requestDeleteNote, .confirm, .dismissConfirmation, .restore, .openBrowser, .deleteNote, .editNote, .holdBegan, .holdEnded, .otherAppInFront,
-        .scopeAppInFront, .openComment, .clickAway, .submitComment, .openPreview, .closePreview, .toggleList,
+        .scopeAppInFront, .keyboardLeft, .openComment, .clickAway, .submitComment, .openPreview, .closePreview, .toggleList,
         .startDrawing, .finishDrawing, .undoDrawing, .redoDrawing, .shapeFinished, .startWireframe, .wireframeTaken,
         .toggleRecordingMode, .record, .stop,
         .clipStarted(3), .clipStarted(2), .clipStartFailed(3), .clipStartFailed(2), .clipFinished(3), .clipFinished(2),
@@ -120,14 +120,14 @@ struct SessionFlowTests {
 
     // MARK: - Inactive
 
-    /// Inactive is only ever a pause by the user of annotating: no event leaves a session
-    /// inactive in recording mode, while choosing, or with a mode going on.
-    @Test func anInactiveSessionIsAnnotatingAndPausedByTheUser() {
+    /// Inactive is only ever a pause of annotating, by the user or for another app: no event
+    /// leaves a session inactive in recording mode, while choosing, or with a mode going on.
+    @Test func anInactiveSessionIsAnnotatingAndPaused() {
         everyTransition { state, event, next, _ in
             guard let open = next.session, open.isInactive else {
                 return
             }
-            #expect(open.activity == .annotating && open.pauses.contains(.user), "\(state.mode) + \(event) gave \(open)")
+            #expect(open.activity == .annotating && !open.pauses.isDisjoint(with: [.user, .otherApp]), "\(state.mode) + \(event) gave \(open)")
         }
     }
 
@@ -162,6 +162,32 @@ struct SessionFlowTests {
                 #expect(next.session?.isInactive == false, "\(open) + \(event)")
             }
         }
+    }
+
+    /// A click in another app takes the keyboard from a paused session, and another app in
+    /// front pauses one: both make the session inactive, as the start shortcut does.
+    @Test func anotherAppWithTheKeyboardMakesTheSessionInactive() {
+        var paused = SessionFlow(mode: .open(Open(pauses: [.user])))
+        #expect(paused.handle(.keyboardLeft, SessionFlow.Facts()).isEmpty)
+        #expect(paused.session?.isInactive == true)
+        // The start shortcut then only brings Tilde forward: Esc paused, and its keys choose the mode.
+        #expect(paused.handle(.startShortcut, SessionFlow.Facts()) == [.showHUD, .comeForward])
+        #expect(paused.session?.isInactive == false && paused.session?.pauses == [.user])
+
+        var annotating = SessionFlow(mode: .open(Open()))
+        #expect(annotating.handle(.otherAppInFront, SessionFlow.Facts()) == [.applyPause, .showOtherAppNotice])
+        #expect(annotating.session?.isInactive == true)
+        // The session's app in front again resumes it, and so does the start shortcut.
+        var back = annotating
+        #expect(back.handle(.scopeAppInFront, SessionFlow.Facts()) == [.applyPause])
+        #expect(back.session?.isInactive == false && back.session?.pauses.isEmpty == true)
+        #expect(annotating.handle(.startShortcut, SessionFlow.Facts()) == [.applyPause, .comeForward])
+        #expect(annotating.session?.isInactive == false && annotating.session?.pauses.isEmpty == true)
+
+        // The hold key lets a click through to the app, and annotating goes on after it.
+        var held = SessionFlow(mode: .open(Open(pauses: [.hold])))
+        _ = held.handle(.keyboardLeft, SessionFlow.Facts())
+        #expect(held.session?.isInactive == false)
     }
 
     /// Recording mode has no inactive state: the start shortcut gives the keyboard away and

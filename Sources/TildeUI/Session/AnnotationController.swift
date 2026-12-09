@@ -28,6 +28,7 @@ final class AnnotationController: ObservableObject {
     var lastOtherApp: NSRunningApplication?
     /// Counts each time the keyboard changes hands, so a late retry of the one before stops.
     var keyboardTurn = 0
+    private var keyboardObservers: [NSObjectProtocol] = []
     private var appObserver: NSObjectProtocol?
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
     private var isClipBusy: Bool {
@@ -280,6 +281,21 @@ final class AnnotationController: ObservableObject {
                     self?.lastOtherApp = app
                 }
             }
+        }
+        // A click in another app takes the keyboard from Tilde's key panel: the session is
+        // inactive then. Read a turn later: a window that resigns is still the key window
+        // while its notice is sent, and another of Tilde's may take the keyboard from it.
+        for name in [NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification] {
+            keyboardObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.isOpen, !self.isInactive, NSApp.keyWindow == nil, !NSApp.isActive else {
+                            return
+                        }
+                        self.dispatch(.keyboardLeft)
+                    }
+                }
+            })
         }
         camera.screen = { [weak self] in self?.hud.screen }
         saver.snapshot = { [weak self] in self?.snapshot }

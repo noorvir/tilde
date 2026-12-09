@@ -69,10 +69,12 @@ public struct SessionFlow: Equatable, Sendable {
         /// The pause gave the keyboard to the app in front, so the start shortcut resumes it.
         /// Not after Esc, where the HUD keeps the keyboard and its keys choose the mode.
         public var resumesOnStart = false
-        /// The session is inactive: Tilde gave the keyboard to the app in front, by the start
-        /// shortcut or the pause command. The one record of that: the HUD greys, its controls
-        /// and Tilde's panels stop, and Esc goes to the other app. Only while annotating is
-        /// paused by the user; the start shortcut or a click on the HUD ends it.
+        /// The session is inactive: another app has the keyboard, and Tilde takes none of its
+        /// keys. Tilde gave it away, by the start shortcut or the pause command, or the user
+        /// took it, by a click in another app or a change of app. The one record of that: the
+        /// HUD greys, its controls and Tilde's panels stop, and Esc goes to the other app.
+        /// Only while annotating is paused; the start shortcut or a click on the HUD ends it,
+        /// and so does the session's app coming back in front.
         public var isInactive = false
 
         public init(
@@ -228,6 +230,8 @@ public struct SessionFlow: Equatable, Sendable {
         /// A note deleted, or its comment changed, from the list, the preview or the browser.
         case deleteNote, editNote
         case holdBegan, holdEnded, otherAppInFront, scopeAppInFront
+        /// No window of Tilde has the keyboard any more: a click in another app took it.
+        case keyboardLeft
         case openComment, clickAway, submitComment, openPreview, closePreview, toggleList
         /// `finishDrawing` is Done, in Draw mode and in Wireframe mode.
         case startDrawing, finishDrawing, undoDrawing, redoDrawing, shapeFinished
@@ -444,7 +448,7 @@ public struct SessionFlow: Equatable, Sendable {
             if !open.pauses.contains(.user) {
                 open.resumesOnStart = false
             }
-            if !open.pauses.contains(.user) || open.activity != .annotating {
+            if open.activity != .annotating || open.pauses.isDisjoint(with: [.user, .otherApp]) {
                 open.isInactive = false
             }
             mode = leaving ?? .open(open)
@@ -682,6 +686,13 @@ public struct SessionFlow: Equatable, Sendable {
 
         case .scopeAppInFront:
             return endOtherAppPause(&open)
+
+        case .keyboardLeft:
+            // A mode that goes on has the keyboard back at once, as after the hold key.
+            if open.activity == .annotating, !open.pauses.contains(.hold) {
+                open.isInactive = true
+            }
+            return []
 
         case .openComment:
             guard open.panel != .comment else {
@@ -949,11 +960,12 @@ public struct SessionFlow: Equatable, Sendable {
     /// Tilde takes the keyboard, and the mode that went inactive resumes as it was.
     private func goActive(_ open: inout Open) -> [Effect] {
         open.isInactive = false
+        // The pause for the other app ends with it: Tilde is in front again.
+        let wasForOtherApp = open.pauses.remove(.otherApp) != nil
         guard open.activity == .annotating, open.resumesOnStart, open.pauses.contains(.user) else {
-            return [.showHUD, .comeForward]
+            return wasForOtherApp ? [.applyPause, .comeForward] : [.showHUD, .comeForward]
         }
         open.pauses.remove(.user)
-        open.pauses.remove(.otherApp)
         return [.applyPause, .comeForward]
     }
 
@@ -1250,6 +1262,7 @@ public struct SessionFlow: Equatable, Sendable {
     }
 
     private func pauseForOtherApp(_ open: inout Open) -> [Effect] {
+        open.isInactive = true
         guard !open.pauses.contains(.otherApp) else {
             return []
         }

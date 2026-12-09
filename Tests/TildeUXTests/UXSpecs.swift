@@ -707,9 +707,9 @@ struct UXSpecs {
     /// keyboard: a letter goes into its text field. Active again, the mode goes on as it was and
     /// the letters are Tilde's: in annotation mode, in Draw and in Wireframe. A click on a
     /// button of the inactive HUD only makes the session active, as a click anywhere on it:
-    /// the button does not act too. After Esc paused, a click in the app gives the app the
-    /// keyboard and the session stays active; double Ctrl then brings Tilde forward and
-    /// resumes no mode: the HUD's keys choose it.
+    /// the button does not act too. After Esc paused, a click in the app makes the session
+    /// inactive: the app has the keys, also Esc, which does not end the session. Double Ctrl
+    /// then resumes no mode: the HUD's keys choose it.
     @Test func doubleControlSwitchesTheSessionBetweenActiveAndInactive() async throws {
         let window = try ChangingWindow()
         defer { window.close() }
@@ -804,11 +804,15 @@ struct UXSpecs {
             try await app.waitToSee("Paused", timeout: 5)
             let field = try #require(window.field)
             try await app.click(at: field)
+            try await app.waitToSee("Press ⌃⌃", timeout: 5)
             try await typeInTheApp(.d, "d", "after Esc")
-            // The session is active still: the HUD does not ask for the shortcut.
-            #expect(!(try await app.seen().contains { $0.name == "Press ⌃⌃" }))
+            // Esc is the app's too: the session stays open.
+            try await app.key(.escape)
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(try await app.seen().contains { $0.name == "Press ⌃⌃" }, "Esc in the other app ended the session")
             try await app.doubleTap("control")
             try await app.waitToSee("Paused", timeout: 5)
+            try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
             try await app.key(.a)
             try await app.waitToSee("Annotating", timeout: 5)
             #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue])

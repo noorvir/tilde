@@ -18,7 +18,7 @@ First VM (`tilde-ux`):
 | `twoClipsReachTheAgentAsVideos` | Screen and window clips, the window picker's first open, and pause, Esc and send; a window's clip keeps to the window when it moves; the window's app gets no window sharing window. |
 | `escTwiceOnAShapesCommentKeepsTypingInTheBox` | The keyboard stays in the comment box; Draw keeps it over a full-screen app. |
 | `doubleControlInATextFieldGivesTheHUDTheKeys` | Double Ctrl takes the keys from another app's text field, also in full screen. |
-| `doubleControlSwitchesTheSessionBetweenActiveAndInactive` | Double Ctrl makes the session inactive and active again in each mode: the keys go to the other app, and an open comment box and the canvas leave the screen and come back. A click on a button of the inactive HUD only makes the session active. |
+| `doubleControlSwitchesTheSessionBetweenActiveAndInactive` | Double Ctrl makes the session inactive and active again in each mode: the keys go to the other app, and an open comment box and the canvas leave the screen and come back. A click on a button of the inactive HUD only makes the session active. A click in the other app also makes the session inactive, and Esc there does not end it. |
 | `settingsOpenWithNoFieldFocused` | Settings takes no field focus when it opens. |
 | `theStyleControlsInTheBarChangeTheLookAtOnce` | The bar's style controls change the components on screen at once. |
 | `eachCornerResizesAPartTheTopGripMovesItAndADragStartsWhereItWasPressed` | Real drags resize and move a part; no frame of a drag shows it on the wrong side. |
