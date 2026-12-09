@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs all the UX specs in the two test VMs at the same time, for one result in about half the
-# time of one VM: the remote machine, the browser, the automatic update, the copied report and
+# time of one VM: the remote machine, the browser and its tabs, the automatic update, the copied report and
 # the paste, the full-screen recording and the settings during a session specs in the second VM,
 # the rest in the first. Each half has the time limit of scripts/ux.sh. Then the wireframe on a
 # window spec runs alone in the first VM: its lag check fails while the other VM takes the host's
@@ -13,7 +13,7 @@ set -- ${TILDE_UX_VMS:-tilde-ux tilde-ux-2}
 first=$1
 second=$2
 # About half of the time, as measured: the specs of the second VM.
-split="aNodeIsInstalled|aClickInAnotherBrowser|anUpdateInstallsByItself|aCopiedReport|aPasteInACommentBox|theHUDShowsOverAFullScreenApp|drawGoesToTheDisplay|settingsWorkAsUsualDuringASession"
+split="aNodeIsInstalled|aClickInAnotherBrowser|aNoteShowsOnlyOnItsPagesTab|anUpdateInstallsByItself|aCopiedReport|aPasteInACommentBox|theHUDShowsOverAFullScreenApp|drawGoesToTheDisplay|settingsWorkAsUsualDuringASession"
 alone="aWireframeOnAWindowReachesTheAgentWithItsTwoPictures|twoClipsReachTheAgentAsVideos"
 
 # Built once, here: both runs copy it.

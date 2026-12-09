@@ -14,7 +14,6 @@ First VM (`tilde-ux`):
 | Spec | What only the real app proves |
 | --- | --- |
 | `anAgentOpensAPageTheUserNotesItAndTheAgentGetsAReportWithImages` | An MCP agent opens Tilde's browser; a note reaches it with images. A pause in the browser keeps the browser in front. |
-| `aNoteShowsOnlyOnItsPagesTabAndAnAgentsPageOpensInANewTab` | Tabs in Tilde's browser: ⌘T gives the address field the keyboard and ⌘W closes a tab, also while annotating; an agent's page opens in a new tab and the user's page stays; a note is drawn on its own page's tab only. |
 | `aRectangleLeavesALabelThatHidesOnAnotherPageAndACrashLeavesOnlyItsNote` | A label follows another app's window and page, and its checks put no window sharing window in that app; a crash restores only the note. |
 | `twoClipsReachTheAgentAsVideos` | Screen and window clips, the window picker's first open, and pause, Esc and send; a window's clip keeps to the window when it moves; the window's app gets no window sharing window. |
 | `escTwiceOnAShapesCommentKeepsTypingInTheBox` | The keyboard stays in the comment box; Draw keeps it over a full-screen app. |
@@ -30,6 +29,7 @@ Second VM (`tilde-ux-2`):
 | Spec | What only the real app proves |
 | --- | --- |
 | `aClickInAnotherBrowserOffersTildesBrowserWhichUnloadsThePageOnClose` | Safari's page opens in Tilde's browser, which unloads it on close. |
+| `aNoteShowsOnlyOnItsPagesTabAndAnAgentsPageOpensInANewTab` | Tabs in Tilde's browser: ⌘T gives the address field the keyboard and ⌘W closes a tab, also while annotating; an agent's page opens in a new tab and the user's page stays; a note is drawn on its own page's tab only. |
 | `aNodeIsInstalledFromSettingsAndLinkedByItsSocket` | A remote machine over ssh: install, socket, drops and the report. |
 | `anUpdateInstallsByItselfWhenTildeIsNotInUseAndNeverDuringASession` | Sparkle downloads and installs by itself, never during a session. |
 | `aCopiedReportGoesToTheRemoteMachineWithItsImages` | A copied report's images go to the machine over ssh. |
