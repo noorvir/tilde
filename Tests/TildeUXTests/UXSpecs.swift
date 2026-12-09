@@ -670,8 +670,8 @@ struct UXSpecs {
 
     /// Double Ctrl in another app, while the user types in its text field, opens the HUD with the
     /// keyboard: ↩, a letter and the HUD's shortcuts reach Tilde without a click, and Esc closes
-    /// it, also when it opens paused, as the last session ended, and after another app took the
-    /// keyboard. The text field gets none of them. Then the same in an app in full screen, which
+    /// it, also when it opens paused, as the last session ended. After a click in the app took
+    /// the keyboard, double Ctrl gives it to Tilde again. The text field gets none of them. Then the same in an app in full screen, which
     /// stays in full screen.
     @Test func doubleControlInATextFieldGivesTheHUDTheKeys() async throws {
         let window = try ChangingWindow()
@@ -824,14 +824,15 @@ struct UXSpecs {
             try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
             try await app.key(.a)
             try await app.waitToSee("Annotating", timeout: 5)
-            #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue])
+            #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue, Key.escape.rawValue])
         }
     }
 
     /// With the keyboard in the window's text field, double Ctrl opens the HUD, as `opensAs`
     /// says; ↩, B, D (Draw) and ⌘↩ (Done, which pauses) work in Tilde, and Esc closes the HUD.
-    /// Opened again, paused as it ended, Esc closes it at once. Opened once more, Esc still
-    /// closes it after a click in the text field gave the app the keyboard back.
+    /// Opened again, paused as it ended, Esc closes it at once. Opened once more, a click in the
+    /// text field gives the app the keyboard and makes the session inactive; double Ctrl
+    /// makes it active again, and Esc then closes it.
     private func useHUDKeys(_ app: TildeApp, over window: ChangingWindow, page: String, opensAs title: String) async throws {
         try window.show(page)
         for _ in 0..<60 where try await app.focus().app != window.pid {
@@ -865,6 +866,10 @@ struct UXSpecs {
             try await Task.sleep(for: .milliseconds(50))
         }
         #expect(try await app.focus().app == window.pid)
+        try await app.waitToSee("Press ⌃⌃", timeout: 5)
+        try await app.doubleTap("control")
+        try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
+        try await app.waitToSee("Paused", timeout: 5)
         try await app.key(.escape)
         try await app.waitNotToSee("Paused", timeout: 5)
     }
