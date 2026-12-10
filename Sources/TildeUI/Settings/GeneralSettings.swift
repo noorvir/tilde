@@ -321,7 +321,10 @@ private struct ImportSheet: View {
         panel.allowsMultipleSelection = false
         panel.message = "Choose this folder to let Tilde read \(item.name)'s logins."
         panel.prompt = "Allow"
-        guard panel.runModal() == .OK else {
+        let response = panel.runModal()
+        // The file dialog can leave another app in front.
+        NSApp.activate(ignoringOtherApps: true)
+        guard response == .OK else {
             return
         }
         browsers = BrowserCookies.browsers()
@@ -354,7 +357,11 @@ private struct ImportSheet: View {
             let spinner = SpinnerTime()
             defer { importing = nil }
             do {
-                let result = try await Task.detached { try BrowserCookies.cookies(of: profile) }.value
+                let read = await Task.detached { Result { try BrowserCookies.cookies(of: profile) } }.value
+                // The Keychain's question is another app's window, and macOS may bring a third
+                // app forward after it: Tilde's windows come in front again.
+                NSApp.activate(ignoringOtherApps: true)
+                let result = try read.get()
                 try Task.checkCancellation()
                 await browser.add(result.cookies)
                 await spinner.waitForMinimum()
