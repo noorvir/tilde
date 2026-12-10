@@ -83,6 +83,14 @@ extension AnnotationController {
     /// the same click.
     func hudPressed() {
         guard isInactive else {
+            // In a session limited to Tilde's browser, the browser's window has the keys, as
+            // after a click on its toolbar: the overlay does not take them from it. The canvas
+            // and an open comment take them as usual.
+            if hud.isInBrowser, !isDrawing, commentBox.pending == nil, let window = browser.window {
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+                return
+            }
             takeKeyboard()
             return
         }
