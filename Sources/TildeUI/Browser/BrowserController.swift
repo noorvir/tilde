@@ -186,9 +186,14 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// Brings the browser's window forward. `url`: a page to show too, in a tab that shows it
-    /// already, else in a blank tab, else in a new one; the user's pages stay.
-    func show(_ url: URL? = nil) {
+    /// already, else in a blank tab, else in a new one; the user's pages stay. `screen`: the
+    /// HUD's; a window that opens comes on that screen, below the HUD.
+    func show(_ url: URL? = nil, on screen: NSScreen? = nil) {
         let window = self.window ?? makeWindow()
+        if let screen, !window.isVisible, window.screen != screen {
+            let visible = [screen.visibleFrame]
+            window.setFrame(Self.belowHUD(Self.onScreen(window.frame, screens: visible), screens: visible), display: false)
+        }
 
         if let url {
             _ = tabs.show(page: PageAnchor.pageURL(url) ?? url.absoluteString, pages: pages.shown)
@@ -662,6 +667,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         window.toolbar = NSToolbar(identifier: "TildeBrowser")
         window.toolbarStyle = .unifiedCompact
         window.isReleasedWhenClosed = false
+        // It opens on the Space that the user is on, where the HUD is.
+        window.collectionBehavior.insert(.moveToActiveSpace)
         window.delegate = self
         // The content reads the title bar's height from the window.
         self.window = window

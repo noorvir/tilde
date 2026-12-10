@@ -263,7 +263,7 @@ extension AnnotationController {
         guard session != nil else {
             return
         }
-        browser.show(url)
+        browser.show(url, on: hud.screen)
         // With no page yet, the address field takes the keyboard instead of a blank page.
         if url == nil, !browser.hasPage {
             browser.openLocation(nil)

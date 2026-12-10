@@ -192,8 +192,9 @@ private struct LoginImportSheet: ViewModifier {
     }
 }
 
-/// The import: a browser on this Mac, then one of its profiles. Safari asks for Full Disk
-/// Access first.
+/// The import: a browser on this Mac, then one of its profiles. A browser whose cookies
+/// macOS keeps from Tilde asks for its folder first, in the system's file dialog; Full Disk
+/// Access is asked for only when that choice does not let Tilde read them.
 private struct ImportSheet: View {
     /// Kept from the sheet's start: the choice is gone while the sheet closes.
     @State private var browsers: [CookieBrowser]
@@ -205,6 +206,8 @@ private struct ImportSheet: View {
     /// The import under way; Cancel stops it before the cookies go to the browser.
     @State private var importing: Task<Void, Never>?
     @State private var error: String?
+    /// The browsers whose folder the user chose without Tilde getting to read it.
+    @State private var needFullDiskAccess: Set<CookieBrowser.ID> = []
 
     init(browsers: [CookieBrowser], browser: BrowserController, onDone: @escaping (String?) -> Void) {
         _browsers = State(initialValue: browsers)
@@ -248,7 +251,7 @@ private struct ImportSheet: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(profile == nil || selected?.needsFullDiskAccess != false || isImporting)
+                .disabled(profile == nil || selected?.needsAccess != false || isImporting)
                 .accessibilityLabel("Import")
             }
             .padding(.top, 10)
@@ -256,7 +259,7 @@ private struct ImportSheet: View {
         .padding(20)
         .frame(width: 460)
         .onAppear {
-            choose(browsers.first { !$0.needsFullDiskAccess } ?? browsers.first)
+            choose(browsers.first { !$0.needsAccess } ?? browsers.first)
         }
     }
 
@@ -269,9 +272,13 @@ private struct ImportSheet: View {
                 Text(detail(item)).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
-            if item.needsFullDiskAccess {
-                Button("Grant") {
+            if item.needsAccess, needFullDiskAccess.contains(item.id) {
+                Button("Open Settings") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+                }
+            } else if item.needsAccess {
+                Button("Allow") {
+                    allow(item)
                 }
             } else if isSelected, item.profiles.count > 1 {
                 Picker("Profile", selection: $profile) {
@@ -291,8 +298,8 @@ private struct ImportSheet: View {
     }
 
     private func detail(_ item: CookieBrowser) -> String {
-        if item.needsFullDiskAccess {
-            return "Needs Full Disk Access for Tilde"
+        if item.needsAccess {
+            return needFullDiskAccess.contains(item.id) ? "Needs Full Disk Access for Tilde" : "Needs your permission to read its logins"
         }
         return item.profiles.count == 1 ? item.profiles[0].name : "\(item.profiles.count) profiles"
     }
@@ -302,6 +309,31 @@ private struct ImportSheet: View {
             return NSImage(systemSymbolName: "globe", accessibilityDescription: nil) ?? NSImage()
         }
         return NSWorkspace.shared.icon(forFile: url.path)
+    }
+
+    /// Asks for the browser's folder in the system's file dialog: the user's choice there lets
+    /// Tilde read it until Tilde quits, with no Full Disk Access.
+    private func allow(_ item: CookieBrowser) {
+        let panel = NSOpenPanel()
+        panel.directoryURL = item.folder
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose this folder to let Tilde read \(item.name)'s logins."
+        panel.prompt = "Allow"
+        guard panel.runModal() == .OK else {
+            return
+        }
+        browsers = BrowserCookies.browsers()
+        let now = browsers.first { $0.id == item.id }
+        if now?.needsAccess == true {
+            needFullDiskAccess.insert(item.id)
+            error = "macOS still does not let Tilde read \(item.name)'s logins. Give Tilde Full Disk Access, then open Tilde again."
+            selected = now
+            profile = now?.profiles.first
+        } else {
+            choose(now)
+        }
     }
 
     private func choose(_ item: CookieBrowser?) {
@@ -331,10 +363,10 @@ private struct ImportSheet: View {
             } catch is CancellationError {
                 return
             } catch where BrowserCookies.isPermissionDenied(error) {
-                // The row now shows what the browser needs, with its Grant button.
+                // The row now shows what the browser needs, with its Allow button.
                 browsers = BrowserCookies.browsers()
                 choose(browsers.first { $0.id == selected?.id })
-                self.error = "macOS did not let Tilde read \(profile.browser)'s cookies. Give Tilde Full Disk Access, then open Tilde again."
+                self.error = "macOS did not let Tilde read \(profile.browser)'s logins. Allow it in the browser's row."
             } catch {
                 self.error = "Could not import: \(error.localizedDescription)"
             }

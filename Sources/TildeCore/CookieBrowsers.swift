@@ -7,9 +7,12 @@ public struct CookieBrowser: Hashable, Sendable, Identifiable {
     /// To tell whether the app is installed, and for its icon.
     public let bundleID: String
     public let profiles: [CookieProfile]
-    /// macOS keeps the browser's cookies from Tilde until Tilde has Full Disk Access: always
-    /// Safari's, and another browser's where macOS protects its data.
-    public let needsFullDiskAccess: Bool
+    /// The folder with the browser's cookies.
+    public let folder: URL
+    /// macOS keeps the browser's cookies from Tilde: always Safari's, and another browser's
+    /// where macOS protects its data. The user's choice of `folder` in the system's file
+    /// dialog lets Tilde read them, or else Full Disk Access.
+    public let needsAccess: Bool
 
     public var id: String { bundleID }
 }
@@ -35,7 +38,7 @@ public struct CookieProfile: Hashable, Sendable {
 
 extension BrowserCookies {
     /// The browsers with cookie data on this Mac, each with its profiles, in a fixed order.
-    /// Safari is listed while Tilde cannot read its cookies, to ask for Full Disk Access.
+    /// Safari is listed while Tilde cannot read its cookies, to ask for them.
     public static func browsers(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [CookieBrowser] {
         let chromium = profiles(home: home)
         var browsers: [CookieBrowser] = ChromiumBrowser.allCases.compactMap { browser in
@@ -44,7 +47,10 @@ extension BrowserCookies {
                 return nil
             }
             let files = chromium.filter { $0.browser == browser }.map(\.cookies)
-            return CookieBrowser(name: browser.name, bundleID: browser.bundleID, profiles: profiles, needsFullDiskAccess: !files.contains(where: isReadable))
+            return CookieBrowser(
+                name: browser.name, bundleID: browser.bundleID, profiles: profiles, folder: home.appendingPathComponent(browser.userData),
+                needsAccess: !files.contains(where: isReadable)
+            )
         }
 
         let safari = [
@@ -53,12 +59,14 @@ extension BrowserCookies {
         let readable = safari.first(where: isReadable)
         browsers.append(CookieBrowser(
             name: "Safari", bundleID: "com.apple.Safari",
-            profiles: [CookieProfile(source: .safari(readable ?? safari[0]), browser: "Safari", name: "Default")], needsFullDiskAccess: readable == nil
+            profiles: [CookieProfile(source: .safari(readable ?? safari[0]), browser: "Safari", name: "Default")],
+            folder: (readable ?? safari[0]).deletingLastPathComponent(), needsAccess: readable == nil
         ))
 
-        let firefox = firefoxProfiles(root: home.appendingPathComponent("Library/Application Support/Firefox"))
+        let firefoxRoot = home.appendingPathComponent("Library/Application Support/Firefox")
+        let firefox = firefoxProfiles(root: firefoxRoot)
         if !firefox.isEmpty {
-            browsers.append(CookieBrowser(name: "Firefox", bundleID: "org.mozilla.firefox", profiles: firefox, needsFullDiskAccess: false))
+            browsers.append(CookieBrowser(name: "Firefox", bundleID: "org.mozilla.firefox", profiles: firefox, folder: firefoxRoot, needsAccess: false))
         }
         return browsers
     }
@@ -99,7 +107,7 @@ extension BrowserCookies {
             return try firefoxCookies(database: database)
         case .safari(let file):
             guard let data = try? Data(contentsOf: file) else {
-                throw Failure.database("Tilde needs Full Disk Access to read Safari's cookies")
+                throw Failure.database("macOS did not let Tilde read Safari's cookies")
             }
             return try safariCookies(data)
         }
