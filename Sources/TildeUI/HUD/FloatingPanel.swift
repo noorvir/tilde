@@ -169,6 +169,11 @@ class FloatingPanel: NSPanel {
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == own else {
                 return
             }
+            // A window of Tilde that is not the session's took the keyboard meanwhile, such as
+            // Tilde's browser, which opened in this turn: Tilde stays in front with it.
+            if let key = NSApp.keyWindow, !(key is FloatingPanel) {
+                return
+            }
             // No window of Tilde is key for a moment here, and the keyboard has not left.
             Self.handBacks += 1
             defer {
