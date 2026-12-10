@@ -134,6 +134,7 @@ struct UXSpecs {
 
             // The user's session ends and the browser stays. An agent's page opens in a new
             // tab, in front, and the user's page keeps its tab.
+            print("CLOSES", try await app.seen().filter { $0.name == "Close" }.map { "\($0.role) \($0.frame)" })
             try await app.press("Close")
             try await app.waitNotToSee("Paused")
             try await app.waitToSee("Welcome page")
