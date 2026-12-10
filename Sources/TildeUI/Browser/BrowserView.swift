@@ -69,8 +69,8 @@ enum BrowserMetrics {
     static let background = SettingsColors.sidebar
     /// The line around the window in the HUD's colour.
     static let outline: CGFloat = 2
-    /// The corners of a window with a toolbar, which macOS sets.
-    static let windowRadius: CGFloat = 26
+    /// The corners of the window, which macOS sets: measured on macOS 27.
+    static let windowRadius: CGFloat = 16
     /// Above a new window, for the HUD at its home: the pill and the space around it.
     static let hudRoom: CGFloat = 12 + PillMetrics.height + 8
     /// Room for the navigation buttons, the shortest address field, the Tilde mark and the

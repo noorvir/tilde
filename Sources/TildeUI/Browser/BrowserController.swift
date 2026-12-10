@@ -131,6 +131,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Puts the active tab's web view in the window.
     private func showPage() {
+        pages.unpark(tabs.active)
         let webView = self.webView
         guard webView.superview !== pageView else {
             return
@@ -191,6 +192,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
         if let url {
             _ = tabs.show(page: PageAnchor.pageURL(url) ?? url.absoluteString, pages: pages.shown)
+            pages.forgetParked(tabs.active)
             webView.load(URLRequest(url: url))
         }
         showPage()
@@ -224,8 +226,11 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         webView.load(URLRequest(url: url))
     }
 
+    /// Closes the window. Its tabs stay for the next time it opens.
     func close() {
-        window?.close()
+        if window?.isVisible == true {
+            window?.close()
+        }
     }
 
     /// Adds cookies, such as logins imported from Chrome, to the browser's persistent store.
@@ -628,14 +633,11 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         NSApp.titledWindowWillClose(window)
-        // The window is kept for its frame, but not its pages: nothing plays or runs on, and
-        // one blank tab is left.
-        tabs.closeOthers()
-        pages.unload(keeping: tabs.active)
+        // The tabs stay, but their pages stop: nothing plays or runs on.
+        pages.park()
     }
 
-    /// Whether the browser shows a page: none before the first, in a blank tab, nor after its
-    /// window closed.
+    /// Whether the active tab has a page: none before the first, nor in a blank tab.
     var hasPage: Bool {
         pages.shown[tabs.active] != nil
     }

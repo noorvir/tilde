@@ -66,11 +66,6 @@ struct BrowserTabs: Equatable {
         }
     }
 
-    /// The window closed: only the active tab is left.
-    mutating func closeOthers() {
-        ids = [active]
-    }
-
     /// Selects the tab for a page that Tilde opens, and returns it: a tab that shows the page
     /// already, else a blank tab (the active one first), else a new tab. The user's pages stay.
     /// `pages`: the page of each tab that shows one; a tab without an entry is blank.

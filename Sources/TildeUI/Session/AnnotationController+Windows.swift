@@ -258,8 +258,11 @@ extension AnnotationController {
     }
 
     /// Opens `url` (or just the browser) in Tilde's browser and limits the session to its
-    /// window.
+    /// window. Only a session opens the browser.
     func openBrowser(at url: URL?) {
+        guard session != nil else {
+            return
+        }
         browser.show(url)
         // With no page yet, the address field takes the keyboard instead of a blank page.
         if url == nil, !browser.hasPage {

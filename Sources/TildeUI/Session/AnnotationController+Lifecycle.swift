@@ -109,10 +109,12 @@ extension AnnotationController {
         scope.reset()
         browserOffer.reset()
 
+        // Tilde's browser is open only during a session: it closes with the session, and
+        // keeps its tabs for the next one.
+        browser.close()
+        hud.leaveBrowser()
         if let returnApp {
             self.returnApp = nil
-            browser.close()
-            hud.leaveBrowser()
             NSApp.yieldActivation(to: returnApp)
             ElementPicker.bringToFront(returnApp)
         }
