@@ -183,13 +183,28 @@ class FloatingPanel: NSPanel {
             let keyWindow = NSApp.keyWindow
             NSApp.yieldActivation(to: returnApp)
             returnApp.activate()
-            guard let keyWindow else {
-                return
-            }
-            for _ in 0..<40 where keyWindow.isKeyWindow {
+            // The other app comes forward a moment later. A window of Tilde that is not the
+            // session's can open before that, such as Tilde's browser from the HUD's offer:
+            // Tilde then comes forward again with it, as that window is what the user asked for.
+            var opened: NSWindow?
+            for _ in 0..<40 {
+                if let key = NSApp.keyWindow, !(key is FloatingPanel) {
+                    opened = key
+                }
+                let isOtherAppInFront = NSWorkspace.shared.frontmostApplication?.processIdentifier != own
+                if opened == nil ? keyWindow?.isKeyWindow != true : isOtherAppInFront {
+                    break
+                }
                 try? await Task.sleep(for: .milliseconds(25))
             }
-            if !keyWindow.isKeyWindow, keyWindow.isVisible {
+            if let opened {
+                if opened.isVisible {
+                    NSApp.activate(ignoringOtherApps: true)
+                    opened.makeKeyAndOrderFront(nil)
+                }
+                return
+            }
+            if let keyWindow, !keyWindow.isKeyWindow, keyWindow.isVisible {
                 keyWindow.makeKey()
             }
         }
