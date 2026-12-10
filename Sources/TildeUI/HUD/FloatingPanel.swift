@@ -23,6 +23,9 @@ class FloatingPanel: NSPanel {
     static var isHandingBack: Bool { handBacks > 0 }
     /// Called when a hand-back ends, to read then whether Tilde has the keyboard.
     static var onHandBackEnd: (() -> Void)?
+    /// Whether Tilde keeps the front place when a text view lets go: the session is in a
+    /// window of Tilde, and the app that was in front before does not come over it.
+    static var staysInFront: (() -> Bool)?
 
     /// False while the session is inactive: the user's app has the screen and the keyboard.
     /// Each panel obeys this itself, so that nothing of the session, also nothing added
@@ -152,7 +155,6 @@ class FloatingPanel: NSPanel {
                 return
             }
             returnApp = front
-            traceFront("panel editing activate")
             NSApp.activate()
             return
         }
@@ -170,9 +172,10 @@ class FloatingPanel: NSPanel {
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == own else {
                 return
             }
-            // A window of Tilde that is not the session's took the keyboard meanwhile, such as
-            // Tilde's browser, which opened in this turn: Tilde stays in front with it.
-            if let key = NSApp.keyWindow, !(key is FloatingPanel) {
+            // The session moved to a window of Tilde meanwhile, such as Tilde's browser, which
+            // opened in this turn: Tilde stays in front with it. The overlay has the keyboard
+            // there, so the key window does not tell.
+            if Self.staysInFront?() == true {
                 return
             }
             // No window of Tilde is key for a moment here, and the keyboard has not left.
@@ -181,32 +184,16 @@ class FloatingPanel: NSPanel {
                 Self.handBacks -= 1
                 Self.onHandBackEnd?()
             }
-            traceFront("panel hand-back")
             let keyWindow = NSApp.keyWindow
             NSApp.yieldActivation(to: returnApp)
             returnApp.activate()
-            // The other app comes forward a moment later. A window of Tilde that is not the
-            // session's can open before that, such as Tilde's browser from the HUD's offer:
-            // Tilde then comes forward again with it, as that window is what the user asked for.
-            var opened: NSWindow?
-            for _ in 0..<40 {
-                if let key = NSApp.keyWindow, !(key is FloatingPanel) {
-                    opened = key
-                }
-                let isOtherAppInFront = NSWorkspace.shared.frontmostApplication?.processIdentifier != own
-                if opened == nil ? keyWindow?.isKeyWindow != true : isOtherAppInFront {
-                    break
-                }
-                try? await Task.sleep(for: .milliseconds(25))
-            }
-            if let opened {
-                if opened.isVisible {
-                    NSApp.activate(ignoringOtherApps: true)
-                    opened.makeKeyAndOrderFront(nil)
-                }
+            guard let keyWindow else {
                 return
             }
-            if let keyWindow, !keyWindow.isKeyWindow, keyWindow.isVisible {
+            for _ in 0..<40 where keyWindow.isKeyWindow {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            if !keyWindow.isKeyWindow, keyWindow.isVisible {
                 keyWindow.makeKey()
             }
         }

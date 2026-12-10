@@ -208,14 +208,9 @@ struct UXSpecs {
             try await app.press("Open in Tilde's browser")
             try await app.waitToSee("Live page", timeout: 20)
             try await app.waitNotToSee("Open in Tilde's browser")
-            var fronts: [Int] = []
-            for _ in 0..<15 {
-                fronts.append(try await app.focus().frontmost)
-                try await Task.sleep(for: .milliseconds(100))
-            }
-            step("fronts \(fronts), tilde \(app.pid)")
-            print((try? String(contentsOfFile: "/tmp/tilde-front.log", encoding: .utf8)) ?? "no trace")
-            #expect(fronts.last == app.pid, "Safari came in front of Tilde's browser")
+            try await Task.sleep(for: .seconds(1))
+            let front = try await app.focus().frontmost
+            #expect(front == app.pid, "Safari came in front of Tilde's browser")
 
             // It runs the page, with Safari gone.
             safari.quit()

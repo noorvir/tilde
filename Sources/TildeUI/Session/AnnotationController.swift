@@ -299,6 +299,7 @@ final class AnnotationController: ObservableObject {
             })
         }
         FloatingPanel.onHandBackEnd = { [weak self] in self?.readKeyboardLeft() }
+        FloatingPanel.staysInFront = { [weak self] in self?.hud.isInBrowser == true }
         camera.screen = { [weak self] in self?.hud.screen }
         saver.snapshot = { [weak self] in self?.snapshot }
         notices.onSentShown = { [weak self] operation in self?.dispatch(.sentShown(operation)) }
