@@ -15,11 +15,11 @@ struct NotesPanel: View {
             HStack {
                 Text("Notes")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                 Spacer()
                 Text("\(controller.drafts.count)")
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.primary.opacity(0.45))
             }
             .padding(.horizontal, 14)
             .frame(height: 40)
@@ -27,7 +27,7 @@ struct NotesPanel: View {
             if controller.drafts.isEmpty {
                 Text("Annotate the page, and your notes show here.")
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.primary.opacity(0.45))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14)
                 Spacer()
@@ -45,8 +45,8 @@ struct NotesPanel: View {
                 .transformAnchorPreference(key: NoteGeometry.self, value: .bounds) { value, bounds in value.panel = bounds }
             }
         }
-        .background(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius).fill(Color.white.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius).strokeBorder(Color.white.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius).fill(Color.primary.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius).strokeBorder(Color.primary.opacity(0.1)))
     }
 
     struct Group {
@@ -89,12 +89,12 @@ private struct PageGroup: View {
                 // The page title over its path; without a title, the path alone.
                 Text(group.page.isEmpty ? "Other windows" : group.title ?? PageAnchor.shortName(of: group.page))
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.primary.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
                 if !group.page.isEmpty, group.title != nil {
                     Text(PageAnchor.shortName(of: group.page))
                         .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(.primary.opacity(0.35))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -135,7 +135,7 @@ private struct NoteCard: View {
                     .background(Circle().fill(Color.tildeBlue))
                 Text(target)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.primary.opacity(0.5))
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 Button {
@@ -157,7 +157,7 @@ private struct NoteCard: View {
             TextField("Comment", text: $comment, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .lineLimit(1...6)
                 .disabled(!controller.canEditNotes)
                 .onSubmit { controller.updateComment(draft.id, comment) }
@@ -168,12 +168,12 @@ private struct NoteCard: View {
             if let status {
                 Text(status)
                     .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.primary.opacity(0.45))
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(isSelected ? 0.1 : 0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isSelected ? Color.tildeBlue : Color.white.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(isSelected ? 0.1 : 0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isSelected ? Color.tildeBlue : Color.primary.opacity(0.1)))
         .opacity(isOnPage ? 1 : 0.45)
         .contentShape(Rectangle())
         .onTapGesture(perform: select)

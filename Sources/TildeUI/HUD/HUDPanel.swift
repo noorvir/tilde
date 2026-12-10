@@ -114,7 +114,7 @@ final class HUDPanel {
         guard let screen = screen ?? NSScreen.main else {
             return
         }
-        if pickerRoom(on: screen).height < HUDAccessoryPicker.sizes.min.height, !controller.hud.isInBrowser, placeBeforePicking == nil {
+        if pickerRoom(on: screen).height < HUDAccessoryPicker.sizes.min.height, placeBeforePicking == nil {
             placeBeforePicking = window.frame.origin
             let home = Self.homeTop(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
             window.setFrameOrigin(NSPoint(x: home.x - window.frame.width / 2, y: home.y - window.frame.height))
@@ -132,7 +132,7 @@ final class HUDPanel {
 
     /// The picker's room under the pill where the panel is now.
     private func pickerRoom(on screen: NSScreen) -> CGSize {
-        let pill = controller.hud.isInBrowser ? 0 : PillMetrics.height + HUDAccessory.gap
+        let pill = PillMetrics.height + HUDAccessory.gap
         return room(under: window.frame, pill: pill, in: screen.visibleFrame)
     }
 

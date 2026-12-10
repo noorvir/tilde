@@ -508,10 +508,6 @@ final class AnnotationController: ObservableObject {
                     drawing.panel.hide()
                 }
             }
-            // The drawing tools showed in the floating panel.
-            if hud.isInBrowser {
-                hud.hidePanel()
-            }
             // The canvas has had the keyboard: Esc and ⌘↩ belong to the overlay again.
             makeOverlayKey()
         case .keepKeyboard:

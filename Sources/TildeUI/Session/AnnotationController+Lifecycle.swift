@@ -70,7 +70,7 @@ extension AnnotationController {
 
         layoutOverlays()
         if isInBrowser {
-            // The HUD shows once the browser's window is on screen, in its toolbar.
+            // The HUD shows once the browser's window is on screen.
             openBrowser(at: session.url)
         } else {
             placeHUD()
@@ -112,8 +112,7 @@ extension AnnotationController {
         if let returnApp {
             self.returnApp = nil
             browser.close()
-            // The browser's HUD goes with it, so the confirmation shows in the floating one.
-            hud.leaveBrowser(showing: sentConfirmation != nil)
+            hud.leaveBrowser()
             NSApp.yieldActivation(to: returnApp)
             ElementPicker.bringToFront(returnApp)
         }

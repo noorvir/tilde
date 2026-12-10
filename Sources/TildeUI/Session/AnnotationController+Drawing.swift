@@ -7,10 +7,6 @@ extension AnnotationController {
 
     func showCanvas() {
         hover = nil
-        // Over Tilde's browser, the canvas would cover tools on its toolbar.
-        if hud.isInBrowser {
-            hud.showPanel()
-        }
         drawing.start()
         updateOverlayInput()
     }

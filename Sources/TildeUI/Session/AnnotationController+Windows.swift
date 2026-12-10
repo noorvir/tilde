@@ -5,8 +5,7 @@ import os
 extension AnnotationController {
     // MARK: - Windows and the keyboard
 
-    /// The HUD goes in the browser's toolbar while the session is limited to the browser, and
-    /// floats over the screen otherwise.
+    /// Shows the HUD for the session and tells it whether the session is limited to the browser.
     func placeHUD() {
         guard session != nil, isOpen else {
             return

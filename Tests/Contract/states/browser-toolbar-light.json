@@ -4,6 +4,6 @@
   "session": {
     "client": "Codex"
   },
-  "paused": true,
-  "hudInBrowser": true
+  "notes": 2,
+  "appearance": "light"
 }

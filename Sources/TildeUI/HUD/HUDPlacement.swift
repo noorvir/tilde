@@ -3,15 +3,14 @@ import os
 
 private let hudLog = Logger(subsystem: "dev.tilde.app", category: "keys")
 
-/// Where the session's HUD is: in its floating panel over the screen, or in the toolbar of
-/// Tilde's browser while the session is limited to the browser.
+/// The session's HUD: its floating panel over the screen, also while the session is limited
+/// to Tilde's browser.
 @MainActor
 final class HUDPlacement: ObservableObject {
     /// Whether the HUD pill is open. HUDPanel animates it, so the pill grows out of its centre
     /// when it appears and collapses into it before the panel hides.
     @Published var isShown = false
-    /// The HUD is in the toolbar of Tilde's browser, and the floating HUD is hidden. It stays
-    /// there through the Sent confirmation.
+    /// The session is limited to Tilde's browser.
     @Published private(set) var isInBrowser = false
     /// The display the floating HUD is on, which its panel keeps up to date as it is placed
     /// and dragged.
@@ -31,9 +30,7 @@ final class HUDPlacement: ObservableObject {
     /// with the pointer.
     var screen: NSScreen? {
         var shown: NSScreen?
-        if isInBrowser {
-            shown = browser.window?.screen
-        } else if isShown, let display {
+        if isShown, let display {
             shown = NSScreen.screens.first { $0.displayID == display }
         }
         let pointer = NSEvent.mouseLocation
@@ -45,16 +42,10 @@ final class HUDPlacement: ObservableObject {
         self.makePanel = makePanel
     }
 
-    /// Puts the HUD where the session is. `inBrowser`: the session is limited to Tilde's
-    /// browser, where the HUD stays in the toolbar and the floating panel shows only the
-    /// source picker, under the toolbar, while choosing.
+    /// Shows the HUD. `inBrowser`: the session is limited to Tilde's browser.
     func place(inBrowser: Bool, isPicking: Bool) {
         isInBrowser = inBrowser
-        if inBrowser, isPicking, let frame = browser.window?.frame {
-            panel.show(top: NSPoint(x: frame.midX, y: frame.maxY - browser.topHeight + 10))
-        } else if inBrowser {
-            panel.hide()
-        } else if !isShown {
+        if !isShown {
             panel.show()
         }
         if isPicking {
@@ -68,31 +59,18 @@ final class HUDPlacement: ObservableObject {
     func show() {
         if isInBrowser {
             browser.show()
-        } else {
-            panel.show()
         }
+        panel.show()
     }
 
-    /// Shows the floating panel, also while the pill is in the browser's toolbar: for what
-    /// shows under the pill, such as the drawing tools.
+    /// Shows the floating panel alone, without the browser.
     func showPanel() {
         panel.show()
     }
 
-    func hidePanel() {
-        panel.hide()
-    }
-
-    /// Tilde's browser closes: the HUD floats again. `showing`: it has something to say now,
-    /// such as the confirmation after Send.
-    func leaveBrowser(showing: Bool) {
-        guard isInBrowser else {
-            return
-        }
+    /// Tilde's browser closes.
+    func leaveBrowser() {
         isInBrowser = false
-        if showing {
-            panel.show()
-        }
     }
 
     func hide() {

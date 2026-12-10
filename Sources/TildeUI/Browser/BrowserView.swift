@@ -2,10 +2,11 @@ import AppKit
 import SwiftUI
 import WebKit
 
-/// Tilde's browser window: a dark Tilde frame, like the preview card, around the page as an
+/// Tilde's browser window: a frame in the Settings window's colour around the page as an
 /// inset rounded card, with the notes panel on the right and lines from notes to their
 /// elements. The row of tabs is at the top, beside the traffic lights, and the toolbar is
-/// under it. The page is the only light thing in the window.
+/// under it. An outline in the HUD's colour shows that the window is Tilde's; the session's
+/// HUD floats above the window.
 struct BrowserView: View {
     @ObservedObject var browser: BrowserController
 
@@ -23,7 +24,7 @@ struct BrowserView: View {
             HStack(spacing: BrowserMetrics.frame) {
                 PageView(view: browser.pageView)
                     .clipShape(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius))
-                    .overlay(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius).strokeBorder(Color.white.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: BrowserMetrics.pageRadius).strokeBorder(Color.primary.opacity(0.08)))
                     .anchorPreference(key: NoteGeometry.self, value: .bounds) { NoteGeometry.Value(page: $0) }
                 if browser.showsNotes, let controller = browser.controller {
                     NotesPanel(controller: controller, browser: browser)
@@ -33,7 +34,10 @@ struct BrowserView: View {
             }
             .padding([.horizontal, .bottom], BrowserMetrics.frame)
         }
-        .background(Color(white: 0.1))
+        .background(BrowserMetrics.background)
+        .clipShape(RoundedRectangle(cornerRadius: BrowserMetrics.windowRadius - BrowserMetrics.outline))
+        .padding(BrowserMetrics.outline)
+        .background(Color.tildeInk)
         .overlayPreferenceValue(NoteGeometry.self) { geometry in
             GeometryReader { proxy in
                 ConnectorLines(browser: browser, geometry: geometry, proxy: proxy)
@@ -41,34 +45,8 @@ struct BrowserView: View {
             .allowsHitTesting(false)
         }
         .tildeTooltipHostAboveAppKit()
-        .overlay(alignment: .topTrailing) {
-            if let controller = browser.controller {
-                EmbeddedPauseCard(hud: controller.hud, notices: controller.notices, top: browser.topHeight)
-            }
-        }
         .animation(.easeInOut(duration: 0.2), value: browser.showsNotes)
         .ignoresSafeArea()
-    }
-}
-
-/// The pause card under the toolbar's HUD, right-aligned with it, drawn above the page.
-private struct EmbeddedPauseCard: View {
-    @ObservedObject var hud: HUDPlacement
-    @ObservedObject var notices: Notices
-    /// The height of what is above the page.
-    let top: CGFloat
-
-    var body: some View {
-        if hud.isInBrowser, let notice = notices.pause {
-            AboveAppKit {
-                PauseCard(notice: notice, notices: notices)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            }
-            .frame(width: HUDView.width, height: 72)
-            .padding(.top, top + 4)
-            .padding(.trailing, BrowserMetrics.frame)
-            .transition(.opacity)
-        }
     }
 }
 
@@ -86,26 +64,31 @@ enum BrowserMetrics {
     static let tabMaxWidth: CGFloat = 200
     static let toolbarHeight: CGFloat = 44
     static let addressMinWidth: CGFloat = 240
-    /// Room for the navigation buttons, the shortest address field and the HUD, so nothing in
-    /// the toolbar is cut.
-    static let minWindowWidth: CGFloat = frame + 3 * (30 + 4) + 4 + addressMinWidth + 4 + 4 + HUDView.embeddedWidth + frame
+    /// The window around the page: the Settings window's sidebar colour, light or dark with
+    /// the system.
+    static let background = SettingsColors.sidebar
+    /// The line around the window in the HUD's colour.
+    static let outline: CGFloat = 2
+    /// The corners of a window with a toolbar, which macOS sets.
+    static let windowRadius: CGFloat = 26
+    /// Above a new window, for the HUD at its home: the pill and the space around it.
+    static let hudRoom: CGFloat = 12 + PillMetrics.height + 8
+    /// Room for the navigation buttons, the shortest address field, the Tilde mark and the
+    /// notes button, so nothing in the toolbar is cut.
+    static let minWindowWidth: CGFloat = frame + 3 * (30 + 4) + 4 + addressMinWidth + 4 + 28 + 4 + 30 + 4 + frame
 }
 
-/// The row under the tabs in the HUD's dark style: back, forward, reload and the address field,
-/// then the session's HUD while the browser hosts it, or else the Tilde mark and the notes
-/// toggle.
+/// The row under the tabs: back, forward, reload and the address field, then the Tilde mark
+/// and the notes toggle.
 struct BrowserToolbar: View {
     @ObservedObject var browser: BrowserController
     let controller: AnnotationController
-    /// Whether the toolbar has the session's HUD.
-    @ObservedObject private var hud: HUDPlacement
     @State private var draft = ""
     @FocusState private var editing: Bool
 
     init(browser: BrowserController, controller: AnnotationController) {
         self.browser = browser
         self.controller = controller
-        hud = controller.hud
     }
 
     var body: some View {
@@ -116,34 +99,29 @@ struct BrowserToolbar: View {
                 browser.reloadOrStop()
             }
 
-            TextField("", text: $draft, prompt: Text("Search or enter website").foregroundStyle(.white.opacity(0.4)))
+            TextField("", text: $draft, prompt: Text("Search or enter website").foregroundStyle(.primary.opacity(0.4)))
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .focused($editing)
                 .onSubmit { browser.load(draft) }
                 .padding(.horizontal, 12)
                 .frame(height: 30)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.08)))
                 .frame(minWidth: BrowserMetrics.addressMinWidth, maxWidth: .infinity)
                 .padding(.leading, 4)
 
-            if hud.isInBrowser {
-                HUDView(controller: controller, isEmbedded: true)
-                    .padding(.leading, 4)
-            } else {
                 Image(nsImage: TildeMark.menuBarImage())
                     .renderingMode(.template)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.primary.opacity(0.5))
                     .frame(width: 28)
                     .accessibilityLabel("Tilde")
                 BrowserButton(symbol: "sidebar.right", help: browser.showsNotes ? "Hide notes" : "Show notes", isOn: browser.showsNotes) {
                     browser.showsNotes.toggle()
                 }
-            }
         }
         .padding(.leading, BrowserMetrics.frame)
-        .padding(.trailing, hud.isInBrowser ? BrowserMetrics.frame : BrowserMetrics.frame + 4)
+        .padding(.trailing, BrowserMetrics.frame + 4)
         .frame(height: BrowserMetrics.toolbarHeight)
         .onAppear { draft = browser.address }
         .onChange(of: browser.addressFocusRequest) { _, _ in
@@ -178,11 +156,11 @@ struct BrowserButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(isOn ? 0.12 : 0)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(isOn ? 0.12 : 0)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.white.opacity(enabled ? 0.8 : 0.25))
+        .foregroundStyle(.primary.opacity(enabled ? 0.8 : 0.25))
         .disabled(!enabled)
         .help(help)
         .accessibilityLabel(help)

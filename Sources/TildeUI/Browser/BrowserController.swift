@@ -664,11 +664,11 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         // The content reads the title bar's height from the window.
         self.window = window
         window.contentView = NSHostingView(rootView: BrowserView(browser: self))
-        // The frame the user last left wins, moved onto a screen if its display is gone; the
-        // first time, the window fills the height and half the width of the pointer's screen.
+        // The frame the user last left wins, moved onto a screen if its display is gone and
+        // below the HUD's home; the first time, the window fills the height and half the width of the pointer's screen.
         let screens = NSScreen.screens.map(\.visibleFrame)
         if window.setFrameUsingName(Self.frameName) {
-            window.setFrame(Self.onScreen(window.frame, screens: screens), display: false)
+            window.setFrame(Self.belowHUD(Self.onScreen(window.frame, screens: screens), screens: screens), display: false)
         } else if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
             window.setFrame(Self.defaultFrame(in: screen.visibleFrame), display: false)
         }
@@ -679,12 +679,28 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     private static let frameName = "TildeBrowserWindow"
 
-    /// Full height and half the width of a screen's visible area (at least the toolbar's
-    /// width), centred, with a small margin.
+    /// Half the width of a screen's visible area (at least the toolbar's width), centred,
+    /// and its height from a small margin at the bottom to below the HUD's home at the top.
     nonisolated static func defaultFrame(in visible: CGRect) -> CGRect {
         let margin: CGFloat = 8
         let width = min(max((visible.width / 2).rounded(), BrowserMetrics.minWindowWidth), visible.width - 2 * margin)
-        return CGRect(x: (visible.midX - width / 2).rounded(), y: visible.minY + margin, width: width, height: visible.height - 2 * margin)
+        return CGRect(
+            x: (visible.midX - width / 2).rounded(), y: visible.minY + margin, width: width,
+            height: visible.height - margin - BrowserMetrics.hudRoom
+        )
+    }
+
+    /// `frame` with its top below the HUD's home on its screen: a window that would be under
+    /// the HUD gets lower at the top, and keeps its bottom.
+    nonisolated static func belowHUD(_ frame: CGRect, screens: [CGRect]) -> CGRect {
+        guard let screen = screens.first(where: { $0.contains(CGPoint(x: frame.midX, y: frame.midY)) }) else {
+            return frame
+        }
+        let top = screen.maxY - BrowserMetrics.hudRoom
+        guard frame.maxY > top else {
+            return frame
+        }
+        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: max(400, top - frame.minY))
     }
 
     /// `frame`, or, when it is not mostly on a screen, the same size moved and shrunk onto the

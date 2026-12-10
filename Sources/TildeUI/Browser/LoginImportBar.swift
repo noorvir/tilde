@@ -24,30 +24,31 @@ struct LoginImportBar: View {
             HStack(spacing: 10) {
                 Image(systemName: "person.badge.key")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(.primary.opacity(0.6))
                     .accessibilityHidden(true)
                 Text("Import logins from your browser so pages open signed in")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(.primary.opacity(0.85))
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Button("Import") {
                     choice = CookieBrowser.installed()
                 }
                 .controlSize(.small)
-                HUDButton(image: nil, title: "Don't show again", help: "Settings › Browser turns it back on") {
+                Button("Don't show again") {
                     isEnabled = false
                 }
-                HUDButton(image: Image(systemName: "xmark"), help: "Hide until Tilde quits") {
+                .controlSize(.small)
+                .buttonStyle(.borderless)
+                .help("Settings › Browser turns it back on")
+                BrowserButton(symbol: "xmark", help: "Hide until Tilde quits") {
                     browser.hidesLoginImport = true
                 }
             }
-            .environment(\.pillSize, HUDAccessory.size)
             .padding(.leading, 12)
             .padding(.trailing, 6)
             .frame(height: 32)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06)))
-            .environment(\.colorScheme, .dark)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
             .padding([.horizontal, .bottom], BrowserMetrics.frame)
             .loginImportSheet(choice: $choice, browser: browser)
         }

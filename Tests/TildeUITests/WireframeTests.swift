@@ -587,8 +587,9 @@ struct WireframeTests {
     func theCanvasModesKeepThePillWidth(canvas: SessionFlow.Canvas) {
         for pauses in [[], [SessionFlow.PauseReason.user]] as [Set<SessionFlow.PauseReason>] {
             controller.setStateForTesting(session: Fixtures.session(isLocal: true), drafts: Fixtures.drafts(10), mode: .open(Open(pauses: pauses, canvas: canvas)))
-            let embedded = NSHostingView(rootView: HUDView(controller: controller, isEmbedded: true)).fittingSize.width
-            #expect(embedded <= HUDView.embeddedWidth)
+            // Inside the panel's 16 pt padding.
+            let width = NSHostingView(rootView: HUDView(controller: controller)).fittingSize.width - 32
+            #expect(width == HUDView.width)
         }
     }
 
