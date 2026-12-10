@@ -201,10 +201,17 @@ struct UXSpecs {
             try await app.waitNotToSee("add")
             try await app.waitToSee("Open in Tilde's browser")
 
-            // Tilde's browser opens the same page and runs it, with Safari gone.
+            // With a comment open, which made Tilde the app in front: Tilde's browser opens the
+            // same page and stays in front of Safari.
+            try await app.click(at: CGPoint(x: heading.frame.midX, y: heading.frame.midY))
+            try await app.waitToSee("add")
             try await app.press("Open in Tilde's browser")
             try await app.waitToSee("Live page", timeout: 20)
             try await app.waitNotToSee("Open in Tilde's browser")
+            try await Task.sleep(for: .seconds(1.5))
+            #expect(try await app.focus().frontmost == app.pid, "Safari came in front of Tilde's browser")
+
+            // It runs the page, with Safari gone.
             safari.quit()
             try await page.waitForBeats()
             step("page in Tilde's browser")
