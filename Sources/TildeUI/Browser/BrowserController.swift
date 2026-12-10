@@ -201,6 +201,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             webView.load(URLRequest(url: url))
         }
         showPage()
+        traceFront("browser show")
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         // Activation is cooperative since macOS 14 and may be refused; raise the window anyway.

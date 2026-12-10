@@ -82,6 +82,7 @@ final class OtherAppKeyboard {
             return
         }
         let turn = turn
+        traceFront("give \(way.rawValue)")
         switch way {
         case .stepBack:
             NSApp.deactivate()

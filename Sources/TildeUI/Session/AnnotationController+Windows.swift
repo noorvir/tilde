@@ -82,6 +82,7 @@ extension AnnotationController {
     /// the mode still paused: the button under the press then acts as on an active HUD, in
     /// the same click.
     func hudPressed() {
+        traceFront("hud pressed")
         guard isInactive else {
             // In a session limited to Tilde's browser, the browser's window has the keys, as
             // after a click on its toolbar: the overlay does not take them from it. The canvas
@@ -189,6 +190,7 @@ extension AnnotationController {
 
     /// The frontmost app changed: pause or resume, and put the overlay back above its window.
     func frontmostAppChanged(to pid: pid_t?) {
+        traceFront("front changed to \(pid ?? 0)")
         let waits = SessionScope.autoPauses(frontmost: pid, scopePID: scope.window?.pid, ownPID: ProcessInfo.processInfo.processIdentifier)
         if waits != pauses.contains(.otherApp) {
             log.notice("\(waits ? "auto-paused" : "auto-resumed", privacy: .public) for frontmost pid \(pid ?? 0, privacy: .public)")

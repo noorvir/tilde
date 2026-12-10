@@ -115,6 +115,7 @@ extension AnnotationController {
         hud.leaveBrowser()
         if let returnApp {
             self.returnApp = nil
+            traceFront("end returnApp")
             NSApp.yieldActivation(to: returnApp)
             ElementPicker.bringToFront(returnApp)
         }

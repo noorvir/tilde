@@ -152,6 +152,7 @@ class FloatingPanel: NSPanel {
                 return
             }
             returnApp = front
+            traceFront("panel editing activate")
             NSApp.activate()
             return
         }
@@ -180,6 +181,7 @@ class FloatingPanel: NSPanel {
                 Self.handBacks -= 1
                 Self.onHandBackEnd?()
             }
+            traceFront("panel hand-back")
             let keyWindow = NSApp.keyWindow
             NSApp.yieldActivation(to: returnApp)
             returnApp.activate()

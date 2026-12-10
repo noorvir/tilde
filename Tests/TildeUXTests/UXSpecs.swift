@@ -214,6 +214,7 @@ struct UXSpecs {
                 try await Task.sleep(for: .milliseconds(100))
             }
             step("fronts \(fronts), tilde \(app.pid)")
+            print((try? String(contentsOfFile: "/tmp/tilde-front.log", encoding: .utf8)) ?? "no trace")
             #expect(fronts.last == app.pid, "Safari came in front of Tilde's browser")
 
             // It runs the page, with Safari gone.
