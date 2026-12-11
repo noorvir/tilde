@@ -109,6 +109,10 @@ final class SessionScope: ObservableObject {
         guard let window else {
             return
         }
+        // Tilde's browser is off the screen with its inactive session, and is not gone.
+        if browser.isHidden, window.number == browser.windowNumber {
+            return
+        }
         guard var current = picker.currentWindow(number: window.number) else {
             onGone()
             return

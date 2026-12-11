@@ -77,6 +77,19 @@ struct UXSpecs {
             #expect(try await app.focus().frontmost == app.pid, "a pause in Tilde's browser brought another app forward")
             try await annotate(app)
 
+            // The start shortcut hides the browser with its session, and the app behind comes
+            // forward; again, and the browser is back with its page and the mode on.
+            try await app.waitToSee("Annotating")
+            try await app.doubleTap("control")
+            try await app.waitNotToSee("Welcome page")
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(try await app.focus().frontmost != app.pid, "Tilde stayed in front with its browser hidden")
+            try await app.doubleTap("control")
+            try await app.waitToSee("Welcome page")
+            try await app.waitToSee("Annotating")
+            #expect(try await app.focus().frontmost == app.pid, "the browser came back behind another app")
+            step("browser hidden and shown")
+
             // With the hold key down, a click reaches the page while annotating.
             try await app.hold("option", down: true)
             try await app.clickText("Other page")

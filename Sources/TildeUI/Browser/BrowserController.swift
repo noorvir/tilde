@@ -179,7 +179,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// The browser window's number while it is on screen.
     var windowNumber: Int? {
-        guard let window, window.isVisible else {
+        // A hidden window is still the session's: it comes back with the session.
+        guard let window, window.isVisible || isHidden else {
             return nil
         }
         return window.windowNumber
@@ -201,6 +202,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             webView.load(URLRequest(url: url))
         }
         showPage()
+        isHidden = false
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         // Activation is cooperative since macOS 14 and may be refused; raise the window anyway.
@@ -235,7 +237,23 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     func close() {
         if window?.isVisible == true {
             window?.close()
+        } else if isHidden {
+            // No window closes, so its pages stop here.
+            pages.park()
         }
+        isHidden = false
+    }
+
+    /// The window is off the screen while its session is inactive: its pages stay as they are.
+    private(set) var isHidden = false
+
+    /// Takes the window off the screen until `show()`, with its pages as they are.
+    func hide() {
+        guard window?.isVisible == true else {
+            return
+        }
+        isHidden = true
+        window?.orderOut(nil)
     }
 
     /// Adds cookies, such as logins imported from Chrome, to the browser's persistent store.
@@ -676,6 +694,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         // The frame the user last left wins, moved onto a screen if its display is gone and
         // below the HUD's home; the first time, the window has its default frame on the pointer's screen.
         let screens = NSScreen.screens.map(\.visibleFrame)
+        Self.oldFrameNames.forEach(NSWindow.removeFrame(usingName:))
         if window.setFrameUsingName(Self.frameName) {
             window.setFrame(Self.belowHUD(Self.onScreen(window.frame, screens: screens), screens: screens), display: false)
         } else if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
@@ -686,9 +705,9 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         return window
     }
 
-    /// Frames saved under earlier names, from before the window had its place below the HUD,
-    /// do not apply.
     private static let frameName = "TildeBrowserBelowHUD"
+    /// Frames saved before the window had its place below the HUD: removed from the settings.
+    private static let oldFrameNames = ["TildeBrowser", "TildeBrowserWindow"]
 
     /// 95% of the width of a screen's visible area (at least the toolbar's width), centred,
     /// from below the HUD's home at the top to the same padding at the bottom as at the sides.

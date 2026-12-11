@@ -520,7 +520,7 @@ final class AnnotationController: ObservableObject {
         case .giveKeyboardBack:
             // In Tilde's browser the page takes the keyboard from the overlay: the browser
             // stays in front, and no other app comes forward.
-            if hud.isInBrowser, let window = browser.window {
+            if hud.isInBrowser, !isInactive, let window = browser.window {
                 window.makeKey()
             } else {
                 otherApp.giveKeyboard()
@@ -547,6 +547,8 @@ final class AnnotationController: ObservableObject {
             }
         case .startLocalSession: startLocal()
         case .showHUD: hud.show()
+        case .hideBrowser: browser.hide()
+        case .showBrowser: browser.show(on: hud.screen)
         case .hideHUD: hud.hide()
         case .plainClicksOn:
             PlainClickTap.start(removing: keyMonitors.holdFlag)

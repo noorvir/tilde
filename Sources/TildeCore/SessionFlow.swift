@@ -274,6 +274,8 @@ public struct SessionFlow: Equatable, Sendable {
         /// Tilde comes in front of the other apps with the keyboard.
         case comeForward
         case showEscapeNotice, showOtherAppNotice, clearNotice
+        /// Tilde's browser leaves the screen while its session is inactive, and comes back.
+        case hideBrowser, showBrowser
         case endSession, cancelSession, clearDrafts, restoreDrafts, startLocalSession, showHUD
         /// Delete the note that the delete question asked about.
         case deleteAskedNote
@@ -616,7 +618,8 @@ public struct SessionFlow: Equatable, Sendable {
             return open.pauses.contains(.user) ? togglePause(&open) : endOtherAppPause(&open)
 
         case .startShortcut:
-            // `resumesOnStart` alone: a pause in Tilde's browser, which is never inactive.
+            // `resumesOnStart` alone: the pause command's pause in Tilde's browser, which keeps
+            // the session active.
             let isAway = open.isInactive || open.resumesOnStart || !facts.hasKeyboard
             return isAway ? goActive(&open) : goInactive(&open)
 
@@ -707,12 +710,14 @@ public struct SessionFlow: Equatable, Sendable {
                 return []
             }
             open.isInactive = false
-            return open.pauses.remove(.otherApp) != nil ? [.applyPause, .comeForward] : [.comeForward]
+            let shows: [Effect] = facts.inBrowser ? [.showBrowser] : []
+            return shows + (open.pauses.remove(.otherApp) != nil ? [.applyPause, .comeForward] : [.comeForward])
 
         case .keyboardLeft:
             // A mode that goes on has the keyboard back at once, as after the hold key.
-            if open.activity == .annotating, !open.pauses.contains(.hold) {
-                open.isInactive = !facts.inBrowser
+            // Not in Tilde's browser, which keeps the keyboard in its window.
+            if open.activity == .annotating, !open.pauses.contains(.hold), !facts.inBrowser {
+                open.isInactive = true
             }
             return []
 
@@ -973,6 +978,7 @@ public struct SessionFlow: Equatable, Sendable {
         }
         open.pauses.insert(.user)
         open.resumesOnStart = true
+        // In Tilde's browser the session stays active: the browser has the keyboard.
         open.isInactive = !facts.inBrowser
         return [.applyPause, .giveKeyboardBack, .takeKeyboard]
     }
@@ -984,26 +990,30 @@ public struct SessionFlow: Equatable, Sendable {
         guard open.activity == .annotating else {
             return [.giveKeyboardBack]
         }
-        open.isInactive = !facts.inBrowser
+        open.isInactive = true
+        // Tilde's browser leaves the screen first, so that the app behind takes the keyboard.
+        let hides: [Effect] = facts.inBrowser ? [.hideBrowser] : []
         guard !open.pauses.contains(.user) else {
-            return [.giveKeyboardBack]
+            return hides + [.giveKeyboardBack]
         }
         open.pauses.insert(.user)
         open.resumesOnStart = true
-        return [.applyPause, .giveKeyboardBack]
+        return [.applyPause] + hides + [.giveKeyboardBack]
     }
 
     /// The start shortcut while another app has the keyboard: the session is active again.
     /// Tilde takes the keyboard, and the mode that went inactive resumes as it was.
     private func goActive(_ open: inout Open) -> [Effect] {
+        // Tilde's browser, which left the screen with the inactive session, comes back.
+        let shows: [Effect] = open.isInactive && facts.inBrowser ? [.showBrowser] : []
         open.isInactive = false
         // The pause for the other app ends with it: Tilde is in front again.
         let wasForOtherApp = open.pauses.remove(.otherApp) != nil
         guard open.activity == .annotating, open.resumesOnStart, open.pauses.contains(.user) else {
-            return wasForOtherApp ? [.applyPause, .comeForward] : [.showHUD, .comeForward]
+            return shows + (wasForOtherApp ? [.applyPause, .comeForward] : [.showHUD, .comeForward])
         }
         open.pauses.remove(.user)
-        return [.applyPause, .comeForward]
+        return shows + [.applyPause, .comeForward]
     }
 
     /// Annotation mode on: from Draw, recording mode, a pause or no mode. Off: no mode.
@@ -1301,7 +1311,15 @@ public struct SessionFlow: Equatable, Sendable {
     }
 
     private func pauseForOtherApp(_ open: inout Open) -> [Effect] {
-        open.isInactive = !facts.inBrowser
+        // Tilde's browser is hidden with its inactive session: the app in front is the
+        // user's choice, and the session waits as it is.
+        if facts.inBrowser {
+            guard !open.isInactive else {
+                return []
+            }
+        } else {
+            open.isInactive = true
+        }
         guard !open.pauses.contains(.otherApp) else {
             return []
         }
