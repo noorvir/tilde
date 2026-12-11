@@ -97,6 +97,7 @@ extension AnnotationController {
             browserOffer.consider(window, page: page)
         }
         log.notice("comment opened for \(note.chip, privacy: .public)")
+        onboarding.did(.commentOpened)
         commentBox.open(pending)
     }
 
@@ -109,6 +110,7 @@ extension AnnotationController {
         log.notice("comment submitted (\(comment.count) characters)")
         add(pending, comment: comment)
         hideComposer()
+        onboarding.did(.noteSaved)
     }
 
     /// A new note in the list; its pictures join it once they are made. `isUnfinished`: a

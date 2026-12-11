@@ -24,10 +24,12 @@ public struct Release: Equatable, Decodable, Sendable {
     public let fixes: [String]
     /// Empty for a release with no tour: it is in the changelog and is not offered.
     public let steps: [TourStep]
+    /// A web page that the tour opens when it starts, for steps that point at the page.
+    public let page: URL?
 
     public init(
         version: ReleaseVersion, date: String? = nil, changelog: URL? = nil, changes: [Change] = [],
-        improvements: [String] = [], fixes: [String] = [], steps: [TourStep] = []
+        improvements: [String] = [], fixes: [String] = [], steps: [TourStep] = [], page: URL? = nil
     ) {
         self.version = version
         self.date = date
@@ -36,10 +38,11 @@ public struct Release: Equatable, Decodable, Sendable {
         self.improvements = improvements
         self.fixes = fixes
         self.steps = steps
+        self.page = page
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, date, changelog, changes, improvements, fixes, steps
+        case version, date, changelog, changes, improvements, fixes, steps, page
     }
 
     public init(from decoder: Decoder) throws {
@@ -51,6 +54,7 @@ public struct Release: Equatable, Decodable, Sendable {
         improvements = try container.decodeIfPresent([String].self, forKey: .improvements) ?? []
         fixes = try container.decodeIfPresent([String].self, forKey: .fixes) ?? []
         steps = try container.decodeIfPresent([TourStep].self, forKey: .steps) ?? []
+        page = try container.decodeIfPresent(URL.self, forKey: .page)
     }
 
     /// The date as "Dec 9, 2026"; nil with no valid date.

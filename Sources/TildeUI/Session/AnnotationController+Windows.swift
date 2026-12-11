@@ -271,6 +271,17 @@ extension AnnotationController {
         scope.limitToBrowser()
     }
 
+    /// A tour's page: Tilde's browser opens it and limits the session to it, with Annotate on,
+    /// so the next click on the page starts a note.
+    func openTourPage(_ url: URL) {
+        dispatch(.openBrowser, with: [.openBrowser: { [self] in
+            openBrowser(at: url)
+        }])
+        if pauses.contains(.user) {
+            dispatch(.toggleAnnotating)
+        }
+    }
+
     /// The browser accessory bar shows only while annotating outside Tilde's browser, and comes
     /// back there.
     var showsBrowserAccessory: Bool {

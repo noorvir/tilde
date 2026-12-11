@@ -10,6 +10,50 @@
   },
   "releases": [
     {
+      "version": "0.3.12",
+      "date": "2026-12-11",
+      "changes": [
+        {
+          "title": "Tilde's browser below the HUD",
+          "text": "The browser opens below the HUD and keeps its tabs. Press {startShortcut} to hide it with the session. Press it again to show it."
+        },
+        {
+          "title": "Logins without Full Disk Access",
+          "text": "To import logins, choose the browser's folder one time. Tilde asks for Full Disk Access only when that does not work."
+        }
+      ],
+      "improvements": [
+        "The browser opens on the display and the Space of the HUD.",
+        "The browser remembers where you put its window.",
+        "A tour opens a page in the browser and shows how to add a note."
+      ],
+      "fixes": [
+        "The browser stays in front when it opens while a comment is open.",
+        "The browser closes with its session."
+      ],
+      "page": "https://example.com",
+      "steps": [
+        {
+          "anchor": "pageHeading",
+          "title": "Click the heading",
+          "text": "Annotate is on. Tilde marks the element under the pointer.",
+          "advance": "commentOpened"
+        },
+        {
+          "anchor": "hud",
+          "title": "Write a note",
+          "text": "Type what must change. Then press Return.",
+          "advance": "noteSaved"
+        },
+        {
+          "anchor": "hud",
+          "title": "Hide the browser",
+          "text": "Press {startShortcut} to hide the browser. Press it again to show it.",
+          "advance": "sessionActive"
+        }
+      ]
+    },
+    {
       "version": "0.3.11",
       "date": "2026-12-09",
       "changelog": "https://github.com/noorvir/tilde/releases/tag/v0.3.11",

@@ -49,6 +49,14 @@ public struct OnboardingFlow: Equatable, Sendable {
         return (release.steps[index], index + 1, release.steps.count)
     }
 
+    /// The release whose tour is on show.
+    public var touring: Release? {
+        guard case .touring(let release, _) = phase else {
+            return nil
+        }
+        return release
+    }
+
     /// Returns the release that the user has now seen, and how, when the event ends its offer.
     public mutating func handle(_ event: Event) -> (release: Release, reason: SeenReleases.Reason)? {
         if case .did(let action) = event {

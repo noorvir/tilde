@@ -21,6 +21,12 @@ final class HUDOnboarding {
         case modes
     }
 
+    /// What a step of a tour with a page can point at in Tilde's browser.
+    enum PageAnchor: String, CaseIterable {
+        /// The text of the page's first heading.
+        case pageHeading
+    }
+
     /// A value that a step's text can ask for by name, as `{startShortcut}`.
     enum Value: String, CaseIterable {
         /// The shortcut set for "Start, or switch active and inactive", as key caps.
@@ -41,6 +47,13 @@ final class HUDOnboarding {
     enum Action: String, CaseIterable {
         case sessionInactive
         case sessionActive
+        case commentOpened
+        case noteSaved
+    }
+
+    /// The user did what a step can wait for.
+    func did(_ action: Action) {
+        model.send(.did(action.rawValue))
     }
 
     private var wasInactive = false
@@ -61,7 +74,7 @@ final class HUDOnboarding {
         let bundleVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         // A user who has had a session on screen has a mode saved.
         let isNewInstall = defaults.object(forKey: "LastMode") == nil
-        let anchors = Set(Anchor.allCases.map(\.rawValue))
+        let anchors = Set(Anchor.allCases.map(\.rawValue) + PageAnchor.allCases.map(\.rawValue))
         model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, defaults: defaults)
 
         // A tour runs only while the HUD has room for it.
@@ -91,8 +104,23 @@ final class HUDOnboarding {
         return true
     }
 
+    /// Starts the offered release's tour. One with a page first opens it in Tilde's browser
+    /// with Annotate on, so its first step can ask for a click on the page.
+    func takeTour() {
+        if let page = model.flow.offer(mayShow: true)?.page {
+            controller?.openTourPage(page)
+        }
+        model.send(.takeTour)
+    }
+
+    /// A tour on the HUD needs the HUD's root. One with a page goes through the browser, a
+    /// mode and a comment, and needs only its session.
     private func interruptTourOutsideRoot() {
-        if model.flow.step != nil, controller?.hasRoomForOnboarding == false {
+        guard let release = model.flow.touring, let controller else {
+            return
+        }
+        let hasRoom = release.page == nil ? controller.hasRoomForOnboarding : controller.session != nil
+        if !hasRoom {
             model.send(.interrupt)
         }
     }
@@ -102,8 +130,7 @@ final class HUDOnboarding {
             return
         }
         wasInactive = isInactive
-        let action: Action = isInactive ? .sessionInactive : .sessionActive
-        model.send(.did(action.rawValue))
+        did(isInactive ? .sessionInactive : .sessionActive)
     }
 
     // MARK: - The tour's panel
@@ -128,11 +155,41 @@ final class HUDOnboarding {
     }
 
     private func placeTour(beside hud: NSWindow) {
+        followPage(beside: hud)
         guard let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
             panel.orderOut(nil)
             return
         }
         panel.show(coachMark.view, frame: coachMark.frame)
+    }
+
+    /// Where the step's place on the page is on screen; nil until the page has it.
+    private var pageTarget: NSRect?
+    private var pageWatch: Task<Void, Never>?
+
+    /// While a step points at the page, asks the page where that place is, again and again:
+    /// the page loads, scrolls and moves with its window.
+    private func followPage(beside hud: NSWindow) {
+        let anchor = model.flow.step.flatMap { PageAnchor(rawValue: $0.step.anchor) }
+        guard let anchor else {
+            pageWatch?.cancel()
+            pageWatch = nil
+            pageTarget = nil
+            return
+        }
+        guard pageWatch == nil else {
+            return
+        }
+        pageWatch = Task { [weak self, weak hud] in
+            while !Task.isCancelled, let self, let hud {
+                let target = await self.controller?.browser.screenFrame(of: anchor)
+                if !Task.isCancelled, target != self.pageTarget {
+                    self.pageTarget = target
+                    self.placeTour(beside: hud)
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
     }
 
     /// A coach mark placed beside the HUD.
@@ -182,6 +239,9 @@ final class HUDOnboarding {
     /// top to bottom, so the arrow touches the pill's edge. A control that is not laid out
     /// gives the pill.
     private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
+        if PageAnchor(rawValue: step.anchor) != nil {
+            return pageTarget
+        }
         guard let pill = anchors.frames[Anchor.hud.rawValue] else {
             return nil
         }
@@ -225,6 +285,7 @@ extension AnnotationController {
 /// The offer of a release's tour, under the HUD while it has room for it.
 struct HUDReleaseChip: View {
     @ObservedObject private var model: Onboarding
+    private let onboarding: HUDOnboarding
     /// `AnnotationController.hasRoomForOnboarding`, which the HUD gives: it sees every change
     /// that takes the room.
     let hasRoom: Bool
@@ -235,6 +296,7 @@ struct HUDReleaseChip: View {
 
     init(onboarding: HUDOnboarding, hasRoom: Bool) {
         model = onboarding.model
+        self.onboarding = onboarding
         self.hasRoom = hasRoom
         _isOut = State(initialValue: hasRoom)
     }
@@ -254,7 +316,7 @@ struct HUDReleaseChip: View {
         VStack(spacing: 0) {
             if isOut, let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
                 ReleaseChip(release: offer, labels: labels, chrome: HUDOnboarding.chrome) {
-                    withAnimation(Self.motion) { model.send(.takeTour) }
+                    withAnimation(Self.motion) { onboarding.takeTour() }
                 } onDismiss: {
                     withAnimation(Self.motion) { model.send(.dismiss) }
                 }

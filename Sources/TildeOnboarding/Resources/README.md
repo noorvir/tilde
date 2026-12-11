@@ -22,7 +22,8 @@
 | `releases[].improvements[]` | array | no | Short sentences under "Improvements" in the changelog. |
 | `releases[].fixes[]` | array | no | Short sentences under "Fixes" in the changelog. |
 | `releases[].steps[]` | array | no | Coach marks in tour order. None: the release has no tour and is not offered. |
-| `releases[].steps[].anchor` | string | yes | HUD element the arrow points at. One of the names below. |
+| `releases[].page` | string | no | URL that "Take the tour" opens in Tilde's browser, with Annotate on. Needed for a step with a page anchor. A tour with a page goes on through modes and comments. |
+| `releases[].steps[].anchor` | string | yes | Element the arrow points at. One of the names below. |
 | `releases[].steps[].title` | string | yes | Bold first line. |
 | `releases[].steps[].text` | string | yes | Body. One or two short sentences. |
 | `releases[].steps[].advance` | string | no | Action that takes the tour to the next step when the user does it. One of the names below. "Next" works too. |
@@ -38,6 +39,14 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `modes` | Group of mode buttons: Annotate, Record, Draw, Wireframe. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
+
+## Page anchors
+
+| Name | Element of the release's `page` |
+| --- | --- |
+| `pageHeading` | Text of the first heading (`h1`). |
+
+Defined in `HUDOnboarding.PageAnchor`. A new anchor needs a code change there.
 
 ## Values
 
@@ -55,6 +64,8 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 | --- | --- |
 | `sessionInactive` | Makes the session inactive. |
 | `sessionActive` | Makes the session active again. |
+| `commentOpened` | Opens a comment box. |
+| `noteSaved` | Saves a comment as a note. |
 
 Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 

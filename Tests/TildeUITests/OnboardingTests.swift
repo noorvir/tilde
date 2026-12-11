@@ -133,7 +133,11 @@ struct OnboardingTests {
     @Test func theContentFileNamesOnlyControlsOfTheHUDAndItsREADMEListsThemAll() throws {
         let content = try #require(OnboardingContent.bundled)
         for step in content.releases.flatMap(\.steps) {
-            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil, "\(step.anchor)")
+            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil || HUDOnboarding.PageAnchor(rawValue: step.anchor) != nil, "\(step.anchor)")
+        }
+        // A step that points at a page has a page to open.
+        for release in content.releases where release.steps.contains(where: { HUDOnboarding.PageAnchor(rawValue: $0.anchor) != nil }) {
+            #expect(release.page != nil, "\(release.version)")
         }
 
         let readme = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/TildeOnboarding/Resources/README.md")
@@ -141,6 +145,34 @@ struct OnboardingTests {
             .split(separator: "\n").filter { $0.hasPrefix("| `") }
         let listed = rows.compactMap { $0.split(separator: "`").dropFirst().first.map(String.init) }
         #expect(listed.sorted() == HUDOnboarding.Anchor.allCases.map(\.rawValue).sorted())
+    }
+
+    /// "Take the tour" of a release with a page opens the page in Tilde's browser with
+    /// Annotate on. The tour goes on through the comment and the note, which a tour on the
+    /// HUD does not, and each of its actions takes it one step on.
+    @Test func aTourWithAPageOpensItWithAnnotateOnAndGoesOnThroughANote() throws {
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
+        let onboarding = controller.onboarding
+        show(.open(root))
+        defer { controller.browser.close() }
+
+        onboarding.takeTour()
+        #expect(controller.browser.window?.isVisible == true)
+        #expect(controller.pauses.isEmpty)
+        #expect(onboarding.model.flow.step?.number == 1)
+
+        onboarding.did(.commentOpened)
+        #expect(onboarding.model.flow.step?.number == 2)
+        onboarding.did(.noteSaved)
+        #expect(onboarding.model.flow.step?.number == 3)
+        // Out of order, an action does nothing.
+        onboarding.did(.commentOpened)
+        #expect(onboarding.model.flow.step?.number == 3)
+        onboarding.did(.sessionActive)
+        #expect(onboarding.model.flow.step == nil)
+        #expect(onboarding.model.seen.hasSeen(try #require(ReleaseVersion("0.3.12"))))
     }
 
     /// A step's text names the shortcut that the user has set: the content file asks for it

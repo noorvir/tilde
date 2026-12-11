@@ -263,7 +263,7 @@ struct OnboardingTests {
         let labels = try #require(json["labels"] as? [String: Any])
         #expect(Set(labels.keys) == ["offer", "takeTour", "dismiss", "progress", "skip", "next", "done"])
         for release in try #require(json["releases"] as? [[String: Any]]) {
-            #expect(Set(release.keys).isSubset(of: ["version", "date", "changelog", "changes", "improvements", "fixes", "steps"]), "\(release.keys)")
+            #expect(Set(release.keys).isSubset(of: ["version", "date", "changelog", "changes", "improvements", "fixes", "steps", "page"]), "\(release.keys)")
             // A changelog that is no URL would decode as none.
             #expect(release["changelog"] == nil || (release["changelog"] as? String).flatMap(URL.init(string:)) != nil)
             for step in release["steps"] as? [[String: Any]] ?? [] {

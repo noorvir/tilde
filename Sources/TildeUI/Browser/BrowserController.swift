@@ -162,6 +162,33 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         return window.convertToScreen(webView.convert(webView.bounds, to: nil))
     }
 
+    /// Where a tour's place on the page is on screen, in AppKit coordinates; nil while the
+    /// page does not show it.
+    func screenFrame(of anchor: HUDOnboarding.PageAnchor) async -> CGRect? {
+        let script: String
+        switch anchor {
+        case .pageHeading:
+            // The heading's text, not its block, which is as wide as the page.
+            script = """
+            (() => {
+                const heading = document.querySelector("h1");
+                if (!heading) { return null; }
+                const range = document.createRange();
+                range.selectNodeContents(heading);
+                const box = range.getBoundingClientRect();
+                return [box.left, box.top, box.width, box.height];
+            })()
+            """
+        }
+        guard pageFrame != nil, let box = try? await webView.evaluateJavaScript(script) as? [Double], box.count == 4, box[2] > 0,
+              let page = pageFrame else {
+            return nil
+        }
+        let zoom = webView.pageZoom
+        let frame = CGRect(x: page.minX + box[0] * zoom, y: page.maxY - (box[1] + box[3]) * zoom, width: box[2] * zoom, height: box[3] * zoom)
+        return page.intersects(frame) ? frame : nil
+    }
+
     /// The height of the row of tabs: the window's title bar, so that the traffic lights
     /// centre on the tabs whatever height macOS gives the bar. A window in full screen has no
     /// title bar, and the row keeps its usual height.
