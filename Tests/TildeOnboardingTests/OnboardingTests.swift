@@ -246,7 +246,7 @@ struct OnboardingTests {
     }
 
     @Test func aFileWithAMissingKeyOrAVersionThatIsNoneIsRefused() throws {
-        let labels = #""labels":{"offer":"New in {version}","takeTour":"a","dismiss":"b","progress":"{number} of {count}","skip":"c","next":"d","done":"e"}"#
+        let labels = #""labels":{"offer":"New in {version}","welcome":"w","takeTour":"a","dismiss":"b","progress":"{number} of {count}","skip":"c","next":"d","done":"e"}"#
         func content(releases: String) throws -> OnboardingContent {
             try OnboardingContent(json: Data("{\(labels),\"releases\":\(releases)}".utf8))
         }

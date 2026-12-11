@@ -7,6 +7,8 @@ import Testing
 struct SetupTests {
     private final class Calls {
         var requested: [Permission] = []
+        var again: [Bool] = []
+        let defaults = MemoryDefaults()
         var allowed: Set<Permission> = []
         var restarts = 0
         var starts = 0
@@ -14,8 +16,12 @@ struct SetupTests {
 
     private func model(_ calls: Calls) throws -> SetupModel {
         SetupModel(
-            setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" },
-            read: { calls.allowed.contains($0) }, request: { calls.requested.append($0) },
+            setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, defaults: calls.defaults,
+            read: { calls.allowed.contains($0) },
+            request: { permission, again in
+                calls.requested.append(permission)
+                calls.again.append(again)
+            },
             onRestart: { calls.restarts += 1 }, onStart: { calls.starts += 1 }
         )
     }
@@ -30,6 +36,11 @@ struct SetupTests {
 
         model.grantAccessibility()
         #expect(calls.requested == [.accessibility])
+        // One thing shows for a click: the question the first time, the list after that,
+        // also in a later launch.
+        #expect(calls.again == [false])
+        try self.model(calls).grantAccessibility()
+        #expect(calls.again == [false, true])
         calls.allowed = [.accessibility]
         model.refresh()
         #expect(model.accessibility == .ok)

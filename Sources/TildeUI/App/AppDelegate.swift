@@ -176,7 +176,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.updates = updates
         self.updateToast = updateToast
         let setupModel = SetupModel(
-            setup: setup, startShortcut: { HUDOnboarding.values(with: shortcuts)[HUDOnboarding.Value.startShortcut.rawValue] ?? "" },
+            setup: setup, startShortcut: { HUDOnboarding.values(with: shortcuts)[HUDOnboarding.Value.startShortcut.rawValue] ?? "" }, defaults: .standard,
             onResult: onResult, onRestart: SetupWindow.restartApp,
             onStart: { [weak self, controller] in
                 self?.setupWindow?.close()

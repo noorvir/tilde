@@ -60,7 +60,7 @@ enum Surfaces {
 
         case .setup:
             let setup = state.setup!
-            let model = SetupModel(setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, read: { $0 == .accessibility && setup.accessibility })
+            let model = SetupModel(setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, defaults: MemoryDefaults(), read: { $0 == .accessibility && setup.accessibility })
             if setup.asked {
                 model.grantScreenRecording()
             }

@@ -13,18 +13,28 @@ enum Permission {
         }
     }
 
-    /// Shows the question of macOS, which it shows one time only, and the permission's list
-    /// in System Settings.
-    func request() {
+    /// Shows the question of macOS, which puts Tilde in the permission's list and has its
+    /// own button to System Settings. macOS shows the one of Screen Recording one time only.
+    func ask() {
         switch self {
         case .screenRecording:
             CGRequestScreenCaptureAccess()
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
         case .accessibility:
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             AXIsProcessTrustedWithOptions(options)
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         }
+    }
+
+    /// Opens the permission's list in System Settings.
+    func openSettings() {
+        let pane = self == .screenRecording ? "Privacy_ScreenCapture" : "Privacy_Accessibility"
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!)
+    }
+
+    /// The question and the list at once, for a menu item, which shows nothing else.
+    func request() {
+        ask()
+        openSettings()
     }
 }
 
@@ -52,20 +62,27 @@ final class SetupModel: ObservableObject {
     /// The start shortcut as key caps, such as "⌃⌃".
     let startShortcut: () -> String
     private let read: (Permission) -> Bool
-    private let request: (Permission) -> Void
+    /// Shows one thing for a permission: the question of macOS the first time, and the
+    /// list in System Settings after that, when macOS may show no question again.
+    private let request: (Permission, _ again: Bool) -> Void
+    private let defaults: UserDefaults
+    /// The permissions that the user asked for from the checklist, by name.
+    static let askedKey = "SetupAskedPermissions"
     private let onResult: (InstallResult) -> Void
     private let onRestart: () -> Void
     private let onStart: () -> Void
 
     init(
         setup: AgentSetup, startShortcut: @escaping () -> String,
-        read: @escaping (Permission) -> Bool = \.isAllowed, request: @escaping (Permission) -> Void = { $0.request() },
+        defaults: UserDefaults, read: @escaping (Permission) -> Bool = \.isAllowed,
+        request: @escaping (Permission, Bool) -> Void = { permission, again in again ? permission.openSettings() : permission.ask() },
         onResult: @escaping (InstallResult) -> Void = { _ in }, onRestart: @escaping () -> Void = {}, onStart: @escaping () -> Void = {}
     ) {
         self.setup = setup
         self.startShortcut = startShortcut
         self.read = read
         self.request = request
+        self.defaults = defaults
         self.onResult = onResult
         self.onRestart = onRestart
         self.onStart = onStart
@@ -106,7 +123,7 @@ final class SetupModel: ObservableObject {
     }
 
     func grantAccessibility() {
-        request(.accessibility)
+        ask(for: .accessibility)
     }
 
     func grantScreenRecording() {
@@ -114,8 +131,17 @@ final class SetupModel: ObservableObject {
             onRestart()
             return
         }
-        request(.screenRecording)
+        ask(for: .screenRecording)
         askedForScreenRecording = true
+    }
+
+    private func ask(for permission: Permission) {
+        let name = String(describing: permission)
+        let asked = defaults.stringArray(forKey: Self.askedKey) ?? []
+        request(permission, asked.contains(name))
+        if !asked.contains(name) {
+            defaults.set(asked + [name], forKey: Self.askedKey)
+        }
     }
 
     func connectAgents() {
