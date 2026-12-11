@@ -1,6 +1,7 @@
 {
   "labels": {
     "offer": "New in {version}",
+    "welcome": "Welcome to Tilde",
     "takeTour": "Take the tour",
     "dismiss": "Dismiss",
     "progress": "{number} of {count}",
@@ -18,7 +19,7 @@
       {
         "anchor": "modes",
         "title": "Add a note",
-        "text": "Annotate is on. Click an element on the screen, type what must change, and press Return.",
+        "text": "Turn on Annotate. Click an element on the screen, type what must change, and press Return.",
         "advance": "noteSaved"
       },
       {

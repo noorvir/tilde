@@ -127,35 +127,47 @@ final class SetupModel: ObservableObject {
     }
 }
 
-/// The checklist as one card of Settings rows. Every row's status has the same width, so the
-/// buttons are one size and in one column.
+/// The checklist: Tilde's icon and a title over four rows, flat on the window, with no card.
+/// Every row's status has the same width, so the buttons are one size and in one column.
 struct SetupView: View {
     @ObservedObject var model: SetupModel
     @ObservedObject private var setup: AgentSetup
+    private let icon: NSImage
 
-    init(model: SetupModel) {
+    /// `icon`: the app's.
+    init(model: SetupModel, icon: NSImage = NSApp.applicationIconImage) {
         self.model = model
+        self.icon = icon
         setup = model.setup
     }
 
-    static let width: CGFloat = 520
+    static let width: CGFloat = 480
 
     var body: some View {
-        SettingsSection("Set up Tilde") {
+        VStack(spacing: 0) {
+            Image(nsImage: icon)
+                .resizable()
+                .frame(width: 72, height: 72)
+                .accessibilityHidden(true)
+            Text("Set up Tilde")
+                .font(.system(size: 20, weight: .semibold))
+                .padding(.top, 10)
+                .padding(.bottom, 18)
+
             row("Accessibility", "Element details in native apps", model.accessibility, model.grantAccessibility)
             SettingsDivider()
-            row("Screen Recording", "Screenshots of any app. macOS needs a restart of Tilde.", model.screenRecording, model.grantScreenRecording)
+            row("Screen Recording", "Screenshots of any app. Needs a restart of Tilde.", model.screenRecording, model.grantScreenRecording)
             SettingsDivider()
             row("Agents", model.agentNames, model.agents, model.connectAgents)
             SettingsDivider()
-            row("First session", "Press \(model.startShortcut()) in any app. A short walkthrough starts.", .action("Start"), model.start)
+            row("First session", "Press \(model.startShortcut()) in any app. The HUD offers a short tour.", .action("Start"), model.start)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 40)
-        .padding(.bottom, 24)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 20)
         .frame(width: Self.width)
-        .background(SettingsColors.content)
-        .ignoresSafeArea()
+        // The colour goes under the title bar too; the rows stay below it.
+        .background(SettingsColors.card.ignoresSafeArea())
         // The buttons of Settings.
         .buttonStyle(SettingsButtonStyle())
         .buttonBorderShape(.roundedRectangle(radius: 8))
@@ -241,6 +253,9 @@ final class SetupWindow: NSObject, NSWindowDelegate {
             contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false
         )
+        // The view is laid out below the title bar, which is part of the content here.
+        let titleBar = window.frame.height - window.contentLayoutRect.height
+        window.setContentSize(NSSize(width: hosting.fittingSize.width, height: hosting.fittingSize.height + titleBar))
         window.title = "Set up Tilde"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true

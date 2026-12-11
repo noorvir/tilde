@@ -8,13 +8,14 @@
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `labels.offer` | string | yes | Chip text. `{version}`: release version. |
+| `labels.welcome` | string | yes | Chip text on a new install, for the walkthrough. |
 | `labels.takeTour` | string | yes | Chip button that starts the tour. |
 | `labels.dismiss` | string | yes | Accessible name and tooltip of the chip's × button. |
 | `labels.progress` | string | yes | Step counter. `{number}`: step from 1. `{count}`: steps in the tour. |
 | `labels.skip` | string | yes | Button that ends the tour. |
 | `labels.next` | string | yes | Button to the next step. |
 | `labels.done` | string | yes | `next` on the last step. |
-| `welcome.steps[]` | array | no | Walkthrough of a new install: coach marks as `releases[].steps[]`, HUD anchors only. Starts by itself with the first session, one time. None: no walkthrough. |
+| `welcome.steps[]` | array | no | Walkthrough of a new install: coach marks as `releases[].steps[]`, HUD anchors only. Offered by the chip, one time. None: no walkthrough. |
 | `releases[]` | array | yes | Releases with a tour, any order. |
 | `releases[].version` | string | yes | Numbers and dots, e.g. `0.3.11`. Unique. |
 | `releases[].date` | string | no | Release day, `YYYY-MM-DD`. Shown in the changelog. |
@@ -76,7 +77,7 @@ Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 ## Rules
 
-- Walkthrough: new installs only. It is not in the changelog, has no offer, and goes on through modes and comments. A new install gets no release tour.
+- Walkthrough: new installs only. It is not in the changelog, and goes on through modes and comments. A new install gets no release tour.
 - Offered release: newest `version` not newer than the app's version, once per user.
 - Add a release: append an object to `releases`.
 - Release with an unknown anchor: never offered.

@@ -1,7 +1,6 @@
 @testable import TildeUI
 import TildeCore
 import TildeInstaller
-import TildeOnboarding
 import AppKit
 
 /// Fixed data for UI tests: sessions, drafts and generated screenshots that look the same on
@@ -34,9 +33,10 @@ enum Fixtures {
     /// or clipboard. Waits for the store's first update, which arrives on the next run loop
     /// pass and would otherwise reset the state a test sets.
     static func controller() async throws -> AnnotationController {
-        // A user who has had the walkthrough of a new install.
+        // A user who has had a session, with Annotate on: no new install, which starts with
+        // no mode and gets the walkthrough.
         let defaults = MemoryDefaults()
-        defaults.set(false, forKey: Onboarding.welcomeKey)
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
         let controller = AnnotationController(store: SessionStore(), browser: BrowserController(), archive: archive(), defaults: defaults)
         controller.wireframes.set(true)
         controller.sender.inbox = FileManager.default.temporaryDirectory.appendingPathComponent("tilde-inbox-\(UUID().uuidString)")

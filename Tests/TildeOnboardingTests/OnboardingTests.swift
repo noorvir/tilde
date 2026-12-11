@@ -19,7 +19,7 @@ struct OnboardingTests {
     }
 
     private static let labels = OnboardingContent.Labels(
-        offer: "New in {version}", takeTour: "Take the tour", dismiss: "Dismiss", progress: "{number} of {count}", skip: "Skip", next: "Next", done: "Done"
+        offer: "New in {version}", welcome: "Welcome", takeTour: "Take the tour", dismiss: "Dismiss", progress: "{number} of {count}", skip: "Skip", next: "Next", done: "Done"
     )
     private static let anchors: Set = ["control1", "control2", "control3"]
 
@@ -64,12 +64,13 @@ struct OnboardingTests {
 
     // MARK: - The walkthrough of a new install
 
-    /// A new install gets the walkthrough in place of an offer. The app starts it; its end
-    /// is kept, and it leaves no release in the history.
-    @Test func aNewInstallGetsTheWalkthroughOneTime() {
+    /// A new install is offered the walkthrough, by its own name. Its end is kept, and it
+    /// leaves no release in the history.
+    @Test func aNewInstallGetsTheWalkthroughOneTime() throws {
         let first = onboarding("0.3.11", isNewInstall: true, welcome: Self.welcome)
-        #expect(first.flow.welcomeWaits)
-        #expect(first.flow.offer(mayShow: true) == nil)
+        #expect(first.flow.isWelcome)
+        let offer = try #require(first.flow.offer(mayShow: true))
+        #expect(first.labels?.offer(of: offer, isWelcome: true) == "Welcome")
 
         first.send(.takeTour)
         #expect(first.flow.step?.step.title == "Welcome 1")
@@ -77,7 +78,7 @@ struct OnboardingTests {
         first.send(.next)
         first.send(.next)
         #expect(first.flow.phase == .idle)
-        #expect(!first.flow.welcomeWaits)
+        #expect(first.flow.offer(mayShow: true) == nil)
         #expect(SeenReleases(defaults: defaults).entries.map(\.reason) == [.installed])
 
         #expect(onboarding("0.3.11", welcome: Self.welcome).flow.phase == .idle)
@@ -91,13 +92,13 @@ struct OnboardingTests {
         let first = onboarding("0.3.11", isNewInstall: true, welcome: Self.welcome)
         first.send(.takeTour)
         first.send(.interrupt)
-        #expect(first.flow.welcomeWaits)
+        #expect(first.flow.offer(mayShow: true) != nil)
 
         let second = onboarding("0.3.11", welcome: Self.welcome)
-        #expect(second.flow.welcomeWaits)
+        #expect(second.flow.isWelcome && second.flow.offer(mayShow: true) != nil)
         second.send(.takeTour)
         second.send(.skip)
-        #expect(!onboarding("0.3.11", welcome: Self.welcome).flow.welcomeWaits)
+        #expect(onboarding("0.3.11", welcome: Self.welcome).flow.phase == .idle)
     }
 
     @Test func aUserFromBeforeTheWalkthroughGetsNone() {
@@ -292,7 +293,7 @@ struct OnboardingTests {
         let labels = content.labels
         #expect(labels.offer(of: content.releases[0]).contains(content.releases[0].version.description))
         #expect(labels.progress(number: 7, count: 9).contains("7") && labels.progress(number: 7, count: 9).contains("9"))
-        var texts = [labels.offer(of: content.releases[0]), labels.takeTour, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.next, labels.done]
+        var texts = [labels.offer(of: content.releases[0]), labels.offer(of: content.releases[0], isWelcome: true), labels.takeTour, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.next, labels.done]
         for release in content.releases {
             #expect(!(release.changes.isEmpty && release.improvements.isEmpty && release.fixes.isEmpty), "\(release.version)")
             #expect(release.dateText != nil, "\(release.version)")
@@ -321,7 +322,7 @@ struct OnboardingTests {
             #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance"]), "\(step.keys)")
         }
         let labels = try #require(json["labels"] as? [String: Any])
-        #expect(Set(labels.keys) == ["offer", "takeTour", "dismiss", "progress", "skip", "next", "done"])
+        #expect(Set(labels.keys) == ["offer", "welcome", "takeTour", "dismiss", "progress", "skip", "next", "done"])
         for release in try #require(json["releases"] as? [[String: Any]]) {
             #expect(Set(release.keys).isSubset(of: ["version", "date", "changelog", "changes", "improvements", "fixes", "steps", "page"]), "\(release.keys)")
             // A changelog that is no URL would decode as none.

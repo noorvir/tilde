@@ -858,18 +858,24 @@ struct UXSpecs {
     /// that one click. After Esc paused, a click in the app makes the session
     /// inactive: the app has the keys, also Esc, which does not end the session. Double Ctrl
     /// then resumes no mode: the HUD's keys choose it.
-    /// A new install opens its checklist, whose Start begins the first session. That session
-    /// shows the walkthrough's four coach marks, and a later launch shows neither.
+    /// A new install opens its checklist, whose Start begins the first session with no mode
+    /// on. The HUD offers the walkthrough, which the user takes: four coach marks. A later
+    /// launch shows neither.
     @Test func aNewInstallsFirstSessionWalksThroughTheCore() async throws {
         try await withApp(showsWelcome: true) { app in
             try await app.waitToSee("Set up Tilde")
             for row in ["Accessibility", "Screen Recording", "Agents", "First session"] {
                 try await app.waitToSee(row)
             }
-            #expect(try await !app.seen().contains { $0.name == "Annotating" })
+            #expect(try await !app.seen().contains { $0.name == "Paused" })
             try await app.press("Start")
             try await app.waitNotToSee("Set up Tilde", timeout: 5)
-            try await app.waitToSee("Annotating")
+            try await app.waitToSee("Paused")
+            #expect(try await !app.seen().contains { $0.name == "Annotating" })
+
+            try await app.waitToSee("Welcome to Tilde", timeout: 5)
+            #expect(try await !app.seen().contains { $0.name == "Start and switch away" })
+            try await app.press("Take the tour")
             let titles = ["Start and switch away", "Add a note", "Other modes", "Send to your agent"]
             for (index, title) in titles.enumerated() {
                 try await app.waitToSee(title, timeout: 5)
@@ -878,16 +884,15 @@ struct UXSpecs {
                 step(title)
             }
             try await app.waitNotToSee("Send to your agent", timeout: 5)
-            // The walkthrough left the session as it was.
-            try await app.waitToSee("Annotating")
+            try await app.waitToSee("Paused")
 
             app.quit()
             let later = try await TildeApp.relaunched(after: app)
             defer { later.quit() }
             try await later.doubleTap("control")
-            try await later.waitToSee("Annotating")
+            try await later.waitToSee("Paused")
             try await Task.sleep(for: .seconds(1))
-            #expect(try await !later.seen().contains { $0.name == "Start and switch away" || $0.name == "Set up Tilde" })
+            #expect(try await !later.seen().contains { ["Welcome to Tilde", "Set up Tilde"].contains($0.name) })
         }
     }
 

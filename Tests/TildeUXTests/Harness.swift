@@ -252,6 +252,8 @@ final class TildeApp {
         resetSettings()
         var defaults = defaults
         if !showsWelcome {
+            // A user who has had a session, with Annotate on.
+            defaults["LastMode"] = defaults["LastMode"] ?? "annotating"
             defaults["OnboardingWelcomePending"] = "NO"
             defaults["SetupPending"] = "NO"
         }

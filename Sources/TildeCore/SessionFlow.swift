@@ -143,11 +143,12 @@ public struct SessionFlow: Equatable, Sendable {
         case annotating, draw, wireframe
         case noMode = "none"
 
-        /// The mode to start in: the saved one, and annotation mode until one is saved. A
+        /// The mode to start in: the saved one, and no mode until one is saved, so a first
+        /// session takes no click that the user did not mean for it. A
         /// session in Tilde's browser starts with no mode, so the user can type an address
         /// and browse first.
         public init(saved: String?, inBrowser: Bool) {
-            let last = saved.flatMap(StartMode.init(rawValue:)) ?? .annotating
+            let last = saved.flatMap(StartMode.init(rawValue:)) ?? .noMode
             self = inBrowser ? .noMode : last
         }
 

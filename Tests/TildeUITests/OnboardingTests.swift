@@ -183,21 +183,24 @@ struct OnboardingTests {
         #expect(onboarding.model.seen.hasSeen(try #require(ReleaseVersion("0.3.12"))))
     }
 
-    /// On a new install the walkthrough starts by itself with the first session, which has
-    /// Annotate on. It goes on through the note, has no offer, and shows one time.
-    @Test func aNewInstallsFirstSessionShowsTheWalkthrough() async throws {
+    /// A new install's first session starts with no mode, and offers the walkthrough under
+    /// the HUD as a release's tour is offered. The tour goes on through Annotate and the
+    /// note, and shows one time.
+    @Test func aNewInstallsFirstSessionOffersTheWalkthrough() throws {
         let defaults = MemoryDefaults()
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
         let onboarding = controller.onboarding
+        show(.open(root))
+        #expect(onboarding.showsOffer)
+        #expect(onboarding.model.flow.isWelcome)
         #expect(onboarding.model.flow.step == nil)
 
-        show(.open(SessionFlow.Open()))
-        try await until { onboarding.model.flow.step?.number == 1 }
-        #expect(!onboarding.showsOffer)
+        onboarding.takeTour()
+        #expect(onboarding.model.flow.step?.number == 1)
         #expect(onboarding.model.flow.step?.count == 4)
-
         onboarding.model.send(.next)
-        show(.open(root))
+        // Annotate on does not end this tour.
+        show(.open(SessionFlow.Open()))
         onboarding.did(.noteSaved)
         #expect(onboarding.model.flow.step?.number == 3)
         onboarding.model.send(.next)
@@ -207,27 +210,29 @@ struct OnboardingTests {
 
         // A later launch: no walkthrough, and no tour of the release the install began at.
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
-        show(.open(SessionFlow.Open()))
-        await Fixtures.storeUpdated()
-        #expect(controller.onboarding.model.flow.phase == .idle)
+        show(.open(root))
+        #expect(!controller.onboarding.showsOffer)
     }
 
-    /// The walkthrough waits while a question is on show, and a session that closes in it
-    /// puts it back for the next one.
-    @Test func theWalkthroughWaitsForRoomAndComesBackAfterAClosedSession() async throws {
-        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
+    /// A session that closes in the walkthrough puts its offer back for the next one, and a
+    /// dismissed offer is gone.
+    @Test func theWalkthroughComesBackAfterAClosedSessionAndNotAfterDismiss() async throws {
+        let defaults = MemoryDefaults()
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
         let onboarding = controller.onboarding
-        var question = SessionFlow.Open()
-        question.question = .cancelSession
-        show(.open(question))
-        await Fixtures.storeUpdated()
-        #expect(onboarding.model.flow.welcomeWaits)
-
-        show(.open(SessionFlow.Open()))
-        try await until { onboarding.model.flow.step != nil }
+        show(.open(root))
+        onboarding.takeTour()
 
         controller.setStateForTesting(session: nil, drafts: [], mode: .idle)
-        try await until { onboarding.model.flow.welcomeWaits }
+        try await until { onboarding.model.flow.step == nil }
+        show(.open(root))
+        #expect(onboarding.showsOffer)
+
+        onboarding.model.send(.dismiss)
+        #expect(!onboarding.showsOffer)
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
+        show(.open(root))
+        #expect(!controller.onboarding.showsOffer)
     }
 
     /// A step's text names the shortcut that the user has set: the content file asks for it

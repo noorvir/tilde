@@ -91,7 +91,6 @@ final class HUDOnboarding {
             .receive(on: RunLoop.main)
             .sink { [weak self] in
                 self?.interruptTourOutsideRoot()
-                self?.startWelcome()
                 self?.reportSessionSwitch()
             }
     }
@@ -117,14 +116,6 @@ final class HUDOnboarding {
             controller?.openTourPage(page)
         }
         model.send(.takeTour)
-    }
-
-    /// The walkthrough of a new install starts by itself with the first session that has
-    /// room for it. A first session starts with Annotate on, which the walkthrough is about.
-    private func startWelcome() {
-        if model.flow.welcomeWaits, controller?.hasRoomForWelcome == true {
-            model.send(.takeTour)
-        }
     }
 
     /// A tour on the HUD needs the HUD's root. One with a page, and the walkthrough, go
@@ -308,17 +299,6 @@ extension AnnotationController {
     }
 }
 
-extension AnnotationController {
-    /// The floating pill is on screen with a session, in any mode, and with no question,
-    /// panel or note that a coach mark would cover.
-    var hasRoomForWelcome: Bool {
-        guard case .open(let open) = mode, session != nil, hud.isShown, !hud.isInBrowser else {
-            return false
-        }
-        return open.question == nil && open.panel == nil && notices.notice == nil && notices.pause == nil
-    }
-}
-
 /// The offer of a release's tour, under the HUD while it has room for it.
 struct HUDReleaseChip: View {
     @ObservedObject private var model: Onboarding
@@ -352,7 +332,7 @@ struct HUDReleaseChip: View {
     var body: some View {
         VStack(spacing: 0) {
             if isOut, let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
-                ReleaseChip(release: offer, labels: labels, chrome: HUDOnboarding.chrome) {
+                ReleaseChip(release: offer, isWelcome: model.flow.isWelcome, labels: labels, chrome: HUDOnboarding.chrome) {
                     withAnimation(Self.motion) { onboarding.takeTour() }
                 } onDismiss: {
                     withAnimation(Self.motion) { model.send(.dismiss) }

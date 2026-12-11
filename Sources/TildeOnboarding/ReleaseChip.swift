@@ -3,14 +3,15 @@ import SwiftUI
 /// The offer of a release's tour: a dot that pulses, the release's name, the tour's button
 /// and a dismiss button.
 public struct ReleaseChip: View {
-    let release: Release
+    let title: String
     let labels: OnboardingContent.Labels
     let chrome: OnboardingChrome
     let onTour: () -> Void
     let onDismiss: () -> Void
 
-    public init(release: Release, labels: OnboardingContent.Labels, chrome: OnboardingChrome, onTour: @escaping () -> Void, onDismiss: @escaping () -> Void) {
-        self.release = release
+    /// `isWelcome`: the offer is of the walkthrough of a new install.
+    public init(release: Release, isWelcome: Bool = false, labels: OnboardingContent.Labels, chrome: OnboardingChrome, onTour: @escaping () -> Void, onDismiss: @escaping () -> Void) {
+        title = labels.offer(of: release, isWelcome: isWelcome)
         self.labels = labels
         self.chrome = chrome
         self.onTour = onTour
@@ -22,7 +23,7 @@ public struct ReleaseChip: View {
             HStack(spacing: 2) {
                 HStack(spacing: 6) {
                     SonarDot(color: chrome.accent)
-                    Text(labels.offer(of: release))
+                    Text(title)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1)

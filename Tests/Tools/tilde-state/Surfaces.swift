@@ -64,7 +64,7 @@ enum Surfaces {
             if setup.asked {
                 model.grantScreenRecording()
             }
-            return try await hosted(SetupView(model: model), size: size)
+            return try await hosted(SetupView(model: model, icon: Fixtures.appIcon), size: size)
 
         case .canvas:
             return try await CanvasSurface.image(look: state.look?.value ?? WireframeLook(), chip: state.chip, isNested: state.nested == true, isGrouped: state.grouped == true, hasTexts: state.texts == true)
