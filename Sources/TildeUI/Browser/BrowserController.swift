@@ -674,7 +674,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         self.window = window
         window.contentView = NSHostingView(rootView: BrowserView(browser: self))
         // The frame the user last left wins, moved onto a screen if its display is gone and
-        // below the HUD's home; the first time, the window fills the height and half the width of the pointer's screen.
+        // below the HUD's home; the first time, the window has its default frame on the pointer's screen.
         let screens = NSScreen.screens.map(\.visibleFrame)
         if window.setFrameUsingName(Self.frameName) {
             window.setFrame(Self.belowHUD(Self.onScreen(window.frame, screens: screens), screens: screens), display: false)
@@ -686,16 +686,18 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         return window
     }
 
-    private static let frameName = "TildeBrowserWindow"
+    /// Frames saved under earlier names, from before the window had its place below the HUD,
+    /// do not apply.
+    private static let frameName = "TildeBrowserBelowHUD"
 
-    /// Half the width of a screen's visible area (at least the toolbar's width), centred,
-    /// and its height from a small margin at the bottom to below the HUD's home at the top.
+    /// 95% of the width of a screen's visible area (at least the toolbar's width), centred,
+    /// from below the HUD's home at the top to the same padding at the bottom as at the sides.
     nonisolated static func defaultFrame(in visible: CGRect) -> CGRect {
-        let margin: CGFloat = 8
-        let width = min(max((visible.width / 2).rounded(), BrowserMetrics.minWindowWidth), visible.width - 2 * margin)
+        let width = min(max((visible.width * 0.95).rounded(), BrowserMetrics.minWindowWidth), visible.width)
+        let padding = ((visible.width - width) / 2).rounded()
         return CGRect(
-            x: (visible.midX - width / 2).rounded(), y: visible.minY + margin, width: width,
-            height: visible.height - margin - BrowserMetrics.hudRoom
+            x: visible.minX + padding, y: visible.minY + padding, width: width,
+            height: visible.height - padding - BrowserMetrics.hudRoom
         )
     }
 

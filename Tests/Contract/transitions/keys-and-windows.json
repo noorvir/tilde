@@ -11,8 +11,8 @@
 {"name": "The pause double tap is the pause command during a session", "tapped": "option", "startKey": "control", "pauseKey": "option", "hasSession": true, "expect": {"doubleTapAction": "togglePause"}},
 {"name": "The HUD or the preview dropped with its centre within 40 pt of home snaps there", "dropCentre": [120, 130], "homeCentre": [100, 100], "expect": {"snapsHome": true}},
 {"name": "Dropped 40 pt or more from home, it stays where it was dropped", "dropCentre": [100, 140], "homeCentre": [100, 100], "expect": {"snapsHome": false}},
-{"name": "The browser first opens at half the width of the screen, centred, from the bottom to below the HUD", "visibleFrame": [0, 0, 2560, 1400], "expect": {"browserFrame": [640, 8, 1280, 1328]}},
-{"name": "On a small screen the browser is as wide as its toolbar needs", "visibleFrame": [0, 0, 800, 600], "expect": {"browserFrame": [184, 8, 432, 528]}},
+{"name": "The browser first opens at 95% of the width of the screen, centred, from below the HUD to the same padding at the bottom", "visibleFrame": [0, 0, 2560, 1400], "expect": {"browserFrame": [64, 64, 2432, 1272]}},
+{"name": "On a screen narrower than its toolbar needs, the browser is as wide as the screen", "visibleFrame": [0, 0, 420, 600], "expect": {"browserFrame": [0, 0, 420, 536]}},
 {"name": "The preview is never resized below 560 × 420", "previewSize": [300, 200], "room": [1700, 1000], "expect": {"previewSize": [560, 420]}},
 {"name": "The preview never grows past the room on its screen", "previewSize": [3000, 2000], "room": [1700, 1000], "expect": {"previewSize": [1700, 1000]}}
 ]
