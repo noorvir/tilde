@@ -858,11 +858,17 @@ struct UXSpecs {
     /// that one click. After Esc paused, a click in the app makes the session
     /// inactive: the app has the keys, also Esc, which does not end the session. Double Ctrl
     /// then resumes no mode: the HUD's keys choose it.
-    /// A new install: the first session shows the walkthrough's four coach marks, and a
-    /// later launch shows none.
+    /// A new install opens its checklist, whose Start begins the first session. That session
+    /// shows the walkthrough's four coach marks, and a later launch shows neither.
     @Test func aNewInstallsFirstSessionWalksThroughTheCore() async throws {
         try await withApp(showsWelcome: true) { app in
-            try await app.doubleTap("control")
+            try await app.waitToSee("Set up Tilde")
+            for row in ["Accessibility", "Screen Recording", "Agents", "First session"] {
+                try await app.waitToSee(row)
+            }
+            #expect(try await !app.seen().contains { $0.name == "Annotating" })
+            try await app.press("Start")
+            try await app.waitNotToSee("Set up Tilde", timeout: 5)
             try await app.waitToSee("Annotating")
             let titles = ["Start and switch away", "Add a note", "Other modes", "Send to your agent"]
             for (index, title) in titles.enumerated() {
@@ -881,7 +887,7 @@ struct UXSpecs {
             try await later.doubleTap("control")
             try await later.waitToSee("Annotating")
             try await Task.sleep(for: .seconds(1))
-            #expect(try await !later.seen().contains { $0.name == "Start and switch away" })
+            #expect(try await !later.seen().contains { $0.name == "Start and switch away" || $0.name == "Set up Tilde" })
         }
     }
 

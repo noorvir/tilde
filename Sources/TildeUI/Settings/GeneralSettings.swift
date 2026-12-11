@@ -31,6 +31,10 @@ struct GeneralSettings: View {
                 PermissionRow(title: "Accessibility", subtitle: "Element details in native apps", isAllowed: permissions.accessibility) {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
                 }
+                SettingsDivider()
+                SettingsRow(title: "Setup", subtitle: "Permissions, agents and the first session") {
+                    Button("Open", action: model.onOpenSetup)
+                }
             }
 
             SettingsSection("Connection") {

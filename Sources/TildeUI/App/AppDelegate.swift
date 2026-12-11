@@ -26,6 +26,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var serverState = ServerState(port: 7311)
     private var menu: StatusMenu?
     private var settings: SettingsWindow?
+    private var setupWindow: SetupWindow?
     private var toast: InstallToast?
     private var namePromptWindow: NamePromptWindow?
     private var restoreToast: RestoreToast?
@@ -174,9 +175,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak updates] isActive in updates?.isSessionActive = isActive }
         self.updates = updates
         self.updateToast = updateToast
+        let setupModel = SetupModel(
+            setup: setup, startShortcut: { HUDOnboarding.values(with: shortcuts)[HUDOnboarding.Value.startShortcut.rawValue] ?? "" },
+            onResult: onResult, onRestart: SetupWindow.restartApp,
+            onStart: { [weak self, controller] in
+                self?.setupWindow?.close()
+                controller.startLocal()
+            }
+        )
+        let setupWindow = SetupWindow(model: setupModel, defaults: .standard)
+        self.setupWindow = setupWindow
         let model = SettingsModel(
             setup: setup, wireframes: controller.wireframes, shortcuts: shortcuts, browser: browser, history: history, server: serverState, updates: updates, version: version,
-            onResult: onResult, onResetHUD: { [controller] in controller.hud.resetPosition() }
+            onResult: onResult, onResetHUD: { [controller] in controller.hud.resetPosition() }, onOpenSetup: { setupWindow.show() }
         )
         let settings = SettingsWindow(model: model)
         controller.clientIcon = { setup.icon(forClient: $0) }
@@ -194,28 +205,26 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         updates.start()
         offerUnfinishedSession()
 
-        // A launch shows no prompt and takes no picture of the screen: the permissions are
-        // asked for when the first session starts, which needs them.
-        permissionRequest = controller.$session.compactMap { $0 }.first().sink { _ in
-            Self.askForPermissions()
+        // A new install starts at its checklist: the permissions, the agents, the first session.
+        if SetupModel.isPending(in: .standard) {
+            setupWindow.show()
         }
-    }
-
-    /// Asks for Screen Recording and Accessibility where Tilde does not have them.
-    private static func askForPermissions() {
-        if ScreenCapture.isAllowed {
-            // macOS asks the user to confirm direct screen capture from time to time; a tiny
-            // capture at the session's start shows that consent now instead of in the middle
-            // of a note.
-            Task {
-                _ = await ScreenCapture.png(of: CGRect(x: 0, y: 0, width: 1, height: 1), outline: nil, keeping: [], maxSide: 1024)
+        // A launch shows no question of macOS and takes no picture of the screen. The first
+        // session needs the permissions: with one missing, it opens the checklist, one time
+        // in a launch, and not after the user closed it.
+        permissionRequest = controller.$session.compactMap { $0 }.first().sink { [weak setupWindow] _ in
+            if ScreenCapture.isAllowed {
+                // macOS asks the user to confirm direct screen capture from time to time; a
+                // tiny capture at the session's start shows that consent now instead of in
+                // the middle of a note.
+                Task {
+                    _ = await ScreenCapture.png(of: CGRect(x: 0, y: 0, width: 1, height: 1), outline: nil, keeping: [], maxSide: 1024)
+                }
             }
-        } else {
-            CGRequestScreenCaptureAccess()
-        }
-        if !AXIsProcessTrusted() {
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            AXIsProcessTrustedWithOptions(options)
+            let hasAll = ScreenCapture.isAllowed && AXIsProcessTrusted()
+            if !hasAll, setupWindow?.wasDismissed == false {
+                setupWindow?.show()
+            }
         }
     }
 

@@ -1,0 +1,253 @@
+import AppKit
+import SwiftUI
+import TildeInstaller
+
+/// A permission of macOS that Tilde needs.
+enum Permission {
+    case screenRecording, accessibility
+
+    var isAllowed: Bool {
+        switch self {
+        case .screenRecording: ScreenCapture.isAllowed
+        case .accessibility: AXIsProcessTrusted()
+        }
+    }
+
+    /// Shows the question of macOS, which it shows one time only, and the permission's list
+    /// in System Settings.
+    func request() {
+        switch self {
+        case .screenRecording:
+            CGRequestScreenCaptureAccess()
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+        case .accessibility:
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            AXIsProcessTrustedWithOptions(options)
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        }
+    }
+}
+
+/// The checklist of a new install: the two permissions, the agents and the first session.
+/// macOS asks for nothing until the user presses a row's button.
+@MainActor
+final class SetupModel: ObservableObject {
+    /// True from a new install until the user starts the first session from the checklist,
+    /// or closes it. Tilde opens the checklist at launch while it is true.
+    static let pendingKey = "SetupPending"
+
+    /// Marks a new install, which has no saved mode, as one that has the checklist to do.
+    static func isPending(in defaults: UserDefaults) -> Bool {
+        if defaults.object(forKey: "LastMode") == nil, defaults.object(forKey: pendingKey) == nil {
+            defaults.set(true, forKey: pendingKey)
+        }
+        return defaults.bool(forKey: pendingKey)
+    }
+
+    @Published private(set) var isAllowed: [Permission: Bool] = [:]
+    /// The user asked for Screen Recording in this launch. macOS gives it to an app only
+    /// from its next start, so the row then offers the restart.
+    @Published private(set) var askedForScreenRecording = false
+    let setup: AgentSetup
+    /// The start shortcut as key caps, such as "⌃⌃".
+    let startShortcut: () -> String
+    private let read: (Permission) -> Bool
+    private let request: (Permission) -> Void
+    private let onResult: (InstallResult) -> Void
+    private let onRestart: () -> Void
+    private let onStart: () -> Void
+
+    init(
+        setup: AgentSetup, startShortcut: @escaping () -> String,
+        read: @escaping (Permission) -> Bool = \.isAllowed, request: @escaping (Permission) -> Void = { $0.request() },
+        onResult: @escaping (InstallResult) -> Void = { _ in }, onRestart: @escaping () -> Void = {}, onStart: @escaping () -> Void = {}
+    ) {
+        self.setup = setup
+        self.startShortcut = startShortcut
+        self.read = read
+        self.request = request
+        self.onResult = onResult
+        self.onRestart = onRestart
+        self.onStart = onStart
+        refresh()
+    }
+
+    /// Reads the permissions again: macOS does not say when the user changes one.
+    func refresh() {
+        let now: [Permission: Bool] = [.screenRecording: read(.screenRecording), .accessibility: read(.accessibility)]
+        if now != isAllowed {
+            isAllowed = now
+        }
+    }
+
+    var accessibility: SetupState {
+        isAllowed[.accessibility] == true ? .ok : .action("Grant")
+    }
+
+    var screenRecording: SetupState {
+        if isAllowed[.screenRecording] == true {
+            return .ok
+        }
+        return .action(askedForScreenRecording ? "Restart" : "Grant")
+    }
+
+    /// Done when one agent app has Tilde; the user can go on without.
+    var agents: SetupState {
+        let rows = setup.foundRows
+        if rows.isEmpty {
+            return .notApplicable("None found")
+        }
+        return rows.contains { setup.status(of: $0) == .installed } ? .ok : .action("Connect")
+    }
+
+    var agentNames: String {
+        let names = setup.foundRows.map(\.name)
+        return names.isEmpty ? "No agent apps on this Mac" : names.joined(separator: ", ")
+    }
+
+    func grantAccessibility() {
+        request(.accessibility)
+    }
+
+    func grantScreenRecording() {
+        if askedForScreenRecording {
+            onRestart()
+            return
+        }
+        request(.screenRecording)
+        askedForScreenRecording = true
+    }
+
+    func connectAgents() {
+        onResult(setup.install(setup.foundRows))
+    }
+
+    func start() {
+        onStart()
+    }
+}
+
+/// The checklist as one card of Settings rows. Every row's status has the same width, so the
+/// buttons are one size and in one column.
+struct SetupView: View {
+    @ObservedObject var model: SetupModel
+    @ObservedObject private var setup: AgentSetup
+
+    init(model: SetupModel) {
+        self.model = model
+        setup = model.setup
+    }
+
+    static let width: CGFloat = 520
+
+    var body: some View {
+        SettingsSection("Set up Tilde") {
+            row("Accessibility", "Element details in native apps", model.accessibility, model.grantAccessibility)
+            SettingsDivider()
+            row("Screen Recording", "Screenshots of any app. macOS needs a restart of Tilde.", model.screenRecording, model.grantScreenRecording)
+            SettingsDivider()
+            row("Agents", model.agentNames, model.agents, model.connectAgents)
+            SettingsDivider()
+            row("First session", "Press \(model.startShortcut()) in any app. A short walkthrough starts.", .action("Start"), model.start)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 40)
+        .padding(.bottom, 24)
+        .frame(width: Self.width)
+        .background(SettingsColors.content)
+        .ignoresSafeArea()
+        // The buttons of Settings.
+        .buttonStyle(SettingsButtonStyle())
+        .buttonBorderShape(.roundedRectangle(radius: 8))
+        .controlSize(.large)
+        .task {
+            await setup.load()
+            while !Task.isCancelled {
+                model.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func row(_ title: String, _ subtitle: String, _ state: SetupState, _ action: @escaping () -> Void) -> some View {
+        SettingsRow(title: title, subtitle: subtitle) {
+            status(state, action)
+                .frame(width: 88)
+        }
+    }
+
+    @ViewBuilder
+    private func status(_ state: SetupState, _ action: @escaping () -> Void) -> some View {
+        switch state {
+        case .action(let title):
+            Button(action: action) {
+                Text(title)
+                    .frame(maxWidth: .infinity)
+            }
+        case .ok, .error, .notApplicable:
+            SetupStatus(state: state, action: action)
+        }
+    }
+}
+
+/// The window of the checklist.
+@MainActor
+final class SetupWindow: NSObject, NSWindowDelegate {
+    private let model: SetupModel
+    private let defaults: UserDefaults
+    private var window: NSWindow?
+    /// The user closed the checklist or started the first session from it in this launch:
+    /// it does not open by itself again before the next launch.
+    private(set) var wasDismissed = false
+
+    init(model: SetupModel, defaults: UserDefaults) {
+        self.model = model
+        self.defaults = defaults
+    }
+
+    func show() {
+        let window = self.window ?? makeWindow()
+        self.window = window
+        model.refresh()
+        NSApp.setActivationPolicy(.regular)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func close() {
+        window?.close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        wasDismissed = true
+        defaults.set(false, forKey: SetupModel.pendingKey)
+        NSApp.titledWindowWillClose(window)
+    }
+
+    /// Starts Tilde again, for the permission that macOS gives only to a new process. The
+    /// checklist stays to do, so the new process opens it.
+    static func restartApp() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "sleep 0.5; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        try? task.run()
+        NSApp.terminate(nil)
+    }
+
+    private func makeWindow() -> NSWindow {
+        let hosting = NSHostingView(rootView: SetupView(model: model))
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
+            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false
+        )
+        window.title = "Set up Tilde"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.contentView = hosting
+        window.center()
+        return window
+    }
+}

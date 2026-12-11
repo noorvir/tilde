@@ -237,14 +237,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func openScreenRecordingSettings() {
-        CGRequestScreenCaptureAccess()
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+        Permission.screenRecording.request()
     }
 
     @objc private func openAccessibilitySettings() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        AXIsProcessTrustedWithOptions(options)
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        Permission.accessibility.request()
     }
 
     // MARK: - Actions

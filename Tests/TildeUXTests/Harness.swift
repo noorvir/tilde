@@ -240,8 +240,9 @@ final class TildeApp {
         waitForExit(task)
     }
 
-    /// Fresh settings and sessions, as on a new Mac, with `defaults` set. The walkthrough of
-    /// a new install shows only with `showsWelcome`: its coach marks would cover a spec's targets.
+    /// Fresh settings and sessions, as on a new Mac, with `defaults` set. The checklist and
+    /// the walkthrough of a new install show only with `showsWelcome`: they would cover a
+    /// spec's targets.
     static func launched(defaults: [String: String] = [:], showsWelcome: Bool = false) async throws -> TildeApp {
         // A macOS question, such as the screen capture one, would take the spec's clicks; the
         // specs never answer it.
@@ -252,6 +253,7 @@ final class TildeApp {
         var defaults = defaults
         if !showsWelcome {
             defaults["OnboardingWelcomePending"] = "NO"
+            defaults["SetupPending"] = "NO"
         }
         for (key, value) in defaults {
             let task = Process()

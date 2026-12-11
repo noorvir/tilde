@@ -58,6 +58,14 @@ enum Surfaces {
             model.wireframes.set(state.wireframes ?? false)
             return try await hosted(SettingsView(model: model), size: size)
 
+        case .setup:
+            let setup = state.setup!
+            let model = SetupModel(setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, read: { $0 == .accessibility && setup.accessibility })
+            if setup.asked {
+                model.grantScreenRecording()
+            }
+            return try await hosted(SetupView(model: model), size: size)
+
         case .canvas:
             return try await CanvasSurface.image(look: state.look?.value ?? WireframeLook(), chip: state.chip, isNested: state.nested == true, isGrouped: state.grouped == true, hasTexts: state.texts == true)
 
