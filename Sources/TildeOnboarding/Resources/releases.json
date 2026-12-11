@@ -14,12 +14,12 @@
       "date": "2026-12-11",
       "changes": [
         {
-          "title": "Tilde's browser below the HUD",
-          "text": "The browser opens below the HUD and keeps its tabs. Press {startShortcut} to hide it with the session. Press it again to show it."
+          "title": "Tilde Browser",
+          "text": "A browser in Tilde, where you pick exact page elements. It opens below the HUD and keeps your tabs. Press {startShortcut} to hide it, and again to show it."
         },
         {
-          "title": "Logins without Full Disk Access",
-          "text": "To import logins, choose the browser's folder one time. Tilde asks for Full Disk Access only when that does not work."
+          "title": "Import your logins",
+          "text": "Import the logins of your browser, so pages open signed in. You choose the browser's folder one time."
         }
       ],
       "improvements": [
@@ -44,6 +44,11 @@
           "title": "Write a note",
           "text": "Type what must change. Then press Return.",
           "advance": "noteSaved"
+        },
+        {
+          "anchor": "loginImport",
+          "title": "Import your logins",
+          "text": "Pages open signed in. Click Import and choose your browser."
         },
         {
           "anchor": "hud",

@@ -133,10 +133,10 @@ struct OnboardingTests {
     @Test func theContentFileNamesOnlyControlsOfTheHUDAndItsREADMEListsThemAll() throws {
         let content = try #require(OnboardingContent.bundled)
         for step in content.releases.flatMap(\.steps) {
-            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil || HUDOnboarding.PageAnchor(rawValue: step.anchor) != nil, "\(step.anchor)")
+            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil || HUDOnboarding.BrowserAnchor(rawValue: step.anchor) != nil, "\(step.anchor)")
         }
         // A step that points at a page has a page to open.
-        for release in content.releases where release.steps.contains(where: { HUDOnboarding.PageAnchor(rawValue: $0.anchor) != nil }) {
+        for release in content.releases where release.steps.contains(where: { HUDOnboarding.BrowserAnchor(rawValue: $0.anchor) != nil }) {
             #expect(release.page != nil, "\(release.version)")
         }
 
@@ -167,9 +167,12 @@ struct OnboardingTests {
         #expect(onboarding.model.flow.step?.number == 2)
         onboarding.did(.noteSaved)
         #expect(onboarding.model.flow.step?.number == 3)
-        // Out of order, an action does nothing.
+        // Out of order, an action does nothing. The login import's step has Next only.
         onboarding.did(.commentOpened)
+        onboarding.did(.sessionActive)
         #expect(onboarding.model.flow.step?.number == 3)
+        onboarding.model.send(.next)
+        #expect(onboarding.model.flow.step?.number == 4)
         onboarding.did(.sessionActive)
         #expect(onboarding.model.flow.step == nil)
         #expect(onboarding.model.seen.hasSeen(try #require(ReleaseVersion("0.3.12"))))

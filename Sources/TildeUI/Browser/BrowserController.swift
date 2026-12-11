@@ -162,11 +162,21 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         return window.convertToScreen(webView.convert(webView.bounds, to: nil))
     }
 
-    /// Where a tour's place on the page is on screen, in AppKit coordinates; nil while the
-    /// page does not show it.
-    func screenFrame(of anchor: HUDOnboarding.PageAnchor) async -> CGRect? {
+    /// The Import button of the login import bar, in the window's content with the origin at
+    /// its top left; nil while the bar does not show.
+    var loginImportFrame: CGRect?
+
+    /// Where a tour's place in the browser is on screen, in AppKit coordinates; nil while the
+    /// browser does not show it.
+    func screenFrame(of anchor: HUDOnboarding.BrowserAnchor) async -> CGRect? {
         let script: String
         switch anchor {
+        case .loginImport:
+            // The hosting view's space is the content's, with the origin at its top left.
+            guard let frame = loginImportFrame, let window, window.isVisible, let content = window.contentView else {
+                return nil
+            }
+            return window.convertToScreen(content.convert(frame, to: nil))
         case .pageHeading:
             // The heading's text, not its block, which is as wide as the page.
             script = """

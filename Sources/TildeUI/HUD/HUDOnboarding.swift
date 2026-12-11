@@ -22,9 +22,12 @@ final class HUDOnboarding {
     }
 
     /// What a step of a tour with a page can point at in Tilde's browser.
-    enum PageAnchor: String, CaseIterable {
+    enum BrowserAnchor: String, CaseIterable {
         /// The text of the page's first heading.
         case pageHeading
+        /// The Import button of the bar that offers the login import. A user who has
+        /// imported, or turned the offer off, has no such bar: the tour leaves the step out.
+        case loginImport
     }
 
     /// A value that a step's text can ask for by name, as `{startShortcut}`.
@@ -74,7 +77,7 @@ final class HUDOnboarding {
         let bundleVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         // A user who has had a session on screen has a mode saved.
         let isNewInstall = defaults.object(forKey: "LastMode") == nil
-        let anchors = Set(Anchor.allCases.map(\.rawValue) + PageAnchor.allCases.map(\.rawValue))
+        let anchors = Set(Anchor.allCases.map(\.rawValue) + BrowserAnchor.allCases.map(\.rawValue))
         model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, defaults: defaults)
 
         // A tour runs only while the HUD has room for it.
@@ -163,33 +166,44 @@ final class HUDOnboarding {
         panel.show(coachMark.view, frame: coachMark.frame)
     }
 
-    /// Where the step's place on the page is on screen; nil until the page has it.
+    /// Where the step's place in the browser is on screen; nil until the browser has it.
     private var pageTarget: NSRect?
-    private var pageWatch: Task<Void, Never>?
+    private var pageWatch: (anchor: BrowserAnchor, task: Task<Void, Never>)?
 
-    /// While a step points at the page, asks the page where that place is, again and again:
-    /// the page loads, scrolls and moves with its window.
+    /// While a step points into the browser, asks the browser where that place is, again and
+    /// again: the page loads, scrolls and moves with its window.
     private func followPage(beside hud: NSWindow) {
-        let anchor = model.flow.step.flatMap { PageAnchor(rawValue: $0.step.anchor) }
+        let anchor = model.flow.step.flatMap { BrowserAnchor(rawValue: $0.step.anchor) }
+        guard anchor != pageWatch?.anchor else {
+            return
+        }
+        pageWatch?.task.cancel()
+        pageWatch = nil
+        pageTarget = nil
         guard let anchor else {
-            pageWatch?.cancel()
-            pageWatch = nil
-            pageTarget = nil
             return
         }
-        guard pageWatch == nil else {
-            return
-        }
-        pageWatch = Task { [weak self, weak hud] in
+        let task = Task { [weak self, weak hud] in
+            var isFirst = true
             while !Task.isCancelled, let self, let hud {
                 let target = await self.controller?.browser.screenFrame(of: anchor)
-                if !Task.isCancelled, target != self.pageTarget {
+                guard !Task.isCancelled else {
+                    return
+                }
+                // The login import is offered from the step's start, or not at all.
+                if isFirst, target == nil, anchor == .loginImport {
+                    self.model.send(.next)
+                    return
+                }
+                isFirst = false
+                if target != self.pageTarget {
                     self.pageTarget = target
                     self.placeTour(beside: hud)
                 }
                 try? await Task.sleep(for: .milliseconds(200))
             }
         }
+        pageWatch = (anchor, task)
     }
 
     /// A coach mark placed beside the HUD.
@@ -239,7 +253,7 @@ final class HUDOnboarding {
     /// top to bottom, so the arrow touches the pill's edge. A control that is not laid out
     /// gives the pill.
     private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
-        if PageAnchor(rawValue: step.anchor) != nil {
+        if BrowserAnchor(rawValue: step.anchor) != nil {
             return pageTarget
         }
         guard let pill = anchors.frames[Anchor.hud.rawValue] else {

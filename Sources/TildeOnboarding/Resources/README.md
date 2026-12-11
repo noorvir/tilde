@@ -22,7 +22,7 @@
 | `releases[].improvements[]` | array | no | Short sentences under "Improvements" in the changelog. |
 | `releases[].fixes[]` | array | no | Short sentences under "Fixes" in the changelog. |
 | `releases[].steps[]` | array | no | Coach marks in tour order. None: the release has no tour and is not offered. |
-| `releases[].page` | string | no | URL that "Take the tour" opens in Tilde's browser, with Annotate on. Needed for a step with a page anchor. A tour with a page goes on through modes and comments. |
+| `releases[].page` | string | no | URL that "Take the tour" opens in Tilde's browser, with Annotate on. Needed for a step with a browser anchor. A tour with a page goes on through modes and comments. |
 | `releases[].steps[].anchor` | string | yes | Element the arrow points at. One of the names below. |
 | `releases[].steps[].title` | string | yes | Bold first line. |
 | `releases[].steps[].text` | string | yes | Body. One or two short sentences. |
@@ -40,13 +40,16 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
 
-## Page anchors
+## Browser anchors
 
-| Name | Element of the release's `page` |
+For a release with a `page`.
+
+| Name | Element in Tilde's browser |
 | --- | --- |
-| `pageHeading` | Text of the first heading (`h1`). |
+| `pageHeading` | Text of the page's first heading (`h1`). |
+| `loginImport` | Import button of the login import bar. No bar (logins imported, or offer off): the tour leaves the step out. |
 
-Defined in `HUDOnboarding.PageAnchor`. A new anchor needs a code change there.
+Defined in `HUDOnboarding.BrowserAnchor`. A new anchor needs a code change there.
 
 ## Values
 
