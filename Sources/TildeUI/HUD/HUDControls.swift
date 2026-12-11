@@ -72,7 +72,6 @@ struct HUDButtonChrome: ViewModifier {
     /// At the ends of the label, in the regular pill's points: none for an icon alone.
     var padding: CGFloat = 0
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.isHUDEmbedded) private var isHUDEmbedded
     @Environment(\.pillSize) private var pillSize
     @State private var isHovered = false
 
@@ -82,7 +81,7 @@ struct HUDButtonChrome: ViewModifier {
             .padding(.horizontal, pillSize.scaled(padding))
             .frame(minWidth: size ?? pillSize.buttonSize, minHeight: size ?? pillSize.buttonSize)
             .frame(width: width)
-            .background(RoundedRectangle(cornerRadius: pillSize.scaled(isHUDEmbedded ? 8 : 9)).fill(background))
+            .background(RoundedRectangle(cornerRadius: pillSize.scaled(9)).fill(background))
             .contentShape(Rectangle())
             .onHover { isHovered = $0 }
     }
@@ -160,7 +159,6 @@ struct SendButton: View {
     let copies: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.isHUDEmbedded) private var isHUDEmbedded
 
     var body: some View {
         Button(action: action) {
@@ -173,7 +171,7 @@ struct SendButton: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(height: 28)
-            .background(HUDShape(height: 28, isHUDEmbedded: isHUDEmbedded).fill(Color.tildeBlue))
+            .background(Capsule().fill(Color.tildeBlue))
             .opacity(isEnabled ? 1 : 0.4)
         }
         .buttonStyle(.plain)
@@ -215,7 +213,6 @@ struct ToastLabel: View {
 
 /// A text button for the pill's confirm state; destructive ones are red like Delete.
 struct PillTextButton: View {
-    @Environment(\.isHUDEmbedded) private var isHUDEmbedded
     @Environment(\.pillSize) private var pillSize
     let title: String
     /// A small key cap after the title, such as "esc", for the key that does the same.
@@ -236,7 +233,7 @@ struct PillTextButton: View {
                 .foregroundStyle(isDestructive ? Color.red : .white.opacity(0.9))
                 .padding(.horizontal, pillSize.scaled(12))
                 .frame(height: pillSize.scaled(28))
-                .background(HUDShape(height: pillSize.scaled(28), isHUDEmbedded: isHUDEmbedded).fill(background))
+                .background(Capsule().fill(background))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -272,28 +269,6 @@ struct KeyHint: View {
         .padding(.horizontal, pillSize.scaled(4))
         .frame(minWidth: pillSize.scaled(18), minHeight: pillSize.scaled(16), maxHeight: pillSize.scaled(16))
         .background(RoundedRectangle(cornerRadius: pillSize.scaled(4)).fill(.foreground.opacity(0.15)))
-    }
-}
-
-private struct HUDEmbeddedKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// The HUD is on the browser's toolbar, so its controls use the toolbar's corners.
-    var isHUDEmbedded: Bool {
-        get { self[HUDEmbeddedKey.self] }
-        set { self[HUDEmbeddedKey.self] = newValue }
-    }
-}
-
-/// A pill control's shape: round ends in the floating HUD, the toolbar's corners on it.
-private struct HUDShape: Shape {
-    let height: CGFloat
-    let isHUDEmbedded: Bool
-
-    func path(in rect: CGRect) -> Path {
-        RoundedRectangle(cornerRadius: isHUDEmbedded ? 8 : height / 2).path(in: rect)
     }
 }
 

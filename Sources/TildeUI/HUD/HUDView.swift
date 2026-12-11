@@ -20,9 +20,6 @@ struct HUDView: View {
     @ObservedObject private var savedVideos: SavedVideos
     /// What Record records, which the controller reads for the source's name.
     @ObservedObject private var scope: SessionScope
-    /// In the toolbar of Tilde's browser instead of the floating panel: the pill alone, which
-    /// does not move, and tooltips drawn by the browser.
-    let isEmbedded: Bool
     /// Called when a drag of the pill moves.
     let onDrag: () -> Void
     /// Reports the frame of the visible content in the window, top-left origin.
@@ -31,7 +28,7 @@ struct HUDView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
-        controller: AnnotationController, isEmbedded: Bool = false, onDrag: @escaping () -> Void = {},
+        controller: AnnotationController, onDrag: @escaping () -> Void = {},
         onContentFrame: @escaping (CGRect) -> Void = { _ in }
     ) {
         self.controller = controller
@@ -43,19 +40,12 @@ struct HUDView: View {
         browserOffer = controller.browserOffer
         savedVideos = controller.savedVideos
         scope = controller.scope
-        self.isEmbedded = isEmbedded
         self.onDrag = onDrag
         self.onContentFrame = onContentFrame
     }
 
     var body: some View {
-        Group {
-            if isEmbedded {
-                pill
-            } else {
-                floating
-            }
-        }
+        floating
         // An inactive session: the HUD is grey. A press on it makes the session active
         // before its button acts (`AnnotationController.hudPressed`).
         .saturation(controller.isInactive ? 0 : 1)
@@ -64,12 +54,9 @@ struct HUDView: View {
 
     private var floating: some View {
         VStack(spacing: HUDAccessory.gap) {
-            // In Tilde's browser the main bar is on the toolbar, below the canvas.
-            if !hud.isInBrowser {
-                // Its own width, also above a wider accessory picker.
-                pill
-                    .fixedSize()
-            }
+            // Its own width, also above a wider accessory picker.
+            floatingPill
+                .fixedSize()
             if hud.isShown, let video = savedVideos.saved {
                 SavedVideoToast(video: video)
                     .transition(Self.zoom)
@@ -156,23 +143,7 @@ struct HUDView: View {
         controller.sentConfirmation != nil
     }
 
-    /// The pill's content width, the same in every state; embedded, the same without the
-    /// pill's insets.
-    static let embeddedWidth = width - 2 * PillMetrics.endInset
-
-    @ViewBuilder
-    private var pill: some View {
-        if isEmbedded {
-            pillContent
-                .frame(minWidth: isConfirmingSend ? nil : Self.embeddedWidth, minHeight: 30, maxHeight: 30)
-                .environment(\.isHUDEmbedded, true)
-        } else {
-            floatingPill
-        }
-    }
-
-    /// The pill's content on the browser's toolbar: no capsule, and controls with the
-    /// toolbar's corners.
+    /// What the pill shows.
     private var pillContent: some View {
         HStack(spacing: 4) {
             if let confirmation = controller.sentConfirmation {

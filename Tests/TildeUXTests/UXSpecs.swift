@@ -77,6 +77,19 @@ struct UXSpecs {
             #expect(try await app.focus().frontmost == app.pid, "a pause in Tilde's browser brought another app forward")
             try await annotate(app)
 
+            // The start shortcut hides the browser with its session, and the app behind comes
+            // forward; again, and the browser is back with its page and the mode on.
+            try await app.waitToSee("Annotating")
+            try await app.doubleTap("control")
+            try await app.waitNotToSee("Welcome page")
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(try await app.focus().frontmost != app.pid, "Tilde stayed in front with its browser hidden")
+            try await app.doubleTap("control")
+            try await app.waitToSee("Welcome page")
+            try await app.waitToSee("Annotating")
+            #expect(try await app.focus().frontmost == app.pid, "the browser came back behind another app")
+            step("browser hidden and shown")
+
             // With the hold key down, a click reaches the page while annotating.
             try await app.hold("option", down: true)
             try await app.clickText("Other page")
@@ -98,8 +111,9 @@ struct UXSpecs {
     }
 
     /// The user's pages are tabs of Tilde's browser: ⌘T opens one with the keyboard in the
-    /// address field and ⌘W closes it; an agent's page opens in a new tab and the user's page
-    /// stays; and a note shows on its own page's tab only.
+    /// address field and ⌘W closes it; the browser closes with the session and keeps its tabs;
+    /// an agent's page opens in a new tab and the user's page stays; and a note shows on its
+    /// own page's tab only.
     @Test func aNoteShowsOnlyOnItsPagesTabAndAnAgentsPageOpensInANewTab() async throws {
         let page = try TestPage()
         defer { page.stop() }
@@ -132,11 +146,12 @@ struct UXSpecs {
             #expect(try await !app.seen().contains { $0.name == "Other" && $0.role == "AXButton" })
             step("second tab opened and closed")
 
-            // The user's session ends and the browser stays. An agent's page opens in a new
-            // tab, in front, and the user's page keeps its tab.
+            // The browser closes with the user's session and keeps its tabs. An agent's page
+            // opens in a new tab, in front, and the user's page has its tab again.
             try await app.press("Close")
             try await app.waitNotToSee("Paused")
-            try await app.waitToSee("Welcome page")
+            try await app.waitNotToSee("Welcome page")
+            #expect(try await !app.seen().contains { $0.name == "New Tab" && $0.role == "AXButton" })
             let agent = try await MCPAgent(port: app.port, name: "codex-mcp-client")
             _ = try await agent.call("start_annotation", ["url": page.url + "other.html", "wait_seconds": 0])
             try await app.waitToSee("Other page heading", timeout: 20)
@@ -199,10 +214,18 @@ struct UXSpecs {
             try await app.waitNotToSee("add")
             try await app.waitToSee("Open in Tilde's browser")
 
-            // Tilde's browser opens the same page and runs it, with Safari gone.
+            // With a comment open, which made Tilde the app in front: Tilde's browser opens the
+            // same page and stays in front of Safari.
+            try await app.click(at: CGPoint(x: heading.frame.midX, y: heading.frame.midY))
+            try await app.waitToSee("add")
             try await app.press("Open in Tilde's browser")
             try await app.waitToSee("Live page", timeout: 20)
             try await app.waitNotToSee("Open in Tilde's browser")
+            try await Task.sleep(for: .seconds(1))
+            let front = try await app.focus().frontmost
+            #expect(front == app.pid, "Safari came in front of Tilde's browser")
+
+            // It runs the page, with Safari gone.
             safari.quit()
             try await page.waitForBeats()
             step("page in Tilde's browser")

@@ -23,6 +23,9 @@ class FloatingPanel: NSPanel {
     static var isHandingBack: Bool { handBacks > 0 }
     /// Called when a hand-back ends, to read then whether Tilde has the keyboard.
     static var onHandBackEnd: (() -> Void)?
+    /// Whether Tilde keeps the front place when a text view lets go: the session is in a
+    /// window of Tilde, and the app that was in front before does not come over it.
+    static var staysInFront: (() -> Bool)?
 
     /// False while the session is inactive: the user's app has the screen and the keyboard.
     /// Each panel obeys this itself, so that nothing of the session, also nothing added
@@ -167,6 +170,12 @@ class FloatingPanel: NSPanel {
         Task { @MainActor in
             // The user or Tilde went to another app meanwhile: that app keeps the keyboard.
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == own else {
+                return
+            }
+            // The session moved to a window of Tilde meanwhile, such as Tilde's browser, which
+            // opened in this turn: Tilde stays in front with it. The overlay has the keyboard
+            // there, so the key window does not tell.
+            if Self.staysInFront?() == true {
                 return
             }
             // No window of Tilde is key for a moment here, and the keyboard has not left.

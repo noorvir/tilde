@@ -59,18 +59,11 @@ struct BrowserTabsTests {
         #expect(tabs.active == ids[0])
     }
 
-    @Test func theOnlyTabStaysAndAClosedWindowKeepsOnlyTheActiveTab() {
+    @Test func theOnlyTabStays() {
         var tabs = BrowserTabs()
         let only = tabs.active
         tabs.close(only)
         #expect(tabs.ids == [only])
-
-        var three = threeTabs()
-        three.select(three.ids[1])
-        let active = three.active
-        three.closeOthers()
-        #expect(three.ids == [active])
-        #expect(three.active == active)
     }
 
     @Test func theNextAndThePreviousTabGoAroundTheEnds() {

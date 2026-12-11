@@ -131,6 +131,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Puts the active tab's web view in the window.
     private func showPage() {
+        pages.unpark(tabs.active)
         let webView = self.webView
         guard webView.superview !== pageView else {
             return
@@ -178,22 +179,30 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// The browser window's number while it is on screen.
     var windowNumber: Int? {
-        guard let window, window.isVisible else {
+        // A hidden window is still the session's: it comes back with the session.
+        guard let window, window.isVisible || isHidden else {
             return nil
         }
         return window.windowNumber
     }
 
     /// Brings the browser's window forward. `url`: a page to show too, in a tab that shows it
-    /// already, else in a blank tab, else in a new one; the user's pages stay.
-    func show(_ url: URL? = nil) {
+    /// already, else in a blank tab, else in a new one; the user's pages stay. `screen`: the
+    /// HUD's; a window that opens comes on that screen, below the HUD.
+    func show(_ url: URL? = nil, on screen: NSScreen? = nil) {
         let window = self.window ?? makeWindow()
+        if let screen, !window.isVisible, window.screen != screen {
+            let visible = [screen.visibleFrame]
+            window.setFrame(Self.belowHUD(Self.onScreen(window.frame, screens: visible), screens: visible), display: false)
+        }
 
         if let url {
             _ = tabs.show(page: PageAnchor.pageURL(url) ?? url.absoluteString, pages: pages.shown)
+            pages.forgetParked(tabs.active)
             webView.load(URLRequest(url: url))
         }
         showPage()
+        isHidden = false
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         // Activation is cooperative since macOS 14 and may be refused; raise the window anyway.
@@ -224,8 +233,27 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         webView.load(URLRequest(url: url))
     }
 
+    /// Closes the window. Its tabs stay for the next time it opens.
     func close() {
-        window?.close()
+        if window?.isVisible == true {
+            window?.close()
+        } else if isHidden {
+            // No window closes, so its pages stop here.
+            pages.park()
+        }
+        isHidden = false
+    }
+
+    /// The window is off the screen while its session is inactive: its pages stay as they are.
+    private(set) var isHidden = false
+
+    /// Takes the window off the screen until `show()`, with its pages as they are.
+    func hide() {
+        guard window?.isVisible == true else {
+            return
+        }
+        isHidden = true
+        window?.orderOut(nil)
     }
 
     /// Adds cookies, such as logins imported from Chrome, to the browser's persistent store.
@@ -628,14 +656,11 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         NSApp.titledWindowWillClose(window)
-        // The window is kept for its frame, but not its pages: nothing plays or runs on, and
-        // one blank tab is left.
-        tabs.closeOthers()
-        pages.unload(keeping: tabs.active)
+        // The tabs stay, but their pages stop: nothing plays or runs on.
+        pages.park()
     }
 
-    /// Whether the browser shows a page: none before the first, in a blank tab, nor after its
-    /// window closed.
+    /// Whether the active tab has a page: none before the first, nor in a blank tab.
     var hasPage: Bool {
         pages.shown[tabs.active] != nil
     }
@@ -660,15 +685,18 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         window.toolbar = NSToolbar(identifier: "TildeBrowser")
         window.toolbarStyle = .unifiedCompact
         window.isReleasedWhenClosed = false
+        // It opens on the Space that the user is on, where the HUD is.
+        window.collectionBehavior.insert(.moveToActiveSpace)
         window.delegate = self
         // The content reads the title bar's height from the window.
         self.window = window
         window.contentView = NSHostingView(rootView: BrowserView(browser: self))
-        // The frame the user last left wins, moved onto a screen if its display is gone; the
-        // first time, the window fills the height and half the width of the pointer's screen.
+        // The frame the user last left wins, moved onto a screen if its display is gone and
+        // below the HUD's home; the first time, the window has its default frame on the pointer's screen.
         let screens = NSScreen.screens.map(\.visibleFrame)
+        Self.oldFrameNames.forEach(NSWindow.removeFrame(usingName:))
         if window.setFrameUsingName(Self.frameName) {
-            window.setFrame(Self.onScreen(window.frame, screens: screens), display: false)
+            window.setFrame(Self.belowHUD(Self.onScreen(window.frame, screens: screens), screens: screens), display: false)
         } else if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
             window.setFrame(Self.defaultFrame(in: screen.visibleFrame), display: false)
         }
@@ -677,14 +705,32 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         return window
     }
 
-    private static let frameName = "TildeBrowserWindow"
+    private static let frameName = "TildeBrowserBelowHUD"
+    /// Frames saved before the window had its place below the HUD: removed from the settings.
+    private static let oldFrameNames = ["TildeBrowser", "TildeBrowserWindow"]
 
-    /// Full height and half the width of a screen's visible area (at least the toolbar's
-    /// width), centred, with a small margin.
+    /// 95% of the width of a screen's visible area (at least the toolbar's width), centred,
+    /// from below the HUD's home at the top to the same padding at the bottom as at the sides.
     nonisolated static func defaultFrame(in visible: CGRect) -> CGRect {
-        let margin: CGFloat = 8
-        let width = min(max((visible.width / 2).rounded(), BrowserMetrics.minWindowWidth), visible.width - 2 * margin)
-        return CGRect(x: (visible.midX - width / 2).rounded(), y: visible.minY + margin, width: width, height: visible.height - 2 * margin)
+        let width = min(max((visible.width * 0.95).rounded(), BrowserMetrics.minWindowWidth), visible.width)
+        let padding = ((visible.width - width) / 2).rounded()
+        return CGRect(
+            x: visible.minX + padding, y: visible.minY + padding, width: width,
+            height: visible.height - padding - BrowserMetrics.hudRoom
+        )
+    }
+
+    /// `frame` with its top below the HUD's home on its screen: a window that would be under
+    /// the HUD gets lower at the top, and keeps its bottom.
+    nonisolated static func belowHUD(_ frame: CGRect, screens: [CGRect]) -> CGRect {
+        guard let screen = screens.first(where: { $0.contains(CGPoint(x: frame.midX, y: frame.midY)) }) else {
+            return frame
+        }
+        let top = screen.maxY - BrowserMetrics.hudRoom
+        guard frame.maxY > top else {
+            return frame
+        }
+        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: max(400, top - frame.minY))
     }
 
     /// `frame`, or, when it is not mostly on a screen, the same size moved and shrunk onto the

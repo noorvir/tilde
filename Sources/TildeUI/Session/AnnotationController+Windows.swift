@@ -5,8 +5,7 @@ import os
 extension AnnotationController {
     // MARK: - Windows and the keyboard
 
-    /// The HUD goes in the browser's toolbar while the session is limited to the browser, and
-    /// floats over the screen otherwise.
+    /// Shows the HUD for the session and tells it whether the session is limited to the browser.
     func placeHUD() {
         guard session != nil, isOpen else {
             return
@@ -84,6 +83,14 @@ extension AnnotationController {
     /// the same click.
     func hudPressed() {
         guard isInactive else {
+            // In a session limited to Tilde's browser, the browser's window has the keys, as
+            // after a click on its toolbar: the overlay does not take them from it. The canvas
+            // and an open comment take them as usual.
+            if hud.isInBrowser, !isDrawing, commentBox.pending == nil, let window = browser.window {
+                NSApp.activate(ignoringOtherApps: true)
+                window.makeKeyAndOrderFront(nil)
+                return
+            }
             takeKeyboard()
             return
         }
@@ -251,9 +258,12 @@ extension AnnotationController {
     }
 
     /// Opens `url` (or just the browser) in Tilde's browser and limits the session to its
-    /// window.
+    /// window. Only a session opens the browser.
     func openBrowser(at url: URL?) {
-        browser.show(url)
+        guard session != nil else {
+            return
+        }
+        browser.show(url, on: hud.screen)
         // With no page yet, the address field takes the keyboard instead of a blank page.
         if url == nil, !browser.hasPage {
             browser.openLocation(nil)

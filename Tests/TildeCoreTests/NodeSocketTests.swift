@@ -114,10 +114,18 @@ struct NodeSocketTests {
         #expect("\(refused)".contains("Too many calls"))
 
         first.close()
-        try await Task.sleep(for: .milliseconds(300))
-        try second.send(#"{"jsonrpc":"2.0","id":19,"method":"ping"}"#)
-        let answered = try await second.reply()
-        #expect(answered["id"] as? Int == 19)
+        // The node ends the waits when it sees the connection end, which has no fixed time:
+        // the next call is asked until it is taken, for at most 5 s.
+        var answered: [String: Any] = [:]
+        for id in 19..<119 {
+            try second.send(#"{"jsonrpc":"2.0","id":\#(id),"method":"ping"}"#)
+            answered = try await second.reply()
+            #expect(answered["id"] as? Int == id)
+            if answered["result"] != nil {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(answered["result"] != nil)
         store.finish(session.id, with: .cancelled)
     }

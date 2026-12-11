@@ -299,6 +299,7 @@ final class AnnotationController: ObservableObject {
             })
         }
         FloatingPanel.onHandBackEnd = { [weak self] in self?.readKeyboardLeft() }
+        FloatingPanel.staysInFront = { [weak self] in self?.hud.isInBrowser == true }
         camera.screen = { [weak self] in self?.hud.screen }
         saver.snapshot = { [weak self] in self?.snapshot }
         notices.onSentShown = { [weak self] operation in self?.dispatch(.sentShown(operation)) }
@@ -508,10 +509,6 @@ final class AnnotationController: ObservableObject {
                     drawing.panel.hide()
                 }
             }
-            // The drawing tools showed in the floating panel.
-            if hud.isInBrowser {
-                hud.hidePanel()
-            }
             // The canvas has had the keyboard: Esc and ⌘↩ belong to the overlay again.
             makeOverlayKey()
         case .keepKeyboard:
@@ -523,7 +520,7 @@ final class AnnotationController: ObservableObject {
         case .giveKeyboardBack:
             // In Tilde's browser the page takes the keyboard from the overlay: the browser
             // stays in front, and no other app comes forward.
-            if hud.isInBrowser, let window = browser.window {
+            if hud.isInBrowser, !isInactive, let window = browser.window {
                 window.makeKey()
             } else {
                 otherApp.giveKeyboard()
@@ -550,6 +547,8 @@ final class AnnotationController: ObservableObject {
             }
         case .startLocalSession: startLocal()
         case .showHUD: hud.show()
+        case .hideBrowser: browser.hide()
+        case .showBrowser: browser.show(on: hud.screen)
         case .hideHUD: hud.hide()
         case .plainClicksOn:
             PlainClickTap.start(removing: keyMonitors.holdFlag)

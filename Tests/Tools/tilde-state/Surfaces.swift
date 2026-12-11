@@ -86,14 +86,14 @@ enum Surfaces {
             let browser = BrowserController()
             browser.setStateForTesting(pageURL: "https://example.test/docs", anchorRects: [drafts[0].id: CGRect(x: 10, y: 10, width: 80, height: 20)])
             let panel = NotesPanel(controller: controller, browser: browser).frame(width: BrowserMetrics.panelWidth, height: 520)
-            return try await hosted(panel.background(Color(white: 0.1)), size: CGSize(width: BrowserMetrics.panelWidth, height: 520))
+            return try await hosted(panel.background(BrowserMetrics.background), size: CGSize(width: BrowserMetrics.panelWidth, height: 520))
 
         case .toolbar:
             let browser = BrowserController()
             let controller = AnnotationController(store: SessionStore(), browser: browser, archive: Fixtures.archive(), defaults: MemoryDefaults())
             try await Task.sleep(for: .milliseconds(20))
             apply(state, drafts: try drafts(state), to: controller)
-            let toolbar = BrowserToolbar(browser: browser, controller: controller).background(Color(white: 0.1))
+            let toolbar = BrowserToolbar(browser: browser, controller: controller).background(BrowserMetrics.background)
             return try await hosted(toolbar, size: CGSize(width: BrowserMetrics.minWindowWidth, height: BrowserMetrics.toolbarHeight))
 
         case .tabs:
@@ -108,7 +108,7 @@ enum Surfaces {
                     .frame(height: browser.tabRowHeight)
                 BrowserToolbar(browser: browser, controller: controller)
             }
-            return try await hosted(top.background(Color(white: 0.1)), size: CGSize(width: BrowserMetrics.minWindowWidth, height: browser.topHeight))
+            return try await hosted(top.background(BrowserMetrics.background), size: CGSize(width: BrowserMetrics.minWindowWidth, height: browser.topHeight))
 
         case .hud:
             let controller = try await controller(state)

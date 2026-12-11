@@ -515,9 +515,7 @@ struct BehaviourTests {
                     session: Fixtures.session(isLocal: true), drafts: Fixtures.drafts(10), mode: mode, source: .window(Fixtures.window),
                     clipClock: (Date(), 3599)
                 )
-                let width = NSHostingView(rootView: HUDView(controller: controller, isEmbedded: true)).fittingSize.width
-                #expect(width <= HUDView.embeddedWidth, "\(mode) needs \(width) pt, the pill has \(HUDView.embeddedWidth)")
-                // The floating pill, inside the panel's 16 pt padding.
+                // Inside the panel's 16 pt padding.
                 let floating = NSHostingView(rootView: HUDView(controller: controller)).fittingSize.width - 32
                 #expect(floating == HUDView.width, "\(mode) makes the floating pill \(floating) pt wide")
             }
@@ -1167,6 +1165,23 @@ struct BehaviourTests {
     }
 
     // MARK: - Browser window frame
+
+    /// The browser's window opens below the HUD's home: a new one ends there, and a saved one
+    /// that would be under the HUD gets lower at the top and keeps its bottom.
+    @Test func theBrowserWindowOpensBelowTheHUD() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
+        let top = screen.maxY - BrowserMetrics.hudRoom
+        #expect(BrowserController.defaultFrame(in: screen).maxY == top)
+
+        let full = CGRect(x: 100, y: 8, width: 900, height: 859)
+        let lowered = BrowserController.belowHUD(full, screens: [screen])
+        #expect(lowered.maxY == top)
+        #expect(lowered.minY == full.minY)
+        #expect(lowered.width == full.width)
+
+        let low = CGRect(x: 100, y: 8, width: 900, height: 600)
+        #expect(BrowserController.belowHUD(low, screens: [screen]) == low)
+    }
 
     @Test func savedBrowserFrameMovesOntoAScreen() {
         let screens = [CGRect(x: 0, y: 0, width: 1800, height: 1100)]

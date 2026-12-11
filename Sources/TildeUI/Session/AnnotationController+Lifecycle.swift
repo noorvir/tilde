@@ -70,7 +70,7 @@ extension AnnotationController {
 
         layoutOverlays()
         if isInBrowser {
-            // The HUD shows once the browser's window is on screen, in its toolbar.
+            // The HUD shows once the browser's window is on screen.
             openBrowser(at: session.url)
         } else {
             placeHUD()
@@ -109,11 +109,12 @@ extension AnnotationController {
         scope.reset()
         browserOffer.reset()
 
+        // Tilde's browser is open only during a session: it closes with the session, and
+        // keeps its tabs for the next one.
+        browser.close()
+        hud.leaveBrowser()
         if let returnApp {
             self.returnApp = nil
-            browser.close()
-            // The browser's HUD goes with it, so the confirmation shows in the floating one.
-            hud.leaveBrowser(showing: sentConfirmation != nil)
             NSApp.yieldActivation(to: returnApp)
             ElementPicker.bringToFront(returnApp)
         }
