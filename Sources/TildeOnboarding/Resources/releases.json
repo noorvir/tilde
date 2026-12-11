@@ -8,6 +8,31 @@
     "next": "Next",
     "done": "Done"
   },
+  "welcome": {
+    "steps": [
+      {
+        "anchor": "status",
+        "title": "Start and switch away",
+        "text": "{startShortcut} starts a session. In a session, it switches to your app and back."
+      },
+      {
+        "anchor": "modes",
+        "title": "Add a note",
+        "text": "Annotate is on. Click an element on the screen, type what must change, and press Return.",
+        "advance": "noteSaved"
+      },
+      {
+        "anchor": "modes",
+        "title": "Other modes",
+        "text": "Record a clip or draw on the screen."
+      },
+      {
+        "anchor": "send",
+        "title": "Send to your agent",
+        "text": "Send gives your notes to your agent. With no agent, it copies them."
+      }
+    ]
+  },
   "releases": [
     {
       "version": "0.3.12",

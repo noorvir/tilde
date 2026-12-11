@@ -135,6 +135,11 @@ struct OnboardingTests {
         for step in content.releases.flatMap(\.steps) {
             #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil || HUDOnboarding.BrowserAnchor(rawValue: step.anchor) != nil, "\(step.anchor)")
         }
+        // The walkthrough opens no page.
+        for step in content.welcome?.steps ?? [] {
+            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil, "\(step.anchor)")
+            #expect(step.advance.map { HUDOnboarding.Action(rawValue: $0) != nil } ?? true, "\(step.anchor)")
+        }
         // A step that points at a page has a page to open.
         for release in content.releases where release.steps.contains(where: { HUDOnboarding.BrowserAnchor(rawValue: $0.anchor) != nil }) {
             #expect(release.page != nil, "\(release.version)")
@@ -176,6 +181,53 @@ struct OnboardingTests {
         onboarding.did(.sessionActive)
         #expect(onboarding.model.flow.step == nil)
         #expect(onboarding.model.seen.hasSeen(try #require(ReleaseVersion("0.3.12"))))
+    }
+
+    /// On a new install the walkthrough starts by itself with the first session, which has
+    /// Annotate on. It goes on through the note, has no offer, and shows one time.
+    @Test func aNewInstallsFirstSessionShowsTheWalkthrough() async throws {
+        let defaults = MemoryDefaults()
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
+        let onboarding = controller.onboarding
+        #expect(onboarding.model.flow.step == nil)
+
+        show(.open(SessionFlow.Open()))
+        try await until { onboarding.model.flow.step?.number == 1 }
+        #expect(!onboarding.showsOffer)
+        #expect(onboarding.model.flow.step?.count == 4)
+
+        onboarding.model.send(.next)
+        show(.open(root))
+        onboarding.did(.noteSaved)
+        #expect(onboarding.model.flow.step?.number == 3)
+        onboarding.model.send(.next)
+        #expect(onboarding.model.flow.step?.step.anchor == HUDOnboarding.Anchor.send.rawValue)
+        onboarding.model.send(.next)
+        #expect(onboarding.model.flow.step == nil)
+
+        // A later launch: no walkthrough, and no tour of the release the install began at.
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
+        show(.open(SessionFlow.Open()))
+        await Fixtures.storeUpdated()
+        #expect(controller.onboarding.model.flow.phase == .idle)
+    }
+
+    /// The walkthrough waits while a question is on show, and a session that closes in it
+    /// puts it back for the next one.
+    @Test func theWalkthroughWaitsForRoomAndComesBackAfterAClosedSession() async throws {
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
+        let onboarding = controller.onboarding
+        var question = SessionFlow.Open()
+        question.question = .cancelSession
+        show(.open(question))
+        await Fixtures.storeUpdated()
+        #expect(onboarding.model.flow.welcomeWaits)
+
+        show(.open(SessionFlow.Open()))
+        try await until { onboarding.model.flow.step != nil }
+
+        controller.setStateForTesting(session: nil, drafts: [], mode: .idle)
+        try await until { onboarding.model.flow.welcomeWaits }
     }
 
     /// A step's text names the shortcut that the user has set: the content file asks for it

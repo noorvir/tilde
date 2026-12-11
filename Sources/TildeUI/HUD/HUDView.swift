@@ -459,6 +459,7 @@ struct HUDView: View {
                 .disabled(!controller.canSend)
                 .tildeTooltip(sendHelp, keys: ["⌘↩"])
                 .accessibilityHint(sendHelp)
+                .onboardingAnchor(.send)
             .padding(.leading, 4)
 
             // Esc closes the session only while paused; elsewhere it pauses or steps back.

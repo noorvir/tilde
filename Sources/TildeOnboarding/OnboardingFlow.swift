@@ -23,8 +23,11 @@ public struct OnboardingFlow: Equatable, Sendable {
     }
 
     public private(set) var phase: Phase
+    /// The tour is the walkthrough of a new install: it has no offer, and the app starts it.
+    public let isWelcome: Bool
 
-    public init(offering release: Release?) {
+    public init(offering release: Release?, isWelcome: Bool = false) {
+        self.isWelcome = isWelcome
         if let release {
             phase = .offered(release)
         } else {
@@ -35,10 +38,18 @@ public struct OnboardingFlow: Equatable, Sendable {
     /// The release to offer now. `mayShow`: the app has room for the offer, with nothing
     /// else on show. An offer that may not show waits; nothing is offered during a tour.
     public func offer(mayShow: Bool) -> Release? {
-        guard mayShow, case .offered(let release) = phase else {
+        guard mayShow, !isWelcome, case .offered(let release) = phase else {
             return nil
         }
         return release
+    }
+
+    /// The walkthrough waits for the app to start it with `takeTour`.
+    public var welcomeWaits: Bool {
+        guard isWelcome, case .offered = phase else {
+            return false
+        }
+        return true
     }
 
     /// The step on show, with its number from 1 and the number of steps.

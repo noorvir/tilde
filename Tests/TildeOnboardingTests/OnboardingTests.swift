@@ -23,8 +23,13 @@ struct OnboardingTests {
     )
     private static let anchors: Set = ["control1", "control2", "control3"]
 
-    private func onboarding(_ version: String, isNewInstall: Bool = false) -> Onboarding {
-        let content = OnboardingContent(labels: Self.labels, releases: releases)
+    private static let welcome = OnboardingContent.Welcome(steps: [
+        TourStep(anchor: "control1", title: "Welcome 1", text: "Text 1."),
+        TourStep(anchor: "control2", title: "Welcome 2", text: "Text 2."),
+    ])
+
+    private func onboarding(_ version: String, isNewInstall: Bool = false, welcome: OnboardingContent.Welcome? = nil) -> Onboarding {
+        let content = OnboardingContent(labels: Self.labels, releases: releases, welcome: welcome)
         return Onboarding(version: version, isNewInstall: isNewInstall, anchors: Self.anchors, content: content, defaults: defaults)
     }
 
@@ -55,6 +60,53 @@ struct OnboardingTests {
         // The next release is new to this user.
         #expect(onboarding("0.3.11").flow.phase == .idle)
         #expect(onboarding("0.4.0").flow.phase == .offered(releases[1]))
+    }
+
+    // MARK: - The walkthrough of a new install
+
+    /// A new install gets the walkthrough in place of an offer. The app starts it; its end
+    /// is kept, and it leaves no release in the history.
+    @Test func aNewInstallGetsTheWalkthroughOneTime() {
+        let first = onboarding("0.3.11", isNewInstall: true, welcome: Self.welcome)
+        #expect(first.flow.welcomeWaits)
+        #expect(first.flow.offer(mayShow: true) == nil)
+
+        first.send(.takeTour)
+        #expect(first.flow.step?.step.title == "Welcome 1")
+        #expect(first.flow.step?.count == 2)
+        first.send(.next)
+        first.send(.next)
+        #expect(first.flow.phase == .idle)
+        #expect(!first.flow.welcomeWaits)
+        #expect(SeenReleases(defaults: defaults).entries.map(\.reason) == [.installed])
+
+        #expect(onboarding("0.3.11", welcome: Self.welcome).flow.phase == .idle)
+        // The next release is offered as to every user.
+        #expect(onboarding("0.4.0", welcome: Self.welcome).flow.offer(mayShow: true) == releases[1])
+    }
+
+    /// A walkthrough that did not end waits again: after a session that closed in it, and
+    /// after a new launch, when the user is no new install by the saved mode.
+    @Test func aWalkthroughThatDidNotEndComesBack() {
+        let first = onboarding("0.3.11", isNewInstall: true, welcome: Self.welcome)
+        first.send(.takeTour)
+        first.send(.interrupt)
+        #expect(first.flow.welcomeWaits)
+
+        let second = onboarding("0.3.11", welcome: Self.welcome)
+        #expect(second.flow.welcomeWaits)
+        second.send(.takeTour)
+        second.send(.skip)
+        #expect(!onboarding("0.3.11", welcome: Self.welcome).flow.welcomeWaits)
+    }
+
+    @Test func aUserFromBeforeTheWalkthroughGetsNone() {
+        #expect(onboarding("0.4.0", welcome: Self.welcome).flow.phase == .offered(releases[1]))
+    }
+
+    @Test func aWalkthroughWithAStepForAnUnknownControlIsLeftOut() {
+        let welcome = OnboardingContent.Welcome(steps: [TourStep(anchor: "other", title: "Title", text: "Text.")])
+        #expect(onboarding("0.3.11", isNewInstall: true, welcome: welcome).flow.phase == .idle)
     }
 
     // MARK: - When the offer shows
@@ -248,6 +300,9 @@ struct OnboardingTests {
             #expect(release.changelog.map { $0.scheme == "https" && $0.host != nil } ?? true, "\(release.version)")
             texts += release.steps.flatMap { [$0.anchor, $0.title, $0.text] }
         }
+        let welcome = try #require(content.welcome)
+        #expect((1...4).contains(welcome.steps.count))
+        texts += welcome.steps.flatMap { [$0.anchor, $0.title, $0.text] }
         for text in texts {
             #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             #expect(!text.contains("…") && !text.contains("..."), "\(text)")
@@ -259,7 +314,12 @@ struct OnboardingTests {
     @Test func theBundledFileHasNoUnknownKeys() throws {
         let file = try #require(OnboardingContent.bundledFile)
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-        #expect(Set(json.keys) == ["labels", "releases"])
+        #expect(Set(json.keys) == ["labels", "releases", "welcome"])
+        let welcome = try #require(json["welcome"] as? [String: Any])
+        #expect(Set(welcome.keys) == ["steps"])
+        for step in try #require(welcome["steps"] as? [[String: Any]]) {
+            #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance"]), "\(step.keys)")
+        }
         let labels = try #require(json["labels"] as? [String: Any])
         #expect(Set(labels.keys) == ["offer", "takeTour", "dismiss", "progress", "skip", "next", "done"])
         for release in try #require(json["releases"] as? [[String: Any]]) {

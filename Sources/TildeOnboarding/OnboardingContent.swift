@@ -34,12 +34,23 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
         }
     }
 
+    /// The walkthrough of a new install: a few coach marks on the app's core.
+    public struct Welcome: Equatable, Decodable, Sendable {
+        public let steps: [TourStep]
+
+        public init(steps: [TourStep]) {
+            self.steps = steps
+        }
+    }
+
     public let labels: Labels
     public let releases: [Release]
+    public let welcome: Welcome?
 
-    public init(labels: Labels, releases: [Release]) {
+    public init(labels: Labels, releases: [Release], welcome: Welcome? = nil) {
         self.labels = labels
         self.releases = releases
+        self.welcome = welcome
     }
 
     public init(json: Data) throws {

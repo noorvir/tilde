@@ -14,6 +14,7 @@
 | `labels.skip` | string | yes | Button that ends the tour. |
 | `labels.next` | string | yes | Button to the next step. |
 | `labels.done` | string | yes | `next` on the last step. |
+| `welcome.steps[]` | array | no | Walkthrough of a new install: coach marks as `releases[].steps[]`, HUD anchors only. Starts by itself with the first session, one time. None: no walkthrough. |
 | `releases[]` | array | yes | Releases with a tour, any order. |
 | `releases[].version` | string | yes | Numbers and dots, e.g. `0.3.11`. Unique. |
 | `releases[].date` | string | no | Release day, `YYYY-MM-DD`. Shown in the changelog. |
@@ -37,6 +38,7 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `hud` | Whole pill; arrow at its centre. |
 | `status` | Title at the pill's leading end, e.g. "Paused" or "Press ⌃⌃". |
 | `modes` | Group of mode buttons: Annotate, Record, Draw, Wireframe. |
+| `send` | Send button. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
 
@@ -74,6 +76,7 @@ Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 ## Rules
 
+- Walkthrough: new installs only. It is not in the changelog, has no offer, and goes on through modes and comments. A new install gets no release tour.
 - Offered release: newest `version` not newer than the app's version, once per user.
 - Add a release: append an object to `releases`.
 - Release with an unknown anchor: never offered.

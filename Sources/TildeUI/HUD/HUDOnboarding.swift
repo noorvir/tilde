@@ -19,6 +19,8 @@ final class HUDOnboarding {
         case status
         /// The buttons of the modes.
         case modes
+        /// The Send button.
+        case send
     }
 
     /// What a step of a tour with a page can point at in Tilde's browser.
@@ -89,6 +91,7 @@ final class HUDOnboarding {
             .receive(on: RunLoop.main)
             .sink { [weak self] in
                 self?.interruptTourOutsideRoot()
+                self?.startWelcome()
                 self?.reportSessionSwitch()
             }
     }
@@ -116,13 +119,22 @@ final class HUDOnboarding {
         model.send(.takeTour)
     }
 
-    /// A tour on the HUD needs the HUD's root. One with a page goes through the browser, a
-    /// mode and a comment, and needs only its session.
+    /// The walkthrough of a new install starts by itself with the first session that has
+    /// room for it. A first session starts with Annotate on, which the walkthrough is about.
+    private func startWelcome() {
+        if model.flow.welcomeWaits, controller?.hasRoomForWelcome == true {
+            model.send(.takeTour)
+        }
+    }
+
+    /// A tour on the HUD needs the HUD's root. One with a page, and the walkthrough, go
+    /// through a mode and a comment, and need only their session.
     private func interruptTourOutsideRoot() {
         guard let release = model.flow.touring, let controller else {
             return
         }
-        let hasRoom = release.page == nil ? controller.hasRoomForOnboarding : controller.session != nil
+        let goesThroughModes = release.page != nil || model.flow.isWelcome
+        let hasRoom = goesThroughModes ? controller.session != nil : controller.hasRoomForOnboarding
         if !hasRoom {
             model.send(.interrupt)
         }
@@ -293,6 +305,17 @@ extension AnnotationController {
         let showsBrowserOffer = showsBrowserAccessory || browserOffer.showsToast
         let showsList = hud.showsList && !drafts.isEmpty
         return hasNoMode && !showsQuestionOrPanel && !showsNote && !showsBrowserOffer && !showsList
+    }
+}
+
+extension AnnotationController {
+    /// The floating pill is on screen with a session, in any mode, and with no question,
+    /// panel or note that a coach mark would cover.
+    var hasRoomForWelcome: Bool {
+        guard case .open(let open) = mode, session != nil, hud.isShown, !hud.isInBrowser else {
+            return false
+        }
+        return open.question == nil && open.panel == nil && notices.notice == nil && notices.pause == nil
     }
 }
 
