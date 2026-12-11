@@ -210,9 +210,10 @@ struct SessionFlowTests {
         #expect(held.session?.isInactive == false)
     }
 
-    /// In Tilde's browser no event makes the session inactive: the browser's window has the
-    /// keyboard, and its toolbar must take the click that resumes.
-    @Test func aSessionInTildesBrowserIsNeverInactive() {
+    /// In Tilde's browser only the start shortcut makes the session inactive, and hides the
+    /// browser with it. After each other event the browser's window has the keyboard, and
+    /// its toolbar must take the click that resumes.
+    @Test func onlyTheStartShortcutMakesASessionInTildesBrowserInactive() {
         for state in Self.states {
             guard state.flow.session?.isInactive != true else {
                 continue
@@ -221,7 +222,11 @@ struct SessionFlowTests {
             facts.inBrowser = true
             for event in Self.events {
                 var next = state.flow
-                _ = next.handle(event, facts)
+                let effects = next.handle(event, facts)
+                if event == .startShortcut, next.session?.isInactive == true {
+                    #expect(effects.contains(.hideBrowser), "\(state.mode) + \(event)")
+                    continue
+                }
                 #expect(next.session?.isInactive != true, "\(state.mode) + \(event)")
             }
         }
