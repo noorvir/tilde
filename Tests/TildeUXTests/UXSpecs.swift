@@ -8,8 +8,8 @@ import Testing
 /// What a user sees and does, one story per spec.
 @Suite(.serialized, .enabled(if: uxEnabled))
 struct UXSpecs {
-    func withApp(defaults: [String: String] = [:], _ body: (TildeApp) async throws -> Void) async throws {
-        let app = try await TildeApp.launched(defaults: defaults)
+    func withApp(defaults: [String: String] = [:], showsWelcome: Bool = false, _ body: (TildeApp) async throws -> Void) async throws {
+        let app = try await TildeApp.launched(defaults: defaults, showsWelcome: showsWelcome)
         defer { app.quit() }
         try await body(app)
     }
@@ -858,6 +858,33 @@ struct UXSpecs {
     /// that one click. After Esc paused, a click in the app makes the session
     /// inactive: the app has the keys, also Esc, which does not end the session. Double Ctrl
     /// then resumes no mode: the HUD's keys choose it.
+    /// A new install: the first session shows the walkthrough's four coach marks, and a
+    /// later launch shows none.
+    @Test func aNewInstallsFirstSessionWalksThroughTheCore() async throws {
+        try await withApp(showsWelcome: true) { app in
+            try await app.doubleTap("control")
+            try await app.waitToSee("Annotating")
+            let titles = ["Start and switch away", "Add a note", "Other modes", "Send to your agent"]
+            for (index, title) in titles.enumerated() {
+                try await app.waitToSee(title, timeout: 5)
+                try await app.waitToSee("\(index + 1) of 4", timeout: 5)
+                try await app.press(index == 3 ? "Done" : "Next")
+                step(title)
+            }
+            try await app.waitNotToSee("Send to your agent", timeout: 5)
+            // The walkthrough left the session as it was.
+            try await app.waitToSee("Annotating")
+
+            app.quit()
+            let later = try await TildeApp.relaunched(after: app)
+            defer { later.quit() }
+            try await later.doubleTap("control")
+            try await later.waitToSee("Annotating")
+            try await Task.sleep(for: .seconds(1))
+            #expect(try await !later.seen().contains { $0.name == "Start and switch away" })
+        }
+    }
+
     @Test func doubleControlSwitchesTheSessionBetweenActiveAndInactive() async throws {
         let window = try ChangingWindow()
         defer { window.close() }
