@@ -307,7 +307,7 @@ struct OnboardingTests {
         #expect(try content(releases: #"[{"version":"1.2","date":"2026-12-09","fixes":["Fix"]}]"#).releases[0].steps.isEmpty)
         #expect(Release(version: ReleaseVersion("1.2")!, date: "2026-12-09").dateText == "Dec 9, 2026")
         #expect(Release(version: ReleaseVersion("1.2")!, date: "soon").dateText == nil)
-        #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2","steps":[{"anchor":"hud","title":"Title"}]}]"#) }
+        #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2","steps":[{"anchor":"hud","text":"Text."}]}]"#) }
         #expect(throws: DecodingError.self) { try OnboardingContent(json: Data(#"{"releases":[]}"#.utf8)) }
     }
 
@@ -347,11 +347,12 @@ struct OnboardingTests {
             #expect(release.dateText != nil, "\(release.version)")
             texts += release.changes.flatMap { [$0.title, $0.text] } + release.improvements + release.fixes
             #expect(release.changelog.map { $0.scheme == "https" && $0.host != nil } ?? true, "\(release.version)")
-            texts += release.steps.flatMap { [$0.anchor, $0.title, $0.text] }
+            texts += release.steps.flatMap { [$0.anchor, $0.title] + ($0.text.isEmpty ? [] : [$0.text]) }
         }
         let welcome = try #require(content.welcome)
-        #expect((1...9).contains(welcome.steps.count))
-        texts += welcome.steps.flatMap { [$0.anchor, $0.title, $0.text] }
+        #expect((1...10).contains(welcome.steps.count))
+        // A step needs no text.
+        texts += welcome.steps.flatMap { [$0.anchor, $0.title] + ($0.text.isEmpty ? [] : [$0.text]) }
         for text in texts {
             #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             #expect(!text.contains("…") && !text.contains("..."), "\(text)")
