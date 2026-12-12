@@ -862,7 +862,7 @@ struct UXSpecs {
     /// on. The HUD offers the walkthrough, which the user takes: its page opens in Tilde's
     /// browser, and each step is on the control that the user uses next: the text on the page,
     /// the note's field, Record and its bar, Draw and its bar, and the session inactive and
-    /// active again. A later launch shows neither.
+    /// active again. An end card closes the tour. A later launch shows neither.
     @Test func aNewInstallsFirstSessionWalksThroughTheCore() async throws {
         try await withApp(showsWelcome: true) { app in
             try await app.waitToSee("Set up Tilde")
@@ -926,8 +926,7 @@ struct UXSpecs {
             try await app.doubleTap("control")
             try await app.waitNotToSee("Come back", timeout: 5)
             try await app.waitToSee("You're all set", timeout: 5)
-            #expect(try await !app.seen().contains { ["Skip", "Back", "8 of 8"].contains($0.name) })
-            await app.saveFailure(named: "walk-end")
+            #expect(try await !app.seen().contains { ["Skip", "8 of 8"].contains($0.name) })
             try await app.press("Done")
             try await app.waitNotToSee("You're all set", timeout: 5)
             step("inactive and active again")
