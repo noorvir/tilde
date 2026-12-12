@@ -102,9 +102,6 @@ struct PermissionStep: Equatable {
         case (_, .read(.allowed)):
             state = .allowed
             return nil
-        case (.asked, .read(.on)):
-            state = .waitingForRestart
-            return .granted
         case (_, .read(.on)):
             state = .waitingForRestart
             return nil

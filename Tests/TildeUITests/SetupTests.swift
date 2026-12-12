@@ -71,9 +71,7 @@ struct SetupTests {
         calls.readings = [.screenRecording: .on]
         await model.refresh()
         #expect(model.screenRecording == .action("Restart"))
-        #expect(calls.grants == 1)
-        await model.refresh()
-        #expect(calls.grants == 1)
+        #expect(calls.grants == 0)
         model.grantScreenRecording()
         #expect(calls.restarts == 1)
 
@@ -107,9 +105,8 @@ struct SetupTests {
         #expect(step.handle(.press) == .request)
         #expect(step.state == .asked)
 
-        #expect(step.handle(.read(.on)) == .granted)
-        #expect(step.state == .waitingForRestart)
         #expect(step.handle(.read(.on)) == nil)
+        #expect(step.state == .waitingForRestart)
         #expect(step.handle(.press) == .restart)
         // The user turned it off again.
         #expect(step.handle(.read(.off)) == nil)
