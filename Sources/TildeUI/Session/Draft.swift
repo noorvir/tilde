@@ -115,20 +115,60 @@ extension Pending {
     @MainActor
     init(_ note: NewNote, browser: BrowserController, withContext: Bool) {
         let capture: Task<Captures, Never>
-        if let captures = note.captures {
-            capture = Task { captures }
-        } else {
-            capture = NoteCaptures.start(of: note.frame, outline: note.outline, window: note.window, browser: browser, withContext: withContext)
-        }
-
-        // Pages in Tilde's browser report their elements; other windows are compared by picture.
         var fingerprint: Task<NoteFingerprint?, Never>?
         var page: Task<PageIdentity?, Never>?
-        if note.anchor == nil, let window = note.window {
+
+        let isInBrowserPage = note.window != nil && note.window?.number == browser.windowNumber
+        // For native element clicks with context, share ONE ScreenCaptureKit window capture across
+        // close-up PNG, context PNG and fingerprint instead of firing three concurrent captures.
+        if note.captures == nil, !isInBrowserPage, ScreenCapture.isAllowed,
+           note.anchor == nil, let outline = note.outline, let window = note.window, withContext
+        {
             let windowID = CGWindowID(window.number)
-            let area = note.pictureArea ?? note.frame
-            fingerprint = Task { await NoteFingerprint.capture(window: windowID, area: area) }
-            page = Task.detached { PageIdentity.read(pid: window.pid, windowFrame: window.frame) }
+            let windowFrame = window.frame
+            let closeUpRect = NoteCaptures.closeUpRect(frame: note.frame, outline: outline)
+            let frame = note.frame
+            let fpArea = note.pictureArea ?? note.frame
+            let shared = Task {
+                await ScreenCapture.windowImage(of: windowID, area: windowFrame)
+            }
+            capture = Task {
+                guard let shot = await shared.value else {
+                    return Captures(image: nil, contextImage: nil)
+                }
+                return await Task.detached(priority: .userInitiated) {
+                    NoteCaptures.cropAndEncode(
+                        from: shot.image, capturedArea: shot.area, scale: shot.scale,
+                        closeUpRect: closeUpRect, frame: frame, outline: outline,
+                        closeUpMaxSide: 1200, contextMaxSide: 1024
+                    )
+                }.value
+            }
+            fingerprint = Task {
+                if let shot = await shared.value {
+                    let rect = fpArea.insetBy(dx: -NoteFingerprint.context, dy: -NoteFingerprint.context).intersection(shot.area)
+                    if !rect.isNull, rect.width >= 1, rect.height >= 1 {
+                        return await Task.detached(priority: .utility) {
+                            NoteFingerprint.cut(rect: rect, from: shot.image, of: shot.area, scale: shot.scale)
+                        }.value
+                    }
+                }
+                return await NoteFingerprint.capture(window: windowID, area: fpArea)
+            }
+            page = Task.detached { PageIdentity.read(pid: window.pid, windowFrame: windowFrame) }
+        } else {
+            if let captures = note.captures {
+                capture = Task { captures }
+            } else {
+                capture = NoteCaptures.start(of: note.frame, outline: note.outline, window: note.window, browser: browser, withContext: withContext)
+            }
+            // Pages in Tilde's browser report their elements; other windows are compared by picture.
+            if note.anchor == nil, let window = note.window {
+                let windowID = CGWindowID(window.number)
+                let area = note.pictureArea ?? note.frame
+                fingerprint = Task { await NoteFingerprint.capture(window: windowID, area: area) }
+                page = Task.detached { PageIdentity.read(pid: window.pid, windowFrame: window.frame) }
+            }
         }
 
         self.init(

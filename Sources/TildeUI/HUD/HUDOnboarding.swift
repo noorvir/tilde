@@ -51,6 +51,9 @@ final class HUDOnboarding {
     /// controller can be gone.
     private weak var controller: AnnotationController?
     private lazy var panel = TourPanel()
+    private var isTourShown = false
+    private var cachedSizeKey: (String, Int, Int)?
+    private var cachedSize: CGSize = .zero
     private var hudChanges: AnyCancellable?
     private var tourChanges: AnyCancellable?
     private var hudMoves: NSObjectProtocol?
@@ -128,10 +131,14 @@ final class HUDOnboarding {
     }
 
     private func placeTour(beside hud: NSWindow) {
-        guard let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
-            panel.orderOut(nil)
+        guard model.flow.step != nil, let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
+            if isTourShown {
+                panel.orderOut(nil)
+                isTourShown = false
+            }
             return
         }
+        isTourShown = true
         panel.show(coachMark.view, frame: coachMark.frame)
     }
 
@@ -162,7 +169,15 @@ final class HUDOnboarding {
             }
         }
 
-        let size = NSHostingView(rootView: view(CoachMarkShape.Arrow(edge: .top, x: 0))).fittingSize
+        let sizeKey = (step.title + "\n" + step.text, number, count)
+        let size: CGSize
+        if let cached = cachedSizeKey, cached == sizeKey {
+            size = cachedSize
+        } else {
+            size = NSHostingView(rootView: view(CoachMarkShape.Arrow(edge: .top, x: 0))).fittingSize
+            cachedSizeKey = sizeKey
+            cachedSize = size
+        }
         let placement = CoachMarkPlacement(size: size, pointingAt: target, in: bounds)
         // The shadow has room on every side but the arrow's, where the panel would cover the
         // HUD and take its clicks.

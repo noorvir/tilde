@@ -630,7 +630,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Snapshot of the web page under `rect` (Quartz coordinates). Needs no Screen Recording
     /// permission. Returns nil when the rect is outside the visible web view.
-    func snapshot(of rect: CGRect, outline: CGRect?, maxSide: Double = 1600) async -> Data? {
+    func snapshotImage(of rect: CGRect) async -> (image: CGImage, area: CGRect, scale: CGFloat)? {
         guard let window, window.isVisible else {
             return nil
         }
@@ -651,7 +651,17 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
         let area = window.convertToScreen(webView.convert(viewRect, to: nil)).flipped
         let scale = CGFloat(cgImage.width) / area.width
-        return ScreenCapture.png(from: cgImage, outline: outline.map { $0.offsetBy(dx: -area.minX, dy: -area.minY) }, scale: scale, maxSide: maxSide)
+        return (cgImage, area, scale)
+    }
+
+    func snapshot(of rect: CGRect, outline: CGRect?, maxSide: Double = 1600) async -> Data? {
+        guard let snap = await snapshotImage(of: rect) else {
+            return nil
+        }
+        let box = outline.map { $0.offsetBy(dx: -snap.area.minX, dy: -snap.area.minY) }
+        return await Task.detached(priority: .userInitiated) {
+            ScreenCapture.png(from: snap.image, outline: box, scale: snap.scale, maxSide: maxSide)
+        }.value
     }
 
     func windowWillClose(_ notification: Notification) {

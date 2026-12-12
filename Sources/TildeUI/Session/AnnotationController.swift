@@ -389,7 +389,7 @@ final class AnnotationController: ObservableObject {
         facts.wireframesOn = wireframes.isOn
         facts.toolIsDown = isToolDown
         facts.shapes = isDrawing && !isWireframe && drawing.panel.hasGroup ? max(1, countedShapes) : 0
-        facts.hasKeyboard = NSApp.keyWindow != nil
+        facts.hasKeyboard = NSApp?.keyWindow != nil
         facts.inBrowser = hud.isInBrowser
         return facts
     }

@@ -36,7 +36,7 @@ class FloatingPanel: NSPanel {
             guard isSessionActive != oldValue else {
                 return
             }
-            for case let panel as FloatingPanel in NSApp.windows {
+            for case let panel as FloatingPanel in NSApp?.windows ?? [] {
                 panel.sessionActiveChanged()
             }
         }

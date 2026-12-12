@@ -26,11 +26,11 @@ final class CommentPanel {
         let view = CommentView(controller: controller, chip: chip) { [weak self] change in
             self?.grow(by: change)
         }
-        let size = NSHostingView(rootView: view).fittingSize
-        let origin = Self.origin(size: size, near: marker, below: target)
         // At the top of the window: when the window has grown and the content not yet, the
         // content stays where it is. Centred, it would jump up for one frame.
         let hosting = NSHostingView(rootView: view.frame(maxHeight: .infinity, alignment: .top))
+        let size = hosting.fittingSize
+        let origin = Self.origin(size: size, near: marker, below: target)
 
         window.setFrame(NSRect(origin: origin, size: size), display: false)
         window.makeKeyAndOrderFront(nil)
@@ -202,7 +202,18 @@ private struct CommentEditor: NSViewRepresentable {
         }
 
         func updateHeight(of text: NSTextView) {
-            let height = CommentEditor.height(of: text.string)
+            let height: CGFloat
+            if let manager = text.layoutManager, let container = text.textContainer {
+                manager.ensureLayout(for: container)
+                let line = ceil(manager.defaultLineHeight(for: CommentEditor.font))
+                var used = manager.usedRect(for: container).height
+                if text.string.hasSuffix("\n") {
+                    used = max(used, manager.extraLineFragmentRect.maxY)
+                }
+                height = min(max(line, ceil(used)), CommentEditor.maxHeight)
+            } else {
+                height = CommentEditor.height(of: text.string)
+            }
             if parent.height != height {
                 parent.onHeightChange(height - parent.height)
                 var transaction = Transaction()

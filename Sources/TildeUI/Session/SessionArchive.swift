@@ -280,6 +280,19 @@ final class SessionArchive: @unchecked Sendable {
 
     // MARK: - Files
 
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+
     /// Saves a session's record; false when it could not.
     @discardableResult
     private func write(_ record: SessionRecord) -> Bool {
@@ -288,11 +301,8 @@ final class SessionArchive: @unchecked Sendable {
         do {
             try createPrivateFolder(root)
             try createPrivateFolder(folder)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            encoder.dateEncodingStrategy = .iso8601
             // Atomic: a crash mid-write leaves the previous file.
-            try writePrivate(encoder.encode(record), to: folder.appendingPathComponent("session.json"))
+            try writePrivate(Self.encoder.encode(record), to: folder.appendingPathComponent("session.json"))
             return true
         } catch {
             Logger(subsystem: "dev.tilde.app", category: "archive").error("could not save session \(record.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -313,9 +323,7 @@ final class SessionArchive: @unchecked Sendable {
         guard let data = try? Data(contentsOf: file) else {
             return nil
         }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard let record = try? decoder.decode(SessionRecord.self, from: data) else {
+        guard let record = try? Self.decoder.decode(SessionRecord.self, from: data) else {
             return nil
         }
         readRecords[id] = (written, record)

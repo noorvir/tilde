@@ -68,10 +68,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         // Reports and sessions saved by older builds become private too, and old reports go
         // as old sessions do.
         let sessions = controller.archive.root
+        let needsPrivateMigration = !UserDefaults.standard.bool(forKey: "MigratedPrivatePermissions")
         DispatchQueue.global(qos: .utility).async {
-            makePrivate(tree: inboxRoot)
+            if needsPrivateMigration {
+                makePrivate(tree: inboxRoot)
+                makePrivate(tree: sessions)
+                UserDefaults.standard.set(true, forKey: "MigratedPrivatePermissions")
+            }
             pruneInbox()
-            makePrivate(tree: sessions)
         }
         store.reattach = { id, node in controller.reattach(id, node: node) }
 
@@ -110,7 +114,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // Before the controller reads the switch.
         WireframeSwitch.migrate(defaults: .standard) {
-            SessionArchive().all().contains { $0.notes.contains { $0.chip == WireframeMode.chip } }
+            self.controller.archive.all().contains { $0.notes.contains { $0.chip == WireframeMode.chip } }
         }
         // The note box is for typing: no accent popup, whose input method can hold up a key.
         UserDefaults.standard.register(defaults: ["ApplePressAndHoldEnabled": false])

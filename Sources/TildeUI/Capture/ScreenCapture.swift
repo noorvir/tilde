@@ -93,6 +93,43 @@ enum ScreenCapture {
         }
     }
 
+    /// Captures `area` of one window without other apps' windows in front of it. Returns the
+    /// captured CGImage, its clamped Quartz area, and pixels per point.
+    static func windowImage(
+        of windowID: CGWindowID, area: CGRect, maxSide: Double? = nil
+    ) async -> (image: CGImage, area: CGRect, scale: CGFloat)? {
+        guard isAllowed else {
+            return nil
+        }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let window = content.windows.first(where: { $0.windowID == windowID }),
+                  let (filter, display) = filter(showingAppOf: window, at: window.frame, content: content)
+            else {
+                return nil
+            }
+            let clamped = area.intersection(window.frame).intersection(display)
+            guard !clamped.isNull, clamped.width >= 1, clamped.height >= 1 else {
+                return nil
+            }
+            let nativeScale = CGFloat(filter.pointPixelScale)
+            let factor = maxSide.map { min(1, $0 / Double(max(clamped.width * nativeScale, clamped.height * nativeScale))) } ?? 1
+            let effectiveScale = nativeScale * CGFloat(factor)
+            let configuration = SCStreamConfiguration()
+            configuration.sourceRect = clamped.offsetBy(dx: -display.minX, dy: -display.minY)
+            configuration.width = max(1, Int((clamped.width * effectiveScale).rounded()))
+            configuration.height = max(1, Int((clamped.height * effectiveScale).rounded()))
+            configuration.showsCursor = false
+            configuration.captureResolution = effectiveScale <= 1 ? .nominal : .best
+
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+            return (image, clamped, effectiveScale)
+        } catch {
+            Logger(subsystem: "dev.tilde.app", category: "capture").error("window capture failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
     /// Captures `area` of one window without other apps' windows in front of it, with a blue outline
     /// around `outline`. Both rects are Quartz coordinates. The long side is at most `maxSide`
     /// pixels.
