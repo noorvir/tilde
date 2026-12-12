@@ -16,18 +16,19 @@
         "anchor": "annotate",
         "title": "Annotate {annotateShortcut}",
         "text": "Click any element or drag a region to leave a note.",
-        "advance": "recordOpened"
+        "advance": "noteSaved"
       },
       {
         "anchor": "record",
         "title": "Record {recordShortcut}",
-        "text": "Capture a screen or window clip to show what happens.",
-        "advance": "drawOpened"
+        "text": "Press {clipShortcut} to start and pause. Pick a display or window from the bar.",
+        "advance": "clipSaved"
       },
       {
         "anchor": "draw",
         "title": "Draw {drawShortcut}",
-        "text": "Sketch arrows, boxes, or text straight onto the screen."
+        "text": "Sketch arrows, boxes, or text on screen. Press ↩ to save a note.",
+        "advance": "noteSaved"
       },
       {
         "anchor": "hud",

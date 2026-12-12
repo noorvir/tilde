@@ -98,7 +98,7 @@ final class HUDOnboarding {
             Value.annotateShortcut.rawValue: chip(.annotationMode),
             Value.recordShortcut.rawValue: chip(.recordingMode),
             Value.drawShortcut.rawValue: chip(.drawingMode),
-            Value.clipShortcut.rawValue: chip(.pauseOrResume, or: "The round button"),
+            Value.clipShortcut.rawValue: chip(.pauseOrResume, or: "the record button"),
         ]
     }
 
@@ -108,6 +108,7 @@ final class HUDOnboarding {
         case sessionActive
         case commentOpened
         case noteSaved
+        case clipSaved
         case annotateOpened
         case recordOpened
         /// The user chose what the next clip records.
@@ -183,8 +184,8 @@ final class HUDOnboarding {
         guard let controller else {
             return HUDTourMachine.Snapshot(
                 sessionOpen: false, mode: .noMode, isInactive: false, isPausedForOtherApp: false,
-                hasOpenComment: false, commentHasText: false, hasRoomForOnboarding: false,
-                hasBrowserSheet: false, browserTarget: browserTarget
+                hasOpenComment: false, commentHasText: false, hasOpenPreview: false,
+                hasRoomForOnboarding: false, hasBrowserSheet: false, browserTarget: browserTarget
             )
         }
         let mode: HUDTourMachine.Mode
@@ -204,6 +205,7 @@ final class HUDOnboarding {
             isPausedForOtherApp: controller.pauses.contains(.otherApp),
             hasOpenComment: controller.commentBox.pending != nil,
             commentHasText: controller.commentBox.hasText,
+            hasOpenPreview: controller.flow.session?.panel == .preview,
             hasRoomForOnboarding: controller.hasRoomForOnboarding,
             hasBrowserSheet: controller.browser.window?.attachedSheet != nil,
             browserTarget: browserTarget
@@ -358,6 +360,10 @@ final class HUDOnboarding {
             return nil
         }
         let anchor = Anchor(rawValue: step.anchor)
+        if anchor == .record, controller?.recording == .ready, let control = anchors.frames[Anchor.recordStart.rawValue] {
+            let onScreen = HUDPanel.screenRect(ofContent: control, inWindow: hudFrame)
+            return NSPoint(x: onScreen.maxX - 6, y: onScreen.maxY - 6)
+        }
         let asksForClick = step.advance == Action.commentOpened.rawValue || anchor == .recordSource || anchor == .recordStart
         guard asksForClick else {
             return nil
@@ -566,6 +572,7 @@ struct HUDTourMachine: Equatable {
         var isPausedForOtherApp: Bool
         var hasOpenComment: Bool
         var commentHasText: Bool
+        var hasOpenPreview: Bool
         var hasRoomForOnboarding: Bool
         var hasBrowserSheet: Bool
         var browserTarget: BrowserTarget
@@ -601,7 +608,7 @@ struct HUDTourMachine: Equatable {
         if step.isEnd {
             return .ended
         }
-        if isHiddenForPause(step: step, snapshot: snapshot) {
+        if isHiddenForPause(step: step, snapshot: snapshot) || snapshot.hasOpenPreview {
             return .waiting(step: number, anchor: step.anchor)
         }
         let showsOnRootOnly = flow.touring?.page == nil && !flow.isWelcome
@@ -684,9 +691,17 @@ struct HUDTourMachine: Equatable {
                 case .annotate:
                     effects.append(.sendOnboarding(.did(HUDOnboarding.Action.annotateOpened.rawValue)))
                 case .record:
-                    effects.append(.sendOnboarding(.did(HUDOnboarding.Action.recordOpened.rawValue)))
+                    if anchor == .annotate {
+                        effects.append(.sendOnboarding(.next))
+                    } else {
+                        effects.append(.sendOnboarding(.did(HUDOnboarding.Action.recordOpened.rawValue)))
+                    }
                 case .draw:
-                    effects.append(.sendOnboarding(.did(HUDOnboarding.Action.drawOpened.rawValue)))
+                    if anchor == .record {
+                        effects.append(.sendOnboarding(.next))
+                    } else {
+                        effects.append(.sendOnboarding(.did(HUDOnboarding.Action.drawOpened.rawValue)))
+                    }
                 case .noMode:
                     if previous.mode == .record, anchor == .recordSource || anchor == .recordStart {
                         effects.append(.sendOnboarding(.next))
@@ -716,8 +731,8 @@ struct HUDTourMachine: Equatable {
             return effects
         }
 
-        // Prepare HUD state when entering a new step.
-        if number != preparedStep {
+        // Prepare HUD state when entering a new step (wait while a preview card is open).
+        if number != preparedStep, !snapshot.hasOpenPreview {
             let wasEnded = phase == .ended
             preparedStep = number
             requestedMode = nil

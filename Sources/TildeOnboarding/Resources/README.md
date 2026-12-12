@@ -88,6 +88,7 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 | `sessionActive` | Makes the session active again. |
 | `commentOpened` | Opens a comment box. |
 | `noteSaved` | Saves a comment as a note. |
+| `clipSaved` | Stops and saves a recorded clip. |
 | `annotateOpened` | Turns Annotate on. |
 | `sourceChosen` | Chooses what the next clip records, in the picker or by a click on screen. |
 | `recordOpened` | Turns Record on. |
@@ -97,7 +98,7 @@ Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 ## Rules
 
-- A step with `commentOpened`, `recordSource`, or `recordStart`: a green ring pulses on the target.
+- A step with `commentOpened`, `record`, `recordSource`, or `recordStart`: a green ring pulses on the target (on `record`, pulses the start/pause button while ready).
 - Inactive session: the tour leaves the screen and waits. A step with `sessionActive` stays.
 - Mode steps (`annotate`, `record`, `recordBar`, `recordSource`, `recordStart`, `draw`, `drawBar`): the tour activates the step's mode; `hud` steps close Record and Draw so the pill is clean.
 - Pill anchor: the coach mark sits below any bar or tooltip under the pill and hides while a note field is open.

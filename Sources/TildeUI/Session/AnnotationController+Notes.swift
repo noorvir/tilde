@@ -44,6 +44,7 @@ extension AnnotationController {
         drafts.append(draft)
         Task { @MainActor in
             self.preview(draft.id)
+            self.onboarding.did(.clipSaved)
         }
     }
 
