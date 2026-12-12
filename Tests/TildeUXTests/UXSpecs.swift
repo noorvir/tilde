@@ -884,12 +884,10 @@ struct UXSpecs {
             try await app.waitToSee("1 of 8", timeout: 5)
             try await app.waitToSee("Annotating")
             #expect(try await !app.seen().contains { $0.name == "Next" })
-            await app.shot("walk-1")
             let text = try await app.waitToSeeText(containing: "This domain is for use")
             try await app.click(at: CGPoint(x: text.frame.midX, y: text.frame.minY + 12))
             try await app.waitToSee("2 of 8", timeout: 5)
             try await app.waitToSee("Write a note")
-            await app.shot("walk-2")
             try await app.type("Make this shorter")
             try await app.key(.enter)
             step("a note from the page")
@@ -897,11 +895,9 @@ struct UXSpecs {
             // Record: the user's click takes the tour to Record's bar. Back turns Record
             // off, and Next turns it on.
             try await app.waitToSee("3 of 8", timeout: 5)
-            await app.shot("walk-3")
             try await app.accessibilityPress("Record screen", role: "AXButton")
             try await app.waitToSee("4 of 8", timeout: 5)
             try await app.waitToSee("Stop recording")
-            await app.shot("walk-4")
             try await app.press("Back")
             try await app.waitToSee("3 of 8", timeout: 5)
             try await app.waitNotToSee("Stop recording", timeout: 5)
@@ -914,11 +910,9 @@ struct UXSpecs {
             // Draw: Record is off again, and the user's click takes the tour to Draw's bar.
             try await app.waitToSee("5 of 8", timeout: 5)
             try await app.waitNotToSee("Stop recording", timeout: 5)
-            await app.shot("walk-5")
             try await app.accessibilityPress("Draw", role: "AXButton")
             try await app.waitToSee("6 of 8", timeout: 5)
             try await app.waitToSee("Draw on the screen")
-            await app.shot("walk-6")
             try await app.press("Next")
             step("Draw")
 
@@ -926,11 +920,9 @@ struct UXSpecs {
             try await app.waitToSee("7 of 8", timeout: 5)
             try await app.waitToSee("Use your apps")
             #expect(try await !app.seen().contains { $0.name == "Next" })
-            await app.shot("walk-7")
             try await app.doubleTap("control")
             try await app.waitToSee("Come back", timeout: 5)
             try await app.waitToSee("Press ⌃⌃", timeout: 5)
-            await app.shot("walk-8")
             try await app.doubleTap("control")
             try await app.waitNotToSee("Come back", timeout: 5)
             step("inactive and active again")
@@ -939,7 +931,7 @@ struct UXSpecs {
             let later = try await TildeApp.relaunched(after: app)
             defer { later.quit() }
             try await later.doubleTap("control")
-            try await later.waitToSeeText(containing: "for ")
+            try await later.waitToSee("Record screen")
             try await Task.sleep(for: .seconds(1))
             #expect(try await !later.seen().contains { ["Welcome to Tilde", "Set up Tilde"].contains($0.name) })
         }
