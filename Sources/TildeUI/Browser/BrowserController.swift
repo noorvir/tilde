@@ -169,6 +169,10 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     /// Where a tour's place in the browser is on screen, in AppKit coordinates; nil while the
     /// browser does not show it.
     func screenFrame(of anchor: HUDOnboarding.BrowserAnchor) async -> CGRect? {
+        // A sheet on the window covers the page: no coach mark shows over the sheet.
+        guard window?.attachedSheet == nil else {
+            return nil
+        }
         let script: String
         switch anchor {
         case .noteField:
