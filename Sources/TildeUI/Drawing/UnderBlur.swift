@@ -32,7 +32,8 @@ final class UnderBlurView: NSView {
     private(set) var picture: CGImage?
     private let imageLayer = CALayer()
     private let mask = CAShapeLayer()
-    private static let context = CIContext()
+    private var blurTask: Task<Void, Never>?
+    nonisolated private static let context = CIContext()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -64,24 +65,50 @@ final class UnderBlurView: NSView {
 
     /// The screen under the view, as large as it, at any scale.
     func show(_ screen: CGImage) {
+        blurTask?.cancel()
         picture = Self.picture(of: screen, size: bounds.size)
         blurAgain()
     }
 
+    /// Displays a picture and its precomputed blur produced off the main actor.
+    func show(picture: CGImage, blurred: CGImage?) {
+        blurTask?.cancel()
+        self.picture = picture
+        guard radius > 0, let blurred else {
+            withoutAnimation {
+                imageLayer.contents = nil
+                imageLayer.isHidden = true
+            }
+            return
+        }
+        withoutAnimation {
+            imageLayer.contents = blurred
+            imageLayer.isHidden = false
+        }
+    }
+
     /// `screen` at one pixel per point of `size`: a blur needs no more, and takes a quarter of
     /// the time at two pixels per point.
-    static func picture(of screen: CGImage, size: CGSize) -> CGImage? {
+    nonisolated static func picture(of screen: CGImage, size: CGSize) -> CGImage? {
+        if screen.width == Int(size.width.rounded()), screen.height == Int(size.height.rounded()) {
+            return screen
+        }
         let points = CIImage(cgImage: screen).transformed(by: CGAffineTransform(scaleX: size.width / CGFloat(screen.width), y: size.height / CGFloat(screen.height)))
         return context.createCGImage(points, from: points.extent)
     }
 
     /// Lets go of the picture: the screen under the view will have changed.
     func forget() {
+        blurTask?.cancel()
         picture = nil
-        blurAgain()
+        withoutAnimation {
+            imageLayer.contents = nil
+            imageLayer.isHidden = true
+        }
     }
 
     private func blurAgain() {
+        blurTask?.cancel()
         guard let picture, radius > 0 else {
             withoutAnimation {
                 imageLayer.contents = nil
@@ -89,15 +116,23 @@ final class UnderBlurView: NSView {
             }
             return
         }
-        let blurred = Self.blurred(picture, radius: radius)
-        withoutAnimation {
-            imageLayer.contents = blurred
-            imageLayer.isHidden = false
+        let currentRadius = radius
+        blurTask = Task { [weak self] in
+            let blurred = await Task.detached(priority: .userInitiated) {
+                Self.blurred(picture, radius: currentRadius)
+            }.value
+            guard let self, !Task.isCancelled, self.picture === picture, self.radius == currentRadius else {
+                return
+            }
+            self.withoutAnimation {
+                self.imageLayer.contents = blurred
+                self.imageLayer.isHidden = false
+            }
         }
     }
 
     /// `picture` blurred with a Gaussian of `radius` pixels, its edges kept sharp.
-    static func blurred(_ picture: CGImage, radius: Double) -> CGImage? {
+    nonisolated static func blurred(_ picture: CGImage, radius: Double) -> CGImage? {
         let image = CIImage(cgImage: picture)
         let blurred = image.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: image.extent)
         return context.createCGImage(blurred, from: image.extent)
