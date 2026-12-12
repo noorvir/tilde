@@ -211,6 +211,7 @@ final class AnnotationController: ObservableObject {
     /// What is new in this release: the offer under the HUD and its tour.
     lazy var onboarding = HUDOnboarding(controller: self, defaults: defaults)
     private var keepsActiveThroughDeactivation = false
+    private var deactivationObserver: NSObjectProtocol?
     lazy var overlays = OverlayStack(browser: browser) { [unowned self] frame, level, isWindowSized in
         OverlayWindow(frame: frame, level: level, isWindowSized: isWindowSized, controller: self)
     }
@@ -285,12 +286,17 @@ final class AnnotationController: ObservableObject {
             return
         }
         keepsActiveThroughDeactivation = true
-        var observer: NSObjectProtocol?
-        observer = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            observer.map(NotificationCenter.default.removeObserver)
+        deactivationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             // After the read of this same change, which is one turn later.
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.keepsActiveThroughDeactivation = false }
+                MainActor.assumeIsolated {
+                    guard let self else {
+                        return
+                    }
+                    self.keepsActiveThroughDeactivation = false
+                    self.deactivationObserver.map(NotificationCenter.default.removeObserver)
+                    self.deactivationObserver = nil
+                }
             }
         }
     }
