@@ -212,14 +212,18 @@ final class HUDOnboarding {
     /// Makes the HUD's state that a new step is about, so a coach mark never shows on a HUD
     /// in another state: Record on for a step on Record's bar, Draw on for one on Draw's
     /// bar, and both off for a step on the pill. A step on the field of a note that is not
-    /// open gives way to the step before it, which asks for the click that opens it.
+    /// open gives way to the step after or before it.
     private func prepareStep() {
         guard let controller, let (step, number, _) = model.flow.step else {
             preparedStep = nil
             return
         }
         if step.anchor == BrowserAnchor.noteField.rawValue, controller.commentBox.pending == nil {
-            model.send(.back)
+            // Next from the step before goes past this one. Back, or a field that closed
+            // with no note, goes to the step that asks for the click.
+            let cameByNext = preparedStep.map { $0 < number } ?? false
+            preparedStep = number
+            model.send(cameByNext ? .next : .back)
             return
         }
         guard number != preparedStep else {
