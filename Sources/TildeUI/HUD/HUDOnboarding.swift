@@ -132,6 +132,7 @@ final class HUDOnboarding {
                 self?.interruptTourOutsideRoot()
                 self?.reportSessionSwitch()
                 self?.reportModeSwitch()
+                self?.editor?.show()
                 // An inactive session hides the tour, and an active one shows it.
                 if let hud = self?.tourHUD {
                     self?.placeTour(beside: hud)
@@ -271,7 +272,9 @@ final class HUDOnboarding {
         tourHUD = hud
         if TourTextEditor.isOn, editor == nil {
             editor = TourTextEditor(onboarding: model)
+            editor?.onRestart = { [weak self] in self?.takeTour() }
         }
+        editor?.show()
         // A bar, a list or a picker that comes or goes under the pill moves the coach mark.
         anchors.onChange = { [weak self, weak hud] in
             if let hud {

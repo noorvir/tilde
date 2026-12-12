@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import TildeOnboarding
 
@@ -46,6 +47,9 @@ final class TourTextEditor: ObservableObject {
     private let steps: [TourStep]
     private let page: URL?
     private let panel = TourTextPanel()
+    /// Starts the restarted tour.
+    var onRestart: () -> Void = {}
+    private var flowChanges: AnyCancellable?
 
     init(onboarding: Onboarding) {
         self.onboarding = onboarding
@@ -58,10 +62,19 @@ final class TourTextEditor: ObservableObject {
             panel.setFrameOrigin(NSPoint(x: screen.minX + 16, y: screen.minY + 16))
         }
         panel.orderFrontRegardless()
+        // Always on screen while the app runs.
+        flowChanges = onboarding.$flow.receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.panel.orderFrontRegardless()
+        }
+    }
+
+    func show() {
+        panel.orderFrontRegardless()
     }
 
     func restart() {
         apply(restarts: true)
+        onRestart()
     }
 
     private func apply(restarts: Bool) {
@@ -125,7 +138,7 @@ private struct TourTextEditorView: View {
 /// Takes the keyboard for its fields without making Tilde the active app, as the HUD's panels.
 private final class TourTextPanel: NSPanel {
     init() {
-        super.init(contentRect: .zero, styleMask: [.titled, .closable, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: true)
+        super.init(contentRect: .zero, styleMask: [.titled, .utilityWindow, .nonactivatingPanel], backing: .buffered, defer: true)
         title = "Tour text"
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
