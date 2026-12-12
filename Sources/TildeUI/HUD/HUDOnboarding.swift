@@ -755,7 +755,10 @@ struct HUDTourMachine: Equatable {
                 effects.append(.startEndTimer)
                 return effects
             }
-            if !snapshot.isInactive, let anchor = HUDOnboarding.Anchor(rawValue: step.anchor) {
+            if snapshot.isInactive, step.advance != HUDOnboarding.Action.sessionActive.rawValue {
+                effects.append(.dispatchSession(.activate))
+            }
+            if let anchor = HUDOnboarding.Anchor(rawValue: step.anchor), !snapshot.isInactive || step.advance != HUDOnboarding.Action.sessionActive.rawValue {
                 switch anchor {
                 case .annotate:
                     if snapshot.mode != .annotate {

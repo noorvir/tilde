@@ -33,13 +33,7 @@
       {
         "anchor": "hud",
         "title": "Use your apps {startShortcut}",
-        "text": "Pause Tilde so clicks and keys go back to your apps.",
-        "advance": "sessionInactive"
-      },
-      {
-        "anchor": "hud",
-        "title": "Come back {startShortcut}",
-        "text": "Bring Tilde back whenever you're ready.",
+        "text": "Pause Tilde so clicks and keys go to your apps. Press {startShortcut} again to come back.",
         "advance": "sessionActive"
       },
       {
