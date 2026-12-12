@@ -233,7 +233,10 @@ final class HUDOnboarding {
             return
         }
         let isDrawing = controller.flow.session?.canvas == .draw
-        if isDrawing, anchor != .drawBar, controller.accepts(.finishDrawing) {
+        // The step before asked for Draw: the user draws, and the step shows after Done.
+        let steps = model.flow.touring?.steps ?? []
+        let askedForDraw = number >= 2 && steps[number - 2].advance == Action.drawOpened.rawValue
+        if isDrawing, anchor != .drawBar, !askedForDraw, controller.accepts(.finishDrawing) {
             controller.dispatch(.finishDrawing)
         }
         if controller.isRecordMode != anchor.isInRecordBar, controller.accepts(.toggleRecordingMode) {
@@ -323,12 +326,33 @@ final class HUDOnboarding {
             return
         }
         panel.show(coachMark.view, frame: coachMark.frame)
-        // The element on the page that the step asks the user to click.
-        if let pageTarget, model.flow.step?.step.advance == Action.commentOpened.rawValue {
-            pulse.show(around: pageTarget)
+        if let point = clickPoint(hudFrame: hud.frame) {
+            pulse.show(at: point)
         } else {
             pulse.orderOut(nil)
         }
+    }
+
+    /// Where the step on show asks the user to click, on screen: the middle of the text on
+    /// the page, or the top trailing corner of a button of the HUD, so its symbol stays in
+    /// view. Nil for a step that asks for no click.
+    private func clickPoint(hudFrame: NSRect) -> NSPoint? {
+        guard let step = model.flow.step?.step else {
+            return nil
+        }
+        let clicks: [Action] = [.commentOpened, .recordOpened, .drawOpened]
+        let asksForClick = step.advance.flatMap(Action.init).map(clicks.contains) == true || step.anchor == Anchor.recordSource.rawValue
+        guard asksForClick else {
+            return nil
+        }
+        if BrowserAnchor(rawValue: step.anchor) != nil {
+            return pageTarget.map { NSPoint(x: $0.midX, y: $0.midY) }
+        }
+        guard let control = anchors.frames[step.anchor] else {
+            return nil
+        }
+        let onScreen = HUDPanel.screenRect(ofContent: control, inWindow: hudFrame)
+        return NSPoint(x: onScreen.maxX - 6, y: onScreen.maxY - 6)
     }
 
     /// The tour is part of the session: while the session is inactive it leaves the screen
@@ -616,9 +640,9 @@ private final class TourPanel: NSPanel {
     }
 }
 
-/// A ring that pulses around the element a step asks the user to click. Clicks go through it.
+/// A green dot that pulses where a step asks the user to click. Clicks go through it.
 private final class PulsePanel: NSPanel {
-    private static let room: CGFloat = 8
+    private static let side: CGFloat = 36
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -629,11 +653,11 @@ private final class PulsePanel: NSPanel {
         hasShadow = false
         isReleasedWhenClosed = false
         ignoresMouseEvents = true
-        contentView = NSHostingView(rootView: PulseRing())
+        contentView = NSHostingView(rootView: PulseDot())
     }
 
-    func show(around target: NSRect) {
-        let frame = target.insetBy(dx: -Self.room, dy: -Self.room)
+    func show(at point: NSPoint) {
+        let frame = NSRect(x: point.x - Self.side / 2, y: point.y - Self.side / 2, width: Self.side, height: Self.side)
         if frame != self.frame {
             setFrame(frame, display: true)
         }
@@ -641,22 +665,28 @@ private final class PulsePanel: NSPanel {
     }
 }
 
-/// The ring: it fades out and in, again and again; it stays as it is for a user who asked
-/// for less motion.
-private struct PulseRing: View {
+/// The dot, with a ring that grows out of it and fades, again and again; the dot alone for a
+/// user who asked for less motion.
+private struct PulseDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isFaint = false
+    @State private var isPulsing = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .strokeBorder(Color.tildeBlue, lineWidth: 2)
-            .opacity(isFaint ? 0.25 : 1)
-            .accessibilityHidden(true)
-            .onAppear {
-                guard !reduceMotion else {
-                    return
+        Circle()
+            .fill(.green)
+            .frame(width: 10, height: 10)
+            .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5))
+            .background {
+                if !reduceMotion {
+                    Circle()
+                        .stroke(.green, lineWidth: 2)
+                        .scaleEffect(isPulsing ? 3 : 1)
+                        .opacity(isPulsing ? 0 : 0.9)
+                        .animation(.easeOut(duration: 1.4).repeatForever(autoreverses: false), value: isPulsing)
                 }
-                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { isFaint = true }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityHidden(true)
+            .onAppear { isPulsing = true }
     }
 }

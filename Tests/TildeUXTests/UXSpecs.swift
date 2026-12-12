@@ -876,52 +876,52 @@ struct UXSpecs {
             #expect(try await !app.seen().contains { $0.name == "Annotating" })
 
             try await app.waitToSee("Welcome to Tilde", timeout: 5)
-            #expect(try await !app.seen().contains { $0.name == "1 of 9" })
-            // The tour opens its page in Tilde's browser with Annotate on. Its first two
-            // steps wait for the user: they have no Next.
+            #expect(try await !app.seen().contains { $0.name == "1 of 7" })
+            // The tour opens its page in Tilde's browser with Annotate on. Its first step
+            // waits for the user: it has no Next.
             try await app.press("Take the tour")
-            try await app.waitToSee("Click the text in the ring", timeout: 10)
-            try await app.waitToSee("1 of 9", timeout: 5)
+            try await app.waitToSee("Click the text to add a note", timeout: 10)
+            try await app.waitToSee("1 of 7", timeout: 5)
             try await app.waitToSee("Annotating")
             #expect(try await !app.seen().contains { $0.name == "Next" })
             let text = try await app.waitToSeeText(containing: "This domain is for use")
             try await app.click(at: CGPoint(x: text.frame.midX, y: text.frame.minY + 12))
-            try await app.waitToSee("2 of 9", timeout: 5)
-            try await app.waitToSee("Write a note and press Return")
+            // No coach mark while the note's field is open.
+            try await app.waitNotToSee("1 of 7", timeout: 5)
             try await app.type("Make this shorter")
             try await app.key(.enter)
             step("a note from the page")
 
             // Record: the user's click takes the tour to Record's bar. Back turns Record
             // off, and Next turns it on.
-            try await app.waitToSee("3 of 9", timeout: 5)
+            try await app.waitToSee("2 of 7", timeout: 5)
             try await app.accessibilityPress("Record screen", role: "AXButton")
-            try await app.waitToSee("4 of 9", timeout: 5)
+            try await app.waitToSee("3 of 7", timeout: 5)
             try await app.waitToSee("Stop recording")
             try await app.press("Back")
-            try await app.waitToSee("3 of 9", timeout: 5)
+            try await app.waitToSee("2 of 7", timeout: 5)
             try await app.waitNotToSee("Stop recording", timeout: 5)
             try await app.press("Next")
-            try await app.waitToSee("4 of 9", timeout: 5)
+            try await app.waitToSee("3 of 7", timeout: 5)
             try await app.waitToSee("Stop recording")
             try await app.press("Next")
             // The button that starts a clip: Record stays on.
-            try await app.waitToSee("5 of 9", timeout: 5)
+            try await app.waitToSee("4 of 7", timeout: 5)
             try await app.waitToSee("Stop recording")
             try await app.press("Next")
             step("Record")
 
             // Draw: Record is off again, and the user's click takes the tour to Draw's bar.
-            try await app.waitToSee("6 of 9", timeout: 5)
+            try await app.waitToSee("5 of 7", timeout: 5)
             try await app.waitNotToSee("Stop recording", timeout: 5)
             try await app.accessibilityPress("Draw", role: "AXButton")
-            try await app.waitToSee("7 of 9", timeout: 5)
-            try await app.waitToSee("Pick a tool and draw")
-            try await app.press("Next")
+            // Draw stays on for the user; the tour goes on after Done.
+            try await app.waitNotToSee("5 of 7", timeout: 5)
+            try await app.press("Done")
             step("Draw")
 
             // Inactive takes the tour one step on, to the step that asks to come back.
-            try await app.waitToSee("8 of 9", timeout: 5)
+            try await app.waitToSee("6 of 7", timeout: 5)
             try await app.waitToSee("Use your apps")
             #expect(try await !app.seen().contains { $0.name == "Next" })
             try await app.doubleTap("control")
@@ -931,7 +931,7 @@ struct UXSpecs {
             try await app.waitNotToSee("Come back", timeout: 5)
             try await app.waitToSee("You're all set", timeout: 5)
             // The end has no controls and goes by itself.
-            #expect(try await !app.seen().contains { ["Skip", "9 of 9", "Done"].contains($0.name) })
+            #expect(try await !app.seen().contains { ["Skip", "7 of 7", "Done"].contains($0.name) })
             try await app.waitNotToSee("You're all set", timeout: 8)
             step("inactive and active again")
 

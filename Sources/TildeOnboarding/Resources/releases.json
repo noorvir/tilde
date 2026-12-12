@@ -15,14 +15,8 @@
     "steps": [
       {
         "anchor": "pageHeading",
-        "title": "Click the text in the ring",
+        "title": "Click the text to add a note",
         "advance": "commentOpened",
-        "waits": true
-      },
-      {
-        "anchor": "noteField",
-        "title": "Write a note and press Return",
-        "advance": "noteSaved",
         "waits": true
       },
       {
@@ -42,10 +36,6 @@
         "anchor": "draw",
         "title": "Click Draw or press {drawShortcut}",
         "advance": "drawOpened"
-      },
-      {
-        "anchor": "drawBar",
-        "title": "Pick a tool and draw"
       },
       {
         "anchor": "hud",
