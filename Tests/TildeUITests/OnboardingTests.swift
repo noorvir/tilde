@@ -202,7 +202,7 @@ struct OnboardingTests {
         #expect(controller.pauses.isEmpty)
         #expect(onboarding.model.flow.step?.count == 8)
         let steps = try #require(OnboardingContent.bundled?.welcome).steps
-        #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "recordStart", "draw", "hud", "hud", "hud"])
+        #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "recordStart", "draw", "drawBar", "hud", "hud", "hud"])
         // Each step has Next.
         #expect(steps.allSatisfy { !$0.waits })
 
@@ -217,12 +217,13 @@ struct OnboardingTests {
         onboarding.model.send(.next)
         onboarding.model.send(.next)
         onboarding.did(.drawOpened)
-        #expect(onboarding.model.flow.step?.number == 7)
+        onboarding.model.send(.next)
+        #expect(onboarding.model.flow.step?.number == 8)
         // Active again does nothing before the session was inactive.
         onboarding.did(.sessionActive)
-        #expect(onboarding.model.flow.step?.number == 7)
-        onboarding.did(.sessionInactive)
         #expect(onboarding.model.flow.step?.number == 8)
+        onboarding.did(.sessionInactive)
+        #expect(onboarding.model.flow.step?.number == 9)
         onboarding.did(.sessionActive)
         // The end: a line under the HUD and no coach mark.
         #expect(onboarding.endTitle == "You're all set")

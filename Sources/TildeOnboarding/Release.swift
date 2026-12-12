@@ -118,6 +118,31 @@ public struct TourStep: Equatable, Decodable, Sendable {
         return TourStep(anchor: anchor, title: title, text: text, advance: advance, waits: waits, isEnd: isEnd)
     }
 
+    /// A piece of a title or text: its own words, or the name of a value it asks for.
+    public enum Part: Equatable, Sendable {
+        case words(String)
+        case value(String)
+    }
+
+    /// A title or text as its words and the `{name}` values between them, in order.
+    public static func parts(of line: String) -> [Part] {
+        var parts: [Part] = []
+        var rest = Substring(line)
+        while let open = rest.firstIndex(of: "{"), let close = rest[open...].firstIndex(of: "}") {
+            let words = rest[..<open].trimmingCharacters(in: .whitespaces)
+            if !words.isEmpty {
+                parts.append(.words(words))
+            }
+            parts.append(.value(String(rest[rest.index(after: open)..<close])))
+            rest = rest[rest.index(after: close)...]
+        }
+        let words = rest.trimmingCharacters(in: .whitespaces)
+        if !words.isEmpty {
+            parts.append(.words(words))
+        }
+        return parts
+    }
+
     /// The names of the values that the title and text ask for.
     public var valueNames: Set<String> {
         let parts = (title + " " + text).split(separator: "{").dropFirst()

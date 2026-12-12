@@ -114,9 +114,10 @@ struct HUDView: View {
         }
         .padding(16)
         .fixedSize()
-        .onboardingAnchors(of: controller.onboarding)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }, action: onContentFrame)
         .tildeTooltipHost()
+        // After the tooltips' host: a tour's coach mark stays clear of a tooltip too.
+        .onboardingAnchors(of: controller.onboarding)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .animation(.spring(duration: 0.28), value: hud.showsList)
         .animation(.spring(duration: 0.28), value: controller.isPickingWindow)

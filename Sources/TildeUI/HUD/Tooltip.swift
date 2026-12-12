@@ -96,6 +96,7 @@ struct TooltipLayer: View {
     var body: some View {
         TooltipBubble(text: text, keys: keys)
             .fixedSize()
+            .onboardingAnchor(HUDOnboarding.tooltipAnchor, isTransient: true)
             .position(x: Self.centerX(text: text, keys: keys, target: target, width: bounds.width), y: target.maxY + 20)
             .allowsHitTesting(false)
             .transition(.opacity)

@@ -43,6 +43,10 @@
         "advance": "drawOpened"
       },
       {
+        "anchor": "drawBar",
+        "title": "Pick a tool and draw"
+      },
+      {
         "anchor": "hud",
         "title": "Use your apps",
         "text": "Press {startShortcut}",

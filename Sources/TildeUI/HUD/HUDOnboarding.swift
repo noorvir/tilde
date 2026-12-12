@@ -72,6 +72,17 @@ final class HUDOnboarding {
         controller.map { Self.values(with: $0.shortcuts) } ?? [:]
     }
 
+    /// The names of the values that are keys now: those with a shortcut set.
+    private var keyNames: Set<String> {
+        guard let shortcuts = controller?.shortcuts else {
+            return []
+        }
+        let actions: [Value: ShortcutStore.Action] = [
+            .startShortcut: .startAnnotation, .recordShortcut: .recordingMode, .drawShortcut: .drawingMode, .clipShortcut: .pauseOrResume,
+        ]
+        return Set(actions.filter { shortcuts.shortcut(for: $0.value) != nil }.map(\.key.rawValue))
+    }
+
     static func values(with shortcuts: ShortcutStore) -> [String: String] {
         func chip(_ action: ShortcutStore.Action, or text: String) -> String {
             shortcuts.shortcut(for: action)?.chip ?? text
@@ -236,10 +247,7 @@ final class HUDOnboarding {
             return
         }
         let isDrawing = controller.flow.session?.canvas == .draw
-        // The step before asked for Draw: the user draws, and the step shows after Done.
-        let steps = model.flow.touring?.steps ?? []
-        let askedForDraw = number >= 2 && steps[number - 2].advance == Action.drawOpened.rawValue
-        if isDrawing, anchor != .drawBar, !askedForDraw, controller.accepts(.finishDrawing) {
+        if isDrawing, anchor != .drawBar, controller.accepts(.finishDrawing) {
             controller.dispatch(.finishDrawing)
         }
         if controller.isRecordMode != anchor.isInRecordBar, controller.accepts(.toggleRecordingMode) {
@@ -316,7 +324,7 @@ final class HUDOnboarding {
         }
     }
 
-    /// The height of the HUD's stack that the tour is placed for.
+    /// The lower edge of the HUD's stack that the tour is placed for.
     private var placedStackHeight: CGFloat = 0
     private var shrinkWait: Task<Void, Never>?
     /// The time a bar or a menu under the pill takes to go.
@@ -325,7 +333,7 @@ final class HUDOnboarding {
     private func placeTour(beside hud: NSWindow) {
         // A part that goes from under the pill is on screen while it fades: the coach mark
         // moves up into its place only after that, so it never covers the part.
-        let stackHeight = anchors.frames[Self.stackAnchor]?.height ?? 0
+        let stackHeight = lowerEdge
         if stackHeight < placedStackHeight - 0.5 {
             if shrinkWait == nil {
                 shrinkWait = Task { [weak self, weak hud] in
@@ -334,7 +342,7 @@ final class HUDOnboarding {
                         return
                     }
                     self.shrinkWait = nil
-                    self.placedStackHeight = self.anchors.frames[Self.stackAnchor]?.height ?? 0
+                    self.placedStackHeight = self.lowerEdge
                     self.placeTour(beside: hud)
                 }
             }
@@ -450,10 +458,11 @@ final class HUDOnboarding {
         guard let (shown, number, count) = model.flow.step, let labels = model.labels, let target = target(of: shown, hudFrame: hudFrame) else {
             return nil
         }
-        let step = shown.filled(with: values)
+        let values = values
+        let keys = keyNames
         let model = self.model
         func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
-            CoachMark(step: step, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
+            CoachMark(step: shown, values: values, keys: keys, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
                 model.send(.skip)
             } onBack: {
                 model.send(.back)
@@ -483,6 +492,13 @@ final class HUDOnboarding {
 
     /// The name of the HUD's stack: the pill and all that shows under it. No step's anchor.
     static let stackAnchor = "hudStack"
+    /// The name of the tooltip of a control of the HUD, while it shows. No step's anchor.
+    static let tooltipAnchor = "hudTooltip"
+
+    /// The lower edge of all that shows under the pill: its stack, and a tooltip.
+    private var lowerEdge: CGFloat {
+        max(anchors.frames[Self.stackAnchor]?.maxY ?? 0, anchors.frames[Self.tooltipAnchor]?.maxY ?? 0)
+    }
 
     /// What a step's coach mark points at: its control from side to side, and the HUD's
     /// stack from top to bottom. The coach mark is thus clear of the pill and of all that
@@ -518,7 +534,7 @@ final class HUDOnboarding {
             }
         }
         let control = anchors.frames[step.anchor] ?? pill
-        let content = CGRect(x: control.minX, y: stack.minY, width: control.width, height: stack.height)
+        let content = CGRect(x: control.minX, y: stack.minY, width: control.width, height: max(lowerEdge, stack.maxY) - stack.minY)
         return HUDPanel.screenRect(ofContent: content, inWindow: hudFrame)
     }
 
@@ -533,6 +549,9 @@ final class HUDOnboarding {
         },
         button: { button, action in
             AnyView(HUDButton(image: button.symbol.map { Image(systemName: $0) }, title: button.title, isActive: button.isPrimary, help: button.help, action: action))
+        },
+        key: { key in
+            AnyView(KeyHint(key: key))
         }
     )
 }
