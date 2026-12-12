@@ -85,6 +85,8 @@ final class DrawingPanel {
     }
 
     func startDrawing(on screen: NSScreen, tool: String) {
+        releaseTask?.cancel()
+        releaseTask = nil
         let canvas = canvas(for: screen.frame)
         // One canvas draws: the one of the screen before lets the mouse through.
         if active !== canvas {
@@ -265,10 +267,11 @@ final class DrawingPanel {
     /// The session ended: its drawings go, and the canvases wait for the next one.
     func endSession() {
         active = nil
+        isOverLabel = false
         canvases.forEach { $0.reset() }
         releaseTask?.cancel()
         releaseTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(300))
+            try? await Task.sleep(for: .seconds(60))
             if !Task.isCancelled {
                 self?.canvases.forEach { $0.close() }
                 self?.canvases = []

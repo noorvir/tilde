@@ -240,7 +240,7 @@ final class AnnotationController: ObservableObject {
     /// wait for its page. The page costs a few hundred megabytes for as long as it stays, so
     /// a user whose last 5 sessions had no drawing gets it only when Draw or Wireframe starts.
     var loadsCanvasAhead: Bool {
-        sessionsWithoutCanvas < 5
+        defaults.object(forKey: "SessionsWithoutCanvas") != nil && sessionsWithoutCanvas == 0
     }
 
     init(store: SessionStore, browser: BrowserController, archive: SessionArchive, defaults: UserDefaults) {

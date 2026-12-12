@@ -28,7 +28,8 @@ extension AnnotationController {
         hud.showsList = false
         scope.reset()
         PageIdentity.askAppsToDescribeWebContent()
-        if loadsCanvasAhead {
+        let opensBrowser = session.url != nil || (session.isLocal && scopesNextLocalSessionToBrowser)
+        if loadsCanvasAhead, !opensBrowser {
             drawing.panel.prepare()
         }
         log.notice("session \(session.id, privacy: .public) started for \(session.client, privacy: .public)")

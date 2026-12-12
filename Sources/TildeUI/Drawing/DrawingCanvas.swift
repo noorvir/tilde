@@ -74,21 +74,11 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     }
 
     func prepare() {
-        guard panel == nil, !isPreparing else {
+        guard panel == nil, !isPreparing, Self.hasPageResources() else {
             return
         }
-        isPreparing = true
-        Task { [weak self] in
-            let page = await Task.detached(priority: .utility) { Self.page() }.value
-            guard let self else {
-                return
-            }
-            self.isPreparing = false
-            if self.panel == nil, let page {
-                self.makePanel()
-                self.load(page)
-            }
-        }
+        makePanel()
+        load()
     }
 
     func startDrawing(tool: String, color: String) {
@@ -97,8 +87,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         if panel == nil {
             makePanel()
         }
-        if !isLoaded, let page = Self.page() {
-            load(page)
+        if !isLoaded, Self.hasPageResources() {
+            load()
         }
         passThrough.isActive = true
         panel?.orderFrontRegardless()
@@ -115,6 +105,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     }
 
     func hide() {
+        underCapture?.cancel()
+        underCapture = nil
         passThrough.isActive = false
         panel?.orderOut(nil)
         underBlur?.forget()
@@ -142,6 +134,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     }
 
     func reset() {
+        underCapture?.cancel()
+        underCapture = nil
         panel?.orderOut(nil)
         passThrough.isActive = false
         run("clear()")
@@ -149,6 +143,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     }
 
     func close() {
+        underCapture?.cancel()
+        underCapture = nil
         passThrough.isActive = false
         hasNoTool = false
         panel?.orderOut(nil)
@@ -158,6 +154,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         underBlur = nil
         isReady = false
         isLoaded = false
+        isPreparing = false
+        openedAt = nil
         hasGroup = false
     }
 
@@ -342,12 +340,23 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         }
         underCapture?.cancel()
         let keeps = owner?.underKeeps() ?? []
+        let size = underBlur.bounds.size
+        let radius = look.blur
         underCapture = Task { [weak self, frame] in
-            let capture = await ScreenCapture.image(of: frame.flipped, keeping: keeps)
-            guard let self, !Task.isCancelled, let capture else {
+            let capture = await ScreenCapture.image(of: frame.flipped, keeping: keeps, scaleOverride: 1)
+            guard !Task.isCancelled, let capture else {
                 return
             }
-            self.underBlur?.show(capture.image)
+            let result = await Task.detached(priority: .userInitiated) { () -> (CGImage, CGImage?)? in
+                guard let picture = UnderBlurView.picture(of: capture.image, size: size) else {
+                    return nil
+                }
+                return (picture, UnderBlurView.blurred(picture, radius: radius))
+            }.value
+            guard let self, !Task.isCancelled, let (picture, blurred) = result else {
+                return
+            }
+            self.underBlur?.show(picture: picture, blurred: blurred)
         }
     }
 
@@ -363,11 +372,19 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         }
     }
 
-    private func load(_ page: String) {
+    private func load() {
         openedAt = Date()
         isLoaded = true
-        // One document: scripts from files hide the text of their errors.
-        webView?.loadHTMLString(page, baseURL: URL(string: "https://drawing.tilde.invalid/"))
+        // Custom scheme serves draw.html/css/js without 8 MB string copies while keeping script error messages.
+        webView?.load(URLRequest(url: URL(string: "tilde-draw://local/draw.html")!))
+    }
+
+    private static func hasPageResources(in folder: URL? = Bundle.main.resourceURL) -> Bool {
+        guard let folder else {
+            return false
+        }
+        return FileManager.default.fileExists(atPath: folder.appendingPathComponent("draw.html").path)
+            && FileManager.default.fileExists(atPath: folder.appendingPathComponent("draw.js").path)
     }
 
     /// The canvas's page as one document, from the files in `folder`: the app's resources.
@@ -399,6 +416,9 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
 
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "tilde")
+        if let resources = Bundle.main.resourceURL {
+            configuration.setURLSchemeHandler(DrawingSchemeHandler(folder: resources), forURLScheme: "tilde-draw")
+        }
         let web = CanvasWebView(frame: panel.contentLayoutRect, configuration: configuration)
         web.setValue(false, forKey: "drawsBackground")
         web.autoresizingMask = [.width, .height]
@@ -459,19 +479,83 @@ private final class CanvasPanel: FloatingPanel, AnnotationSurface {
         }
         makeKey()
         heldEvents = [event]
+        if isKeyWindow {
+            DispatchQueue.main.async { [weak self] in
+                self?.sendHeldEvents()
+            }
+            return
+        }
+        let observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: self, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.sendHeldEvents()
+            }
+        }
+        keyObserver = observer
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(60))
             self?.sendHeldEvents()
         }
     }
 
+    private var keyObserver: NSObjectProtocol?
+
     private func sendHeldEvents() {
-        let events = heldEvents ?? []
+        if let keyObserver {
+            NotificationCenter.default.removeObserver(keyObserver)
+            self.keyObserver = nil
+        }
+        guard let events = heldEvents else {
+            return
+        }
         heldEvents = nil
         for event in events {
             super.sendEvent(event)
         }
     }
+}
+
+/// Serves bundled drawing assets directly from disk so WebKit caches draw.js bytecode and avoids
+/// copying the 8 MB script into an inline HTML string on every load.
+private final class DrawingSchemeHandler: NSObject, WKURLSchemeHandler {
+    private let folder: URL
+    private static let mimeTypes = [
+        "draw.html": "text/html; charset=utf-8",
+        "draw.js": "application/javascript; charset=utf-8",
+        "draw.css": "text/css; charset=utf-8",
+    ]
+
+    init(folder: URL) {
+        self.folder = folder
+    }
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url else {
+            urlSchemeTask.didFailWithError(URLError(.badURL))
+            return
+        }
+        let name = url.lastPathComponent
+        if let mime = Self.mimeTypes[name],
+           let data = try? Data(contentsOf: folder.appendingPathComponent(name), options: .mappedIfSafe),
+           let response = HTTPURLResponse(
+               url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+               headerFields: [
+                   "Content-Type": mime,
+                   "Content-Length": "\(data.count)",
+                   "Cache-Control": "public, max-age=31536000",
+               ]
+           )
+        {
+            urlSchemeTask.didReceive(response)
+            urlSchemeTask.didReceive(data)
+            urlSchemeTask.didFinish()
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: ["Content-Length": "0"])!
+        urlSchemeTask.didReceive(response)
+        urlSchemeTask.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
 }
 
 /// The first drag after a click on the HUD draws, instead of only taking the keyboard back.
