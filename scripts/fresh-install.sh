@@ -91,6 +91,8 @@ else
     echo "Warning: no Tilde in /Applications, so its agent setup, if any, stays." >&2
 fi
 
+# Before the app goes: tccutil knows the bundle ID only while the app is on the Mac.
+tccutil reset All "$bundle_id" >/dev/null || echo "Warning: the permissions were not reset." >&2
 rm -rf "$app"
 defaults delete "$bundle_id" 2>/dev/null || true
 rm -rf \
@@ -105,7 +107,6 @@ rm -rf \
 if [ -d "$support" ]; then
     find "$support" -mindepth 1 -maxdepth 1 ! -name Sessions ! -name Backups -exec rm -rf {} +
 fi
-tccutil reset All "$bundle_id" >/dev/null || echo "Warning: the permissions were not reset." >&2
 echo "Removed Tilde. Past sessions stay in $support/Sessions."
 
 if [ "$source" = release ]; then
