@@ -17,10 +17,11 @@ enum ScreenCapture {
         let own = ProcessInfo.processInfo.processIdentifier
         return windows.contains { window in
             let owner = window[kCGWindowOwnerPID as String] as? Int32
-            let app = window[kCGWindowOwnerName as String] as? String
+            let layer = window[kCGWindowLayer as String] as? Int
             let name = window[kCGWindowName as String] as? String ?? ""
-            // The Dock and the window server name their windows for every app.
-            return owner != own && app != "Dock" && app != "Window Server" && !name.isEmpty
+            // Only apps' normal windows: the Dock, the window server and Stage Manager name
+            // their windows for every app.
+            return owner != own && layer == 0 && !name.isEmpty
         }
     }
 
