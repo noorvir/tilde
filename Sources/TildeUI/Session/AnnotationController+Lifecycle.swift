@@ -224,6 +224,7 @@ extension AnnotationController {
         } else {
             notices.showSent("Sent to \(session.client)", status: .done)
         }
+        onboarding.did(.reportSent)
         saver.save(state: .sent, reportFolder: report.folder)
         // Drafts were not sent: the next session takes them.
         if drafts.contains(where: \.isUnfinished) {

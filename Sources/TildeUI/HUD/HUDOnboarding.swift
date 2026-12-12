@@ -73,6 +73,8 @@ final class HUDOnboarding {
         case clipShortcut
         /// The Return key, as a key cap.
         case returnKey
+        /// The Send/Copy shortcut (`⌘↩`), as a key cap.
+        case sendKey
     }
 
     /// The values now: a text names the shortcut that the user has set, not the default.
@@ -82,15 +84,14 @@ final class HUDOnboarding {
 
     /// The names of the values that are keys now: those with a shortcut set.
     private var keyNames: Set<String> {
+        let fixed: Set<String> = [Value.returnKey.rawValue, Value.sendKey.rawValue]
         guard let shortcuts = controller?.shortcuts else {
-            return [Value.returnKey.rawValue]
+            return fixed
         }
         let actions: [Value: ShortcutStore.Action] = [
             .startShortcut: .startAnnotation, .annotateShortcut: .annotationMode, .recordShortcut: .recordingMode, .drawShortcut: .drawingMode, .clipShortcut: .pauseOrResume,
         ]
-        var names = Set(actions.filter { shortcuts.shortcut(for: $0.value) != nil }.map(\.key.rawValue))
-        names.insert(Value.returnKey.rawValue)
-        return names
+        return Set(actions.filter { shortcuts.shortcut(for: $0.value) != nil }.map(\.key.rawValue)).union(fixed)
     }
 
     static func values(with shortcuts: ShortcutStore) -> [String: String] {
@@ -104,6 +105,7 @@ final class HUDOnboarding {
             Value.drawShortcut.rawValue: chip(.drawingMode),
             Value.clipShortcut.rawValue: chip(.pauseOrResume, or: "the record button"),
             Value.returnKey.rawValue: "↩",
+            Value.sendKey.rawValue: "⌘↩",
         ]
     }
 
@@ -114,6 +116,7 @@ final class HUDOnboarding {
         case commentOpened
         case noteSaved
         case clipSaved
+        case reportSent
         case annotateOpened
         case recordOpened
         /// The user chose what the next clip records.
@@ -180,9 +183,12 @@ final class HUDOnboarding {
     /// How long the tour's end shows.
     static let endDuration = Duration.seconds(3)
 
-    /// The title of the tour's end, while it shows.
+    /// The title of the tour's end, while it shows on an open session.
     var endTitle: String? {
-        model.flow.end?.filled(with: values).title
+        guard controller?.isOpen == true else {
+            return nil
+        }
+        return model.flow.end?.filled(with: values).title
     }
 
     private func snapshot() -> HUDTourMachine.Snapshot {
@@ -361,6 +367,10 @@ final class HUDOnboarding {
         }
         let anchor = Anchor(rawValue: step.anchor)
         if anchor == .record, controller?.recording == .ready, let control = anchors.frames[Anchor.recordStart.rawValue] {
+            let onScreen = HUDPanel.screenRect(ofContent: control, inWindow: hudFrame)
+            return NSPoint(x: onScreen.maxX - 6, y: onScreen.maxY - 6)
+        }
+        if anchor == .send, controller?.canSend == true, let control = anchors.frames[Anchor.send.rawValue] {
             let onScreen = HUDPanel.screenRect(ofContent: control, inWindow: hudFrame)
             return NSPoint(x: onScreen.maxX - 6, y: onScreen.maxY - 6)
         }

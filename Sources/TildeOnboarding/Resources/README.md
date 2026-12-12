@@ -78,6 +78,7 @@ A step's `title` and `text` can name a value in braces. The app puts the user's 
 | `{drawShortcut}` | Shortcut of Draw, as key caps. |
 | `{clipShortcut}` | Shortcut that starts and pauses a clip, as key caps. |
 | `{returnKey}` | Return key (`↩`), as a key cap. |
+| `{sendKey}` | Send/Copy shortcut (`⌘↩`), as a key cap. |
 
 Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 
@@ -90,6 +91,7 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 | `commentOpened` | Opens a comment box. |
 | `noteSaved` | Saves a comment as a note. |
 | `clipSaved` | Stops and saves a recorded clip. |
+| `reportSent` | Copies or sends the session report. |
 | `annotateOpened` | Turns Annotate on. |
 | `sourceChosen` | Chooses what the next clip records, in the picker or by a click on screen. |
 | `recordOpened` | Turns Record on. |

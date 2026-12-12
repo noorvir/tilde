@@ -43,6 +43,12 @@
         "advance": "sessionActive"
       },
       {
+        "anchor": "send",
+        "title": "Copy {sendKey}",
+        "text": "Copy your notes and paste them into your agent.",
+        "advance": "reportSent"
+      },
+      {
         "anchor": "hud",
         "title": "You're all set",
         "end": true
