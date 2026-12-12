@@ -44,6 +44,7 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `status` | Title at the pill's leading end, e.g. "Paused" or "Press ⌃⌃". |
 | `modes` | Group of mode buttons: Annotate, Record, Draw, Wireframe. |
 | `send` | Send button. |
+| `annotate` | Annotate button. |
 | `record` | Record button. |
 | `draw` | Draw button. |
 | `recordSource` | Source button of Record's bar. |
@@ -71,6 +72,7 @@ A step's `title` and `text` can name a value in braces. The app puts the user's 
 | Name | Value |
 | --- | --- |
 | `{startShortcut}` | Shortcut set for "Start, or switch active and inactive", as key caps, e.g. `⌃⌃`. Never write this shortcut as fixed text. |
+| `{annotateShortcut}` | Shortcut of Annotate, as key caps. |
 | `{recordShortcut}` | Shortcut of Record, as key caps. |
 | `{drawShortcut}` | Shortcut of Draw, as key caps. |
 | `{clipShortcut}` | Shortcut that starts and pauses a clip, as key caps. |
@@ -85,6 +87,7 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 | `sessionActive` | Makes the session active again. |
 | `commentOpened` | Opens a comment box. |
 | `noteSaved` | Saves a comment as a note. |
+| `annotateOpened` | Turns Annotate on. |
 | `sourceChosen` | Chooses what the next clip records, in the picker or by a click on screen. |
 | `recordOpened` | Turns Record on. |
 | `drawOpened` | Turns Draw on. |
@@ -93,11 +96,10 @@ Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 ## Rules
 
-- A step with `commentOpened` and a browser anchor: a ring pulses around the element.
+- A step that asks for a click (`commentOpened`, `annotateOpened`, `recordOpened`, `drawOpened`, or a Record bar anchor): a green ring pulses on the target.
 - Inactive session: the tour leaves the screen and waits. A step with `sessionActive` stays.
-- The tour makes the HUD's state for each new step: Record on for `recordSource` and `recordStart`, Draw on for `drawBar`, both off for a pill anchor.
-- `recordSource`, `recordStart`, `drawBar`: the step goes on when the user turns its mode off.
-- Pill anchor: the coach mark shows only while nothing is under the pill and no note field is open. It never covers a bar, and its arrow is always on its control.
+- Bar anchors (`recordSource`, `recordStart`, `drawBar`): the tour turns the mode on for the step, and advances when the user turns it off. Opened modes stay on when moving to pill anchors.
+- Pill anchor: the coach mark sits below any bar or tooltip under the pill and hides while a note field is open.
 
 - Walkthrough: new installs only. It is not in the changelog, and goes on through modes and comments. A new install gets no release tour.
 - Offered release: newest `version` not newer than the app's version, once per user.

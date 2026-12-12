@@ -11,17 +11,11 @@
     "done": "Done"
   },
   "welcome": {
-    "page": "https://example.com",
     "steps": [
       {
-        "anchor": "pageHeading",
-        "title": "Click the text to add a note",
-        "advance": "commentOpened"
-      },
-      {
-        "anchor": "noteField",
-        "title": "Write a note and press Return",
-        "advance": "noteSaved"
+        "anchor": "annotate",
+        "title": "Click Annotate or press {annotateShortcut}",
+        "advance": "annotateOpened"
       },
       {
         "anchor": "record",

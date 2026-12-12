@@ -56,6 +56,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        if controller.onboarding.model.flow.end != nil {
+            controller.onboarding.model.send(.interrupt)
+        }
         if setupWindow?.reopensAfterQuit == true {
             SetupWindow.reopenAfterQuit()
         }

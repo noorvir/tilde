@@ -54,11 +54,11 @@ final class CommentPanel {
         let screen = NSScreen.screens.first { $0.frame.contains(anchor) } ?? NSScreen.screens[0]
         let visible = screen.visibleFrame
 
-        var origin = NSPoint(x: anchor.x + 2, y: anchor.y - size.height + 30)
-        if origin.x + size.width > visible.maxX {
-            // The panel has 18 pt of transparent padding; align its card with the target's right edge.
+        let shadow = CommentView.shadowRoom
+        var origin = NSPoint(x: anchor.x + 20 - shadow, y: anchor.y - size.height + 12 + shadow)
+        if origin.x + size.width - shadow > visible.maxX {
             let bottom = target.flipped.minY
-            origin = NSPoint(x: anchor.x - size.width + 18, y: bottom - size.height + 12)
+            origin = NSPoint(x: anchor.x - size.width + shadow, y: bottom - size.height - 6 + shadow)
         }
         origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
         origin.y = min(max(origin.y, visible.minY), visible.maxY - size.height)
@@ -248,8 +248,8 @@ private final class FocusedTextView: NSTextView {
 }
 
 struct CommentView: View {
-    /// The clear room around the card, in which its shadow shows.
-    static let shadowRoom: CGFloat = 18
+    /// Clear room around the card for its shadow (`radius: 14, y: 4`).
+    static let shadowRoom: CGFloat = 32
 
     /// The flow, for the question on the box and whether notes can change.
     @ObservedObject var controller: AnnotationController

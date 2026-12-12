@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// One step of a tour: a card with an arrow to the control it is about, the step's title, its
-/// sentence if it has one, its number, Skip, Back after the first step, and Next; the last
-/// step has Done for Next. A step that waits for the user's action has no Next.
+/// sentence if it has one, its number, Back after the first step, Next or Done, and Skip. A
+/// step that waits for the user's action has no Next.
 public struct CoachMark: View {
     /// The card's width; its height fits the text.
     public static let width: CGFloat = 300
@@ -90,15 +90,15 @@ public struct CoachMark: View {
                         .foregroundStyle(.white.opacity(0.5))
                 }
                 Spacer(minLength: 8)
-                if count > 1 {
-                    chrome.button(labels.skip, help: "End the tour", action: onSkip)
-                }
                 if number > 1 {
                     chrome.button(labels.back, help: "Show the step before", action: onBack)
                 }
                 if !step.waits {
                     let isLast = number >= count
                     chrome.button(isLast ? labels.done : labels.next, help: isLast ? "End the tour" : "Show the next step", isPrimary: true, action: onNext)
+                }
+                if count > 1 {
+                    chrome.button(labels.skip, help: "End the tour", action: onSkip)
                 }
             }
             .padding(.top, 5)

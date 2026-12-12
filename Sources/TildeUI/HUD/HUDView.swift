@@ -430,6 +430,7 @@ struct HUDView: View {
                     controller.dispatch(.toggleAnnotating)
                 }
                 .disabled(!controller.accepts(.toggleAnnotating))
+                .onboardingAnchor(.annotate)
 
                 // Recording mode starts by choosing what to record.
                 HUDButton(image: Image(systemName: "rectangle.dashed.badge.record"), isOn: controller.isRecordMode, keys: recordToggleKeys, help: "Record screen") {

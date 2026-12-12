@@ -36,6 +36,11 @@ final class CommentBox: ObservableObject {
         pending == nil ? nil : panel.window.frame.insetBy(dx: CommentView.shadowRoom, dy: CommentView.shadowRoom)
     }
 
+    /// The box's window while it is open; nil while it is closed.
+    var window: NSWindow? {
+        pending == nil ? nil : panel.window
+    }
+
     var hasText: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

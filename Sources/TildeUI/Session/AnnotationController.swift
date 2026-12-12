@@ -214,6 +214,7 @@ final class AnnotationController: ObservableObject {
     lazy var onboarding = HUDOnboarding(controller: self, defaults: defaults)
     private var keepsActiveThroughDeactivation = false
     private var deactivationObserver: NSObjectProtocol?
+    private var deactivationTimeout: Task<Void, Never>?
     lazy var overlays = OverlayStack(browser: browser) { [unowned self] frame, level, isWindowSized in
         OverlayWindow(frame: frame, level: level, isWindowSized: isWindowSized, controller: self)
     }
@@ -284,7 +285,8 @@ final class AnnotationController: ObservableObject {
     /// hands the app's front place to another app. The session stays active through that
     /// one change, as a session that starts by the shortcut from another app is active.
     func keepActiveThroughNextDeactivation() {
-        guard NSApp.isActive else {
+        clearKeepActiveThroughDeactivation()
+        guard NSApp?.isActive == true else {
             return
         }
         keepsActiveThroughDeactivation = true
@@ -292,15 +294,25 @@ final class AnnotationController: ObservableObject {
             // After the read of this same change, which is one turn later.
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self else {
-                        return
-                    }
-                    self.keepsActiveThroughDeactivation = false
-                    self.deactivationObserver.map(NotificationCenter.default.removeObserver)
-                    self.deactivationObserver = nil
+                    self?.clearKeepActiveThroughDeactivation()
                 }
             }
         }
+        deactivationTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else {
+                return
+            }
+            self?.clearKeepActiveThroughDeactivation()
+        }
+    }
+
+    private func clearKeepActiveThroughDeactivation() {
+        keepsActiveThroughDeactivation = false
+        deactivationObserver.map(NotificationCenter.default.removeObserver)
+        deactivationObserver = nil
+        deactivationTimeout?.cancel()
+        deactivationTimeout = nil
     }
 
     /// Tells the flow when no window of Tilde has the keyboard and another app is in front.
@@ -416,7 +428,7 @@ final class AnnotationController: ObservableObject {
         facts.wireframesOn = wireframes.isOn
         facts.toolIsDown = isToolDown
         facts.shapes = isDrawing && !isWireframe && drawing.panel.hasGroup ? max(1, countedShapes) : 0
-        facts.hasKeyboard = NSApp.keyWindow != nil
+        facts.hasKeyboard = NSApp?.keyWindow != nil
         facts.inBrowser = hud.isInBrowser
         return facts
     }

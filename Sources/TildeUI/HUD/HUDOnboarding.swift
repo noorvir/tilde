@@ -21,6 +21,8 @@ final class HUDOnboarding {
         case modes
         /// The Send button.
         case send
+        /// The Annotate button.
+        case annotate
         /// The Record button.
         case record
         /// The Draw button.
@@ -59,6 +61,8 @@ final class HUDOnboarding {
     enum Value: String, CaseIterable {
         /// The shortcut set for "Start, or switch active and inactive", as key caps.
         case startShortcut
+        /// The shortcut of Annotate, as key caps.
+        case annotateShortcut
         /// The shortcut of Record, as key caps.
         case recordShortcut
         /// The shortcut of Draw, as key caps.
@@ -78,7 +82,7 @@ final class HUDOnboarding {
             return []
         }
         let actions: [Value: ShortcutStore.Action] = [
-            .startShortcut: .startAnnotation, .recordShortcut: .recordingMode, .drawShortcut: .drawingMode, .clipShortcut: .pauseOrResume,
+            .startShortcut: .startAnnotation, .annotateShortcut: .annotationMode, .recordShortcut: .recordingMode, .drawShortcut: .drawingMode, .clipShortcut: .pauseOrResume,
         ]
         return Set(actions.filter { shortcuts.shortcut(for: $0.value) != nil }.map(\.key.rawValue))
     }
@@ -89,6 +93,7 @@ final class HUDOnboarding {
         }
         return [
             Value.startShortcut.rawValue: chip(.startAnnotation, or: "the start shortcut"),
+            Value.annotateShortcut.rawValue: chip(.annotationMode, or: "the Annotate button"),
             Value.recordShortcut.rawValue: chip(.recordingMode, or: "the Record button"),
             Value.drawShortcut.rawValue: chip(.drawingMode, or: "the Draw button"),
             Value.clipShortcut.rawValue: chip(.pauseOrResume, or: "The round button"),
@@ -101,6 +106,7 @@ final class HUDOnboarding {
         case sessionActive
         case commentOpened
         case noteSaved
+        case annotateOpened
         case recordOpened
         /// The user chose what the next clip records.
         case sourceChosen
@@ -113,6 +119,7 @@ final class HUDOnboarding {
     }
 
     private var wasInactive = false
+    private var wasAnnotating = false
     private var wasRecording = false
     private var wasDrawing = false
     /// The step whose HUD state the tour has made.
@@ -184,13 +191,20 @@ final class HUDOnboarding {
         model.flow.touring?.page == nil && !model.flow.isWelcome
     }
 
-    /// Record or Draw went on or off. On: the step that asked for it goes on. Off: the step
-    /// on its bar goes on, as the user is done with the bar.
+    /// Annotate, Record or Draw went on or off. On: the step that asked for it goes on. Off:
+    /// the step on a mode's bar goes on, as the user is done with the bar.
     private func reportModeSwitch() {
         guard let controller else {
             return
         }
         let anchor = model.flow.step.flatMap { Anchor(rawValue: $0.step.anchor) }
+        let isAnnotating = controller.isAnnotating
+        if isAnnotating != wasAnnotating {
+            wasAnnotating = isAnnotating
+            if isAnnotating {
+                did(.annotateOpened)
+            }
+        }
         let isRecording = controller.isRecordMode
         if isRecording != wasRecording {
             wasRecording = isRecording
@@ -211,10 +225,9 @@ final class HUDOnboarding {
         }
     }
 
-    /// Makes the HUD's state that a new step is about, so a coach mark never shows on a HUD
-    /// in another state: Record on for a step on Record's bar, Draw on for one on Draw's
-    /// bar, and both off for a step on the pill. A step on the field of a note that is not
-    /// open gives way to the step after or before it.
+    /// Prepares the HUD for a new step: Record on for Record's bar, Draw on for Draw's bar,
+    /// leaving opened modes on. A step on a closed note field steps past or back; leaving an
+    /// empty note field closes it so the next step can show.
     private func prepareStep() {
         guard let controller, let (step, number, _) = model.flow.step else {
             preparedStep = nil
@@ -232,6 +245,9 @@ final class HUDOnboarding {
             return
         }
         preparedStep = number
+        if step.anchor != BrowserAnchor.noteField.rawValue, controller.commentBox.pending != nil, !controller.commentBox.hasText {
+            controller.dispatch(.escape)
+        }
         if step.isEnd {
             closeEnd()
         }
@@ -321,14 +337,24 @@ final class HUDOnboarding {
     private static let shrinkTime = Duration.milliseconds(300)
 
     private func placeTour(beside hud: NSWindow) {
-        // A part that goes from under the pill is on screen while it fades: the coach mark
-        // moves up into its place only after that, so it never covers the part.
+        followPage(beside: hud)
         let stackHeight = lowerEdge
-        if stackHeight < placedStackHeight - 0.5 {
+        guard !hidesTourForInactiveSession, let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
+            shrinkWait?.cancel()
+            shrinkWait = nil
+            placedStackHeight = stackHeight
+            panel.orderOut(nil)
+            pulse.orderOut(nil)
+            return
+        }
+        // A part that goes from under the pill is on screen while it fades: a HUD coach mark
+        // moves up into its place only after that, so it never covers the part.
+        let isHUDAnchored = model.flow.step.map { BrowserAnchor(rawValue: $0.step.anchor) == nil || pageTarget == nil } ?? false
+        if isHUDAnchored, stackHeight < placedStackHeight - 0.5 {
             if shrinkWait == nil {
                 shrinkWait = Task { [weak self, weak hud] in
                     try? await Task.sleep(for: Self.shrinkTime)
-                    guard let self, let hud else {
+                    guard let self, let hud, !Task.isCancelled else {
                         return
                     }
                     self.shrinkWait = nil
@@ -338,14 +364,17 @@ final class HUDOnboarding {
             }
             return
         }
+        shrinkWait?.cancel()
+        shrinkWait = nil
         placedStackHeight = stackHeight
-        followPage(beside: hud)
-        guard !hidesTourForInactiveSession, let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
-            panel.orderOut(nil)
-            pulse.orderOut(nil)
-            return
+        let reference: NSWindow?
+        if coachMark.placement.arrow.edge == .bottom {
+            let isNote = model.flow.step?.step.anchor == BrowserAnchor.noteField.rawValue
+            reference = isNote ? controller?.commentBox.window : hud
+        } else {
+            reference = nil
         }
-        panel.show(coachMark.view, frame: coachMark.frame)
+        panel.show(coachMark.view, frame: coachMark.frame, below: reference)
         if let point = clickPoint(hudFrame: hud.frame) {
             pulse.show(at: point)
         } else {
@@ -360,7 +389,7 @@ final class HUDOnboarding {
         guard let step = model.flow.step?.step else {
             return nil
         }
-        let clicks: [Action] = [.commentOpened, .recordOpened, .drawOpened]
+        let clicks: [Action] = [.commentOpened, .annotateOpened, .recordOpened, .drawOpened]
         let asksForClick = step.advance.flatMap(Action.init).map(clicks.contains) == true || Anchor(rawValue: step.anchor)?.isInRecordBar == true
         guard asksForClick else {
             return nil
@@ -426,9 +455,11 @@ final class HUDOnboarding {
                     return
                 }
                 isFirst = false
-                if target != self.pageTarget || self.isPageTargetMissing != (target == nil) {
+                let isLoading = anchor == .pageHeading && self.controller?.browser.isLoading == true
+                let isMissing = target == nil && !isLoading
+                if target != self.pageTarget || self.isPageTargetMissing != isMissing {
                     self.pageTarget = target
-                    self.isPageTargetMissing = target == nil
+                    self.isPageTargetMissing = isMissing
                     self.placeTour(beside: hud)
                 }
                 try? await Task.sleep(for: .milliseconds(200))
@@ -472,15 +503,16 @@ final class HUDOnboarding {
         // field's keys under it.
         let isOverField = shown.anchor == BrowserAnchor.noteField.rawValue
         let placement = CoachMarkPlacement(size: size, pointingAt: target, in: bounds, prefersAbove: isOverField)
-        // The shadow has room on every side but the arrow's, where the panel would cover the
-        // HUD and take its clicks.
+        // Shadow room: below the HUD, omit the top edge so the panel stays clear of HUD
+        // clicks (the downward shadow offset leaves little shadow above). Above a target, keep
+        // bottom room so the downward shadow does not clip; the panel orders below its target.
         let shadow = Self.shadowRoom
         let isBelowHUD = placement.arrow.edge == .top
         let frame = NSRect(
-            x: placement.frame.minX - shadow, y: placement.frame.minY - (isBelowHUD ? shadow : 0),
-            width: placement.frame.width + 2 * shadow, height: placement.frame.height + shadow
+            x: placement.frame.minX - shadow, y: placement.frame.minY - shadow,
+            width: placement.frame.width + 2 * shadow, height: placement.frame.height + (isBelowHUD ? shadow : 2 * shadow)
         )
-        let padded = view(placement.arrow).padding([.horizontal, isBelowHUD ? .bottom : .top], shadow)
+        let padded = view(placement.arrow).padding(isBelowHUD ? [.horizontal, .bottom] : .all, shadow)
         return PlacedCoachMark(placement: placement, view: AnyView(padded), frame: frame)
     }
 
@@ -497,12 +529,9 @@ final class HUDOnboarding {
     }
 
     /// What a step's coach mark points at: its control from side to side, and the HUD's
-    /// stack from top to bottom. The coach mark is thus clear of the pill and of all that
-    /// shows under it, whatever that is. A control that is not laid out gives the pill.
+    /// stack from top to bottom, keeping clear of bars and tooltips under the pill.
     ///
-    /// Nil, and no coach mark, while the arrow could not touch the control: for a control in
-    /// the pill, while a bar, a list or a card is under the pill, or a note's field is open;
-    /// for a control in a bar, while its bar is not on show.
+    /// Nil while a note's field is open for a pill anchor, or while a bar step's mode is off.
     private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
         // The end is a line under the HUD (`HUDReleaseChip`), not a coach mark.
         guard !step.isEnd else {
@@ -519,9 +548,13 @@ final class HUDOnboarding {
             // coach mark is at the HUD, so its Skip and Next stay in reach. Not under a sheet
             // of the browser, and not for the note's field, whose step gives way by itself.
             let hasSheet = controller?.browser.window?.attachedSheet != nil
-            guard isPageTargetMissing, browserAnchor != .noteField, !hasSheet else {
+            guard isPageTargetMissing, browserAnchor != .noteField, !hasSheet,
+                  let pill = anchors.frames[Anchor.hud.rawValue], controller?.commentBox.pending == nil else {
                 return nil
             }
+            let stack = anchors.frames[Self.stackAnchor] ?? pill
+            let content = CGRect(x: pill.minX, y: stack.minY, width: pill.width, height: max(lowerEdge, stack.maxY) - stack.minY)
+            return HUDPanel.screenRect(ofContent: content, inWindow: hudFrame)
         }
         guard let pill = anchors.frames[Anchor.hud.rawValue], let anchor = Anchor(rawValue: step.anchor) else {
             return nil
@@ -688,10 +721,14 @@ private final class TourPanel: NSPanel {
         contentView = hosting
     }
 
-    func show(_ view: AnyView, frame: NSRect) {
+    func show(_ view: AnyView, frame: NSRect, below reference: NSWindow? = nil) {
         hosting.rootView = view
         setFrame(frame, display: true)
-        orderFrontRegardless()
+        if let reference, reference.isVisible, reference.windowNumber > 0 {
+            order(.below, relativeTo: reference.windowNumber)
+        } else {
+            orderFrontRegardless()
+        }
     }
 }
 

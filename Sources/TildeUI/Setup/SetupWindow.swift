@@ -102,6 +102,9 @@ struct PermissionStep: Equatable {
         case (_, .read(.allowed)):
             state = .allowed
             return nil
+        case (.asked, .read(.on)):
+            state = .waitingForRestart
+            return .granted
         case (_, .read(.on)):
             state = .waitingForRestart
             return nil
@@ -327,10 +330,6 @@ struct SetupView: View {
         .controlSize(.large)
         .task {
             await setup.load()
-            while !Task.isCancelled {
-                await model.refresh()
-                try? await Task.sleep(for: .seconds(1))
-            }
         }
     }
 
@@ -371,6 +370,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     private let model: SetupModel
     private let defaults: UserDefaults
     private var window: NSWindow?
+    private var refreshTask: Task<Void, Never>?
     /// The user closed the checklist or started the first session from it in this launch:
     /// it does not open by itself again before the next launch.
     private(set) var wasDismissed = false
@@ -383,11 +383,23 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     func show() {
         let window = self.window ?? makeWindow()
         self.window = window
-        Task { await model.refresh() }
+        startPolling()
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func startPolling() {
+        guard refreshTask == nil else {
+            return
+        }
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled, let self {
+                await self.model.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     /// The checklist is done with when the user closes it: by its close button here, or by
@@ -399,6 +411,8 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        refreshTask?.cancel()
+        refreshTask = nil
         NSApp.titledWindowWillClose(window)
     }
 

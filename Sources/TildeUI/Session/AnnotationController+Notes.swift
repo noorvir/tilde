@@ -97,8 +97,8 @@ extension AnnotationController {
             browserOffer.consider(window, page: page)
         }
         log.notice("comment opened for \(note.chip, privacy: .public)")
-        onboarding.did(.commentOpened)
         commentBox.open(pending)
+        onboarding.did(.commentOpened)
     }
 
     /// Puts the open comment in the list, as a new note.

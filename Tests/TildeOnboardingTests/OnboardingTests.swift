@@ -366,7 +366,8 @@ struct OnboardingTests {
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         #expect(Set(json.keys) == ["labels", "releases", "welcome"])
         let welcome = try #require(json["welcome"] as? [String: Any])
-        #expect(Set(welcome.keys) == ["steps", "page"])
+        #expect(welcome["steps"] != nil)
+        #expect(Set(welcome.keys).isSubset(of: ["steps", "page"]))
         for step in try #require(welcome["steps"] as? [[String: Any]]) {
             #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits", "end"]), "\(step.keys)")
         }
