@@ -253,24 +253,43 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func close() {
-        window?.close()
+    /// The checklist is done with when the user closes it: by its close button here, or by
+    /// Start. A quit closes the window too and leaves the checklist to do, so that Tilde
+    /// opens it again after the restart that Screen Recording needs.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        dismiss()
+        return true
     }
 
     func windowWillClose(_ notification: Notification) {
-        wasDismissed = true
-        defaults.set(false, forKey: SetupModel.pendingKey)
         NSApp.titledWindowWillClose(window)
     }
 
-    /// Starts Tilde again, for the permission that macOS gives only to a new process. The
-    /// checklist stays to do, so the new process opens it.
-    static func restartApp() {
+    /// Start: the checklist is done with, and closes.
+    func finish() {
+        dismiss()
+        window?.close()
+    }
+
+    private func dismiss() {
+        wasDismissed = true
+        defaults.set(false, forKey: SetupModel.pendingKey)
+    }
+
+    /// The user asked for Screen Recording in this launch and has the checklist to do: a
+    /// quit now is the restart that macOS asks for, from Tilde's button or from the
+    /// "Quit & Reopen" of System Settings, which does not always open the app again.
+    var reopensAfterQuit: Bool {
+        model.askedForScreenRecording && !wasDismissed && defaults.bool(forKey: SetupModel.pendingKey)
+    }
+
+    /// Opens Tilde again when this process has ended. An app that macOS has opened again by
+    /// then only comes to the front.
+    static func reopenAfterQuit() {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.5; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        task.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
         try? task.run()
-        NSApp.terminate(nil)
     }
 
     private func makeWindow() -> NSWindow {

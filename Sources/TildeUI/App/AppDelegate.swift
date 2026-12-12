@@ -56,6 +56,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        if setupWindow?.reopensAfterQuit == true {
+            SetupWindow.reopenAfterQuit()
+        }
         nodes?.stopLinks()
         controller.saver.saveBeforeQuitting()
     }
@@ -177,11 +180,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.updateToast = updateToast
         let setupModel = SetupModel(
             setup: setup, startShortcut: { HUDOnboarding.values(with: shortcuts)[HUDOnboarding.Value.startShortcut.rawValue] ?? "" }, defaults: .standard,
-            onResult: onResult, onRestart: SetupWindow.restartApp,
+            onResult: onResult, onRestart: { NSApp.terminate(nil) },
             onStart: { [weak self, controller] in
                 controller.startLocal()
                 controller.keepActiveThroughNextDeactivation()
-                self?.setupWindow?.close()
+                self?.setupWindow?.finish()
             }
         )
         let setupWindow = SetupWindow(model: setupModel, defaults: .standard)
