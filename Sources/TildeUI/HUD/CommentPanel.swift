@@ -440,7 +440,7 @@ private struct CommentViewContent: View {
         .padding(.vertical, 11)
         .frame(width: 320)
         .hudCard()
-        .padding(Self.shadowRoom)
+        .padding(CommentView.shadowRoom)
         .environment(\.colorScheme, .dark)
         .onExitCommand { controller.escapePressed() }
     }
