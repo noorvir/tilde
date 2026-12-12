@@ -203,8 +203,8 @@ struct OnboardingTests {
         #expect(onboarding.model.flow.step?.count == 8)
         let steps = try #require(OnboardingContent.bundled?.welcome).steps
         #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "recordStart", "draw", "hud", "hud", "hud"])
-        // The steps that only the user's action takes on have no Next.
-        #expect(steps.map(\.waits) == [true, true, false, false, false, false, true, true, false])
+        // Each step has Next.
+        #expect(!steps.contains(where: \.waits))
 
         onboarding.did(.commentOpened)
         onboarding.did(.noteSaved)

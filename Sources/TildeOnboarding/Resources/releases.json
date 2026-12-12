@@ -16,14 +16,12 @@
       {
         "anchor": "pageHeading",
         "title": "Click the text to add a note",
-        "advance": "commentOpened",
-        "waits": true
+        "advance": "commentOpened"
       },
       {
         "anchor": "noteField",
         "title": "Write a note and press Return",
-        "advance": "noteSaved",
-        "waits": true
+        "advance": "noteSaved"
       },
       {
         "anchor": "record",
@@ -47,15 +45,13 @@
         "anchor": "hud",
         "title": "Use your apps",
         "text": "Press {startShortcut}",
-        "advance": "sessionInactive",
-        "waits": true
+        "advance": "sessionInactive"
       },
       {
         "anchor": "hud",
         "title": "Come back",
         "text": "Press {startShortcut} again",
-        "advance": "sessionActive",
-        "waits": true
+        "advance": "sessionActive"
       },
       {
         "anchor": "hud",
