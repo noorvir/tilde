@@ -7,6 +7,29 @@ extension AXUIElement {
         guard AXUIElementCopyAttributeValue(self, name as CFString, &value) == .success, let value else {
             return nil
         }
+        return Self.cast(value)
+    }
+
+    /// Reads several attributes in one IPC. Missing or errored entries are omitted.
+    func attributes(_ names: [String]) -> [String: CFTypeRef] {
+        var values: CFArray?
+        let status = AXUIElementCopyMultipleAttributeValues(self, names as CFArray, [], &values)
+        guard status == .success, let list = values as? [AnyObject], list.count == names.count else {
+            return [:]
+        }
+        var result: [String: CFTypeRef] = [:]
+        result.reserveCapacity(names.count)
+        for (name, value) in zip(names, list) {
+            // AXError values appear as AXValue with type .axError when an attribute is absent.
+            if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .axError {
+                continue
+            }
+            result[name] = value
+        }
+        return result
+    }
+
+    static func cast<T>(_ value: CFTypeRef) -> T? {
         // AXUIElement and AXValue are CF types, which `as?` does not check.
         if T.self == AXUIElement.self {
             return CFGetTypeID(value) == AXUIElementGetTypeID() ? (value as! T) : nil
@@ -20,9 +43,10 @@ extension AXUIElement {
         return value as? T
     }
 
-    /// The element's frame in Quartz screen coordinates.
-    var frame: CGRect? {
-        guard let position: AXValue = attribute(kAXPositionAttribute), let size: AXValue = attribute(kAXSizeAttribute) else {
+    static func frame(from values: [String: CFTypeRef]) -> CGRect? {
+        guard let rawPos = values[kAXPositionAttribute], let rawSize = values[kAXSizeAttribute],
+              let position: AXValue = cast(rawPos), let size: AXValue = cast(rawSize)
+        else {
             return nil
         }
         var origin = CGPoint.zero
@@ -31,5 +55,10 @@ extension AXUIElement {
             return nil
         }
         return CGRect(origin: origin, size: extent)
+    }
+
+    /// The element's frame in Quartz screen coordinates (one batched IPC).
+    var frame: CGRect? {
+        Self.frame(from: attributes([kAXPositionAttribute, kAXSizeAttribute]))
     }
 }

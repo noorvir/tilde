@@ -22,6 +22,9 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
             }
             passThrough.isActive = takesInput
             acceptsMouseMovedEvents = takesInput
+            if !takesInput {
+                (contentView as? OverlayView)?.stopHandCursor()
+            }
             contentView?.updateTrackingAreas()
         }
     }
@@ -59,6 +62,7 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
 
     override func close() {
         passThrough.isActive = false
+        (contentView as? OverlayView)?.stopHandCursor()
         super.close()
     }
 
@@ -166,8 +170,7 @@ final class OverlayView: NSView {
         if cursor == .pointingHand {
             holdHandCursor()
         } else {
-            handCursorTimer?.invalidate()
-            handCursorTimer = nil
+            stopHandCursor()
         }
         if let cursor, NSCursor.current != cursor {
             cursor.set()
@@ -176,13 +179,31 @@ final class OverlayView: NSView {
 
     /// The app in front can set its own cursor, and `NSCursor.current` does not tell: the hand
     /// is set again for as long as the pointer is on a label.
+    func stopHandCursor() {
+        handCursorTimer?.invalidate()
+        handCursorTimer = nil
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            stopHandCursor()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     private func holdHandCursor() {
         NSCursor.pointingHand.set()
         guard handCursorTimer == nil else {
             return
         }
-        handCursorTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
-            NSCursor.pointingHand.set()
+        handCursorTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, self.window?.isVisible == true, (self.window as? OverlayWindow)?.takesInput == true else {
+                    timer.invalidate()
+                    return
+                }
+                NSCursor.pointingHand.set()
+            }
         }
     }
 
@@ -222,6 +243,7 @@ final class OverlayView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        stopHandCursor()
         controller.mouseExited()
     }
 

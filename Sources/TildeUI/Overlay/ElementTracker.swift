@@ -8,6 +8,8 @@ struct TrackedElement: @unchecked Sendable {
     let element: AXUIElement
     let pid: pid_t
     let identity: ElementTracker.Identity
+    /// Cached enclosing scroll areas and window so 5 Hz tracking avoids walking 40 ancestors each tick.
+    var clipAncestors: [AXUIElement]? = nil
 }
 
 /// Where tracked elements are now: their frame clipped to the scroll areas around them, or
@@ -38,17 +40,21 @@ enum ElementTracker {
     /// `searches`: an element that is gone is searched for in its app's windows.
     static func locate(_ tracked: TrackedElement, lastFrame: CGRect, findsAgain: Bool = false, searches: Bool = true) -> (frame: CGRect?, tracked: TrackedElement, isGone: Bool) {
         var tracked = tracked
-        if findsAgain || (searches && !isAlive(tracked.element)), let found = refind(tracked, near: lastFrame) {
+        var attrs = liveAttributes(of: tracked.element)
+        if findsAgain || (searches && attrs == nil), let found = refind(tracked, near: lastFrame) {
             tracked = TrackedElement(element: found, pid: tracked.pid, identity: tracked.identity)
+            attrs = liveAttributes(of: tracked.element)
         }
-        guard isAlive(tracked.element), let frame = tracked.element.frame else {
+        guard let attrs, let frame = AXUIElement.frame(from: attrs) else {
             return (nil, tracked, true)
         }
         // Lists reuse their rows: the same element with other text is other content.
-        if showsOtherText(tracked) {
+        if showsOtherText(tracked, attrs: attrs) {
             return (nil, tracked, false)
         }
-        return (visibleFrame(frame, clips: clips(of: tracked.element)), tracked, false)
+        let (clipRects, ancestors) = clipFrames(of: tracked)
+        tracked.clipAncestors = ancestors
+        return (visibleFrame(frame, clips: clipRects), tracked, false)
     }
 
     // MARK: - Rules
@@ -92,75 +98,120 @@ enum ElementTracker {
 
     // MARK: - Accessibility
 
+    private static let locateAttributes = [
+        kAXPositionAttribute, kAXSizeAttribute, kAXParentAttribute,
+        kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, "AXIdentifier",
+    ]
+
+    /// Reads an element's position, size, parent and name attributes in one IPC; returns nil if gone.
+    private static func liveAttributes(of element: AXUIElement) -> [String: CFTypeRef]? {
+        let attrs = element.attributes(locateAttributes)
+        guard AXUIElement.frame(from: attrs) != nil, attrs[kAXParentAttribute] != nil else {
+            return nil
+        }
+        return attrs
+    }
+
     static func identity(of element: AXUIElement) -> Identity {
-        let role: String = element.attribute(kAXRoleAttribute) ?? "AXUnknown"
-        let name = name(of: element)
-        return Identity(role: role, name: name, text: name == nil ? firstText(in: element) : nil)
+        let attrs = element.attributes([
+            kAXRoleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, "AXIdentifier",
+        ])
+        let role: String = attrs[kAXRoleAttribute].flatMap(AXUIElement.cast) ?? ""
+        let label = name(from: attrs)
+        return Identity(role: role, name: label, text: label == nil ? firstText(in: element) : nil)
+    }
+
+    /// Builds an Identity reusing already-fetched attribute values from a pick call.
+    static func identity(of element: AXUIElement, role: String, name label: String?) -> Identity {
+        Identity(role: role, name: label, text: label == nil ? firstText(in: element) : nil)
+    }
+
+    private static func name(from attrs: [String: CFTypeRef]) -> String? {
+        for key in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, "AXIdentifier"] {
+            if let text: String = attrs[key].flatMap(AXUIElement.cast) {
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    return String(trimmed.prefix(120))
+                }
+            }
+        }
+        return nil
     }
 
     private static func name(of element: AXUIElement) -> String? {
-        for key in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, "AXIdentifier"] {
-            if let text: String = element.attribute(key), !text.isEmpty {
-                return String(text.prefix(200))
-            }
-        }
-        return nil
+        name(from: element.attributes([kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, "AXIdentifier"]))
     }
 
-    private static func firstText(in element: AXUIElement) -> String? {
-        var queue = [element]
+    /// First non-empty text inside an element, breadth first and shallow: distinguishes reused
+    /// cells of a list without walking a whole page.
+    private static func firstText(in root: AXUIElement) -> String? {
+        var queue = [root]
+        var head = 0
         var visited = 0
-        while !queue.isEmpty, visited < 12 {
-            let current = queue.removeFirst()
+        while head < queue.count, visited < 12 {
+            let element = queue[head]
+            head += 1
             visited += 1
-            let role: String? = current.attribute(kAXRoleAttribute)
-            if role == kAXStaticTextRole, let text = name(of: current) {
-                return text
+            let attrs = element.attributes([
+                kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, "AXIdentifier", kAXChildrenAttribute,
+            ])
+            if let found = name(from: attrs) {
+                return found
             }
-            let children: [AXUIElement] = current.attribute(kAXChildrenAttribute) ?? []
-            queue.append(contentsOf: children)
+            if let children: [AXUIElement] = attrs[kAXChildrenAttribute].flatMap(AXUIElement.cast) {
+                queue.append(contentsOf: children)
+            }
         }
         return nil
     }
 
-    private static func showsOtherText(_ tracked: TrackedElement) -> Bool {
-        if let original = tracked.identity.text {
-            return firstText(in: tracked.element) != original
+    private static func showsOtherText(_ tracked: TrackedElement, attrs: [String: CFTypeRef]) -> Bool {
+        if let expected = tracked.identity.name, let current = name(from: attrs), current != expected {
+            return true
         }
-        guard tracked.identity.role == kAXStaticTextRole, let original = tracked.identity.name else {
-            return false
+        if let expected = tracked.identity.text, let current = firstText(in: tracked.element), current != expected {
+            return true
         }
-        return name(of: tracked.element) != original
+        return false
     }
 
-    /// Whether the element is still in its window. An element of a page that left can go on
-    /// answering for its role, with no size and no parent.
-    private static func isAlive(_ element: AXUIElement) -> Bool {
-        guard let frame = element.frame, frame.width > 0, frame.height > 0 else {
-            return false
+    /// Frames of enclosing scroll areas and window, reusing cached ancestor elements when valid.
+    private static func clipFrames(of tracked: TrackedElement) -> (frames: [CGRect], ancestors: [AXUIElement]) {
+        if let cached = tracked.clipAncestors {
+            var frames: [CGRect] = []
+            frames.reserveCapacity(cached.count)
+            var allValid = true
+            for ancestor in cached {
+                if let frame = ancestor.frame {
+                    frames.append(frame)
+                } else {
+                    allValid = false
+                    break
+                }
+            }
+            if allValid {
+                return (frames, cached)
+            }
         }
-        let parent: AXUIElement? = element.attribute(kAXParentAttribute)
-        return parent != nil
-    }
-
-    /// Frames of the scroll areas and the window around the element.
-    private static func clips(of element: AXUIElement) -> [CGRect] {
-        var clips: [CGRect] = []
-        var current = element
+        var frames: [CGRect] = []
+        var ancestors: [AXUIElement] = []
+        var current = tracked.element
         for _ in 0..<40 {
             guard let parent: AXUIElement = current.attribute(kAXParentAttribute) else {
                 break
             }
-            let role: String? = parent.attribute(kAXRoleAttribute)
-            if role == kAXScrollAreaRole || role == kAXWindowRole, let frame = parent.frame {
-                clips.append(frame)
+            let attrs = parent.attributes([kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute])
+            let role: String? = attrs[kAXRoleAttribute].flatMap(AXUIElement.cast)
+            if role == kAXScrollAreaRole || role == kAXWindowRole, let frame = AXUIElement.frame(from: attrs) {
+                ancestors.append(parent)
+                frames.append(frame)
             }
             if role == kAXWindowRole {
                 break
             }
             current = parent
         }
-        return clips
+        return (frames, ancestors)
     }
 
     /// Searches the app's windows, breadth first and within a budget, for the element again.
@@ -171,19 +222,27 @@ enum ElementTracker {
         var queue = windows.filter { window in
             window.frame.map { $0.intersects(last) } ?? false
         }
+        var head = 0
         var elements: [AXUIElement] = []
         var candidates: [Candidate] = []
         var visited = 0
-        while !queue.isEmpty, visited < 4000 {
-            let element = queue.removeFirst()
+        let deadline = Date().addingTimeInterval(0.15)
+        while head < queue.count, visited < 4000 {
+            if visited & 63 == 0, Date() > deadline {
+                break
+            }
+            let element = queue[head]
+            head += 1
             visited += 1
-            let role: String? = element.attribute(kAXRoleAttribute)
+            let attrs = element.attributes([kAXRoleAttribute, kAXChildrenAttribute])
+            let role: String? = attrs[kAXRoleAttribute].flatMap(AXUIElement.cast)
             if role == tracked.identity.role, let frame = element.frame {
                 elements.append(element)
                 candidates.append(Candidate(role: role ?? "", name: name(of: element), frame: frame))
             }
-            let children: [AXUIElement] = element.attribute(kAXChildrenAttribute) ?? []
-            queue.append(contentsOf: children)
+            if let children: [AXUIElement] = attrs[kAXChildrenAttribute].flatMap(AXUIElement.cast) {
+                queue.append(contentsOf: children)
+            }
         }
         return bestMatch(candidates, for: tracked.identity, near: last).map { elements[$0] }
     }

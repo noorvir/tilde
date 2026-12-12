@@ -21,17 +21,35 @@ struct PageIdentity: Equatable, Sendable, Codable {
         return nil
     }
 
+    private enum WebAreaCache: @unchecked Sendable {
+        case noWebArea
+        case area(AXUIElement)
+    }
+
     private static let askedApps = OSAllocatedUnfairLock(initialState: Set<pid_t>())
+    /// Per-window cache keyed by CFHash + pid so native windows avoid 600-node BFS on every 1 Hz check.
+    private static let webAreas = OSAllocatedUnfairLock(initialState: [WindowKey: WebAreaCache]())
+
+    private struct WindowKey: Hashable, Sendable {
+        let pid: pid_t
+        let hash: CFHashCode
+    }
 
     /// Chromium browsers and Electron apps describe web content only when asked, and it takes
-    /// them a moment: ask when a session starts, so the first note finds its element.
+    /// them a moment: ask once per running process when a session starts.
     static func askAppsToDescribeWebContent() {
         guard AXIsProcessTrusted() else {
             return
         }
-        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map(\.processIdentifier)
+        let pids = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map(\.processIdentifier)
+        let unasked = askedApps.withLock { asked in
+            pids.filter { asked.insert($0).inserted }
+        }
+        guard !unasked.isEmpty else {
+            return
+        }
         Task.detached {
-            for pid in apps {
+            for pid in unasked {
                 let app = AXUIElementCreateApplication(pid)
                 AXUIElementSetMessagingTimeout(app, 0.25)
                 AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
@@ -56,27 +74,67 @@ struct PageIdentity: Equatable, Sendable, Codable {
             return nil
         }
         let title: String? = window.attribute(kAXTitleAttribute)
-        return PageIdentity(url: webAddress(in: window), title: title)
+        let url = cachedWebAddress(in: window, pid: pid)
+        return PageIdentity(url: url, title: title)
     }
 
-    /// The address of the first web area, breadth first, within a budget.
-    private static func webAddress(in window: AXUIElement) -> String? {
-        var queue = [window]
-        var visited = 0
-        while !queue.isEmpty, visited < 600 {
-            let element = queue.removeFirst()
-            visited += 1
-            let role: String? = element.attribute(kAXRoleAttribute)
-            if role == "AXWebArea" {
-                if let url: URL = element.attribute("AXURL") {
-                    return withoutFragment(url.absoluteString)
-                }
-                if let text: String = element.attribute("AXURL") {
-                    return withoutFragment(text)
+    private static func cachedWebAddress(in window: AXUIElement, pid: pid_t) -> String? {
+        let key = WindowKey(pid: pid, hash: CFHash(window))
+        if let cached = webAreas.withLock({ $0[key] }) {
+            switch cached {
+            case .noWebArea:
+                return nil
+            case .area(let area):
+                if let url = url(of: area) {
+                    return url
                 }
             }
-            let children: [AXUIElement] = element.attribute(kAXChildrenAttribute) ?? []
-            queue.append(contentsOf: children)
+        }
+        if let found = findWebArea(in: window) {
+            webAreas.withLock { cache in
+                if cache.count > 128 {
+                    cache.removeAll(keepingCapacity: true)
+                }
+                cache[key] = .area(found.area)
+            }
+            return found.url
+        }
+        webAreas.withLock { cache in
+            if cache.count > 128 {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[key] = .noWebArea
+        }
+        return nil
+    }
+
+    private static func url(of element: AXUIElement) -> String? {
+        if let url: URL = element.attribute("AXURL") {
+            return withoutFragment(url.absoluteString)
+        }
+        if let text: String = element.attribute("AXURL") {
+            return withoutFragment(text)
+        }
+        return nil
+    }
+
+    /// The first web area and its address, breadth first, within a budget.
+    private static func findWebArea(in window: AXUIElement) -> (area: AXUIElement, url: String)? {
+        var queue = [window]
+        var head = 0
+        var visited = 0
+        while head < queue.count, visited < 600 {
+            let element = queue[head]
+            head += 1
+            visited += 1
+            let attrs = element.attributes([kAXRoleAttribute, kAXChildrenAttribute])
+            let role: String? = attrs[kAXRoleAttribute].flatMap(AXUIElement.cast)
+            if role == "AXWebArea", let address = url(of: element) {
+                return (element, address)
+            }
+            if let children: [AXUIElement] = attrs[kAXChildrenAttribute].flatMap(AXUIElement.cast) {
+                queue.append(contentsOf: children)
+            }
         }
         return nil
     }
