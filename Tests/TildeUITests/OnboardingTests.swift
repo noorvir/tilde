@@ -200,24 +200,29 @@ struct OnboardingTests {
         onboarding.takeTour()
         #expect(controller.browser.window?.isVisible == true)
         #expect(controller.pauses.isEmpty)
-        #expect(onboarding.model.flow.step?.count == 6)
-        let anchors = try #require(OnboardingContent.bundled?.welcome).steps.map(\.anchor)
-        #expect(anchors == ["pageHeading", "hud", "record", "draw", "hud", "hud"])
+        #expect(onboarding.model.flow.step?.count == 8)
+        let steps = try #require(OnboardingContent.bundled?.welcome).steps
+        #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "draw", "drawBar", "hud", "hud"])
+        // The steps that only the user's action takes on have no Next.
+        #expect(steps.map(\.waits) == [true, true, false, false, false, false, true, true])
 
         onboarding.did(.commentOpened)
         onboarding.did(.noteSaved)
         #expect(onboarding.model.flow.step?.number == 3)
+        onboarding.did(.recordOpened)
+        #expect(onboarding.model.flow.step?.number == 4)
         onboarding.model.send(.back)
-        #expect(onboarding.model.flow.step?.number == 2)
+        #expect(onboarding.model.flow.step?.number == 3)
         onboarding.model.send(.next)
         onboarding.model.send(.next)
+        onboarding.did(.drawOpened)
         onboarding.model.send(.next)
-        #expect(onboarding.model.flow.step?.number == 5)
+        #expect(onboarding.model.flow.step?.number == 7)
         // Active again does nothing before the session was inactive.
         onboarding.did(.sessionActive)
-        #expect(onboarding.model.flow.step?.number == 5)
+        #expect(onboarding.model.flow.step?.number == 7)
         onboarding.did(.sessionInactive)
-        #expect(onboarding.model.flow.step?.number == 6)
+        #expect(onboarding.model.flow.step?.number == 8)
         onboarding.did(.sessionActive)
         #expect(onboarding.model.flow.step == nil)
 
@@ -259,6 +264,7 @@ struct OnboardingTests {
         onboarding.model.send(.takeTour)
         onboarding.model.send(.next)
         onboarding.model.send(.next)
+        #expect(onboarding.model.flow.step?.number == 3)
         #expect(!onboarding.hidesTourForInactiveSession)
 
         var inactive = root
@@ -267,9 +273,9 @@ struct OnboardingTests {
         #expect(onboarding.hidesTourForInactiveSession)
 
         show(.open(root))
-        onboarding.model.send(.next)
-        onboarding.model.send(.next)
-        onboarding.model.send(.next)
+        for _ in 3..<8 {
+            onboarding.model.send(.next)
+        }
         #expect(onboarding.model.flow.step?.step.advance == HUDOnboarding.Action.sessionActive.rawValue)
         show(.open(inactive))
         #expect(!onboarding.hidesTourForInactiveSession)
@@ -307,38 +313,75 @@ struct OnboardingTests {
         #expect(onboarding.model.flow.phase == .offered(newest))
     }
 
-    /// A coach mark covers nothing of the HUD: it is clear of the pill and of all that shows
-    /// under it, here the bar of Draw, which the user opened in the tour.
+    /// A coach mark covers nothing of the HUD, and its arrow is on its control. The step on
+    /// Draw's bar is under the bar. A step on the pill has no coach mark while the bar is
+    /// under the pill, and has it at the pill when the bar is gone.
     @Test func aCoachMarkIsClearOfAllThatShowsUnderThePill() async throws {
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
         let onboarding = controller.onboarding
         show(.open(root))
         onboarding.model.send(.takeTour)
+        for _ in 1..<6 {
+            onboarding.model.send(.next)
+        }
+        #expect(onboarding.model.flow.step?.step.anchor == "drawBar")
         let content = NSSize(width: 700, height: 400)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: content), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
+        let screen = NSRect(x: 0, y: 0, width: 1920, height: 1080)
+        let hudFrame = NSRect(origin: NSPoint(x: 600, y: screen.maxY - content.height), size: content)
+        func frames() -> (pill: CGRect, stack: CGRect)? {
+            guard let pill = onboarding.anchors.frames["hud"], let stack = onboarding.anchors.frames[HUDOnboarding.stackAnchor] else {
+                return nil
+            }
+            return (pill, stack)
+        }
+
+        // Its bar is not on show: no coach mark.
+        try await until { frames() != nil }
+        #expect(onboarding.coachMark(hudFrame: hudFrame, bounds: screen) == nil)
+
         var drawing = root
         drawing.canvas = .draw
         show(.open(drawing))
-        try await until {
-            guard let pill = onboarding.anchors.frames["hud"], let stack = onboarding.anchors.frames[HUDOnboarding.stackAnchor] else {
-                return false
-            }
-            return stack.height > pill.height + 20
-        }
-        let stack = try #require(onboarding.anchors.frames[HUDOnboarding.stackAnchor])
+        try await until { frames().map { $0.stack.height > $0.pill.height + 20 } == true && onboarding.anchors.frames["drawBar"] != nil }
+        let stack = HUDPanel.screenRect(ofContent: try #require(frames()).stack, inWindow: hudFrame)
+        let bar = HUDPanel.screenRect(ofContent: try #require(onboarding.anchors.frames["drawBar"]), inWindow: hudFrame)
+        let onBar = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen)).placement
+        #expect(!onBar.frame.intersects(stack))
+        #expect(abs(onBar.frame.maxY - (bar.minY - 4)) < 0.01)
+        #expect(abs(onBar.frame.minX + onBar.arrow.x - bar.midX) < 0.01)
 
-        let screen = NSRect(x: 0, y: 0, width: 1920, height: 1080)
-        let hudFrame = NSRect(origin: NSPoint(x: 600, y: screen.maxY - content.height), size: content)
-        let stackOnScreen = HUDPanel.screenRect(ofContent: stack, inWindow: hudFrame)
-        while let step = onboarding.model.flow.step, HUDOnboarding.Anchor(rawValue: step.step.anchor) != nil || step.number == 1 {
-            if HUDOnboarding.Anchor(rawValue: step.step.anchor) != nil {
-                let card = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen)).placement.frame
-                #expect(!card.intersects(stackOnScreen), "step \(step.number)")
-                #expect(abs(card.maxY - (stackOnScreen.minY - 4)) < 0.01, "step \(step.number)")
-            }
+        // The next step is on the pill, and the bar is still under it.
+        onboarding.model.send(.next)
+        #expect(onboarding.model.flow.step?.step.anchor == "hud")
+        #expect(onboarding.coachMark(hudFrame: hudFrame, bounds: screen) == nil)
+
+        show(.open(root))
+        try await until { frames().map { $0.stack.height < $0.pill.height + 1 } == true }
+        let pill = HUDPanel.screenRect(ofContent: try #require(frames()).pill, inWindow: hudFrame)
+        let onPill = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen)).placement
+        #expect(abs(onPill.frame.maxY - (pill.minY - 4)) < 0.01)
+    }
+
+    /// The tour follows Draw: on takes the step that asks for it to the step on its bar, and
+    /// off takes that step on.
+    @Test func theTourFollowsAModeOnAndOff() async throws {
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
+        let onboarding = controller.onboarding
+        show(.open(root))
+        onboarding.model.send(.takeTour)
+        for _ in 1..<5 {
             onboarding.model.send(.next)
         }
+        #expect(onboarding.model.flow.step?.step.anchor == "draw")
+
+        var drawing = root
+        drawing.canvas = .draw
+        show(.open(drawing))
+        try await until { onboarding.model.flow.step?.step.anchor == "drawBar" }
+        show(.open(root))
+        try await until { onboarding.model.flow.step?.number == 7 }
     }
 
     /// The HUD's real controls, laid out in a window that is not on screen, give each

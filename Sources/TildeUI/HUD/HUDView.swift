@@ -67,6 +67,7 @@ struct HUDView: View {
                     // Its own width: the HUD's, scaled, or wider for its content.
                     drawingAccessoryBar
                         .fixedSize()
+                        .onboardingAnchor(.drawBar)
                         .transition(.opacity)
                 }
                 if controller.isRecordMode {

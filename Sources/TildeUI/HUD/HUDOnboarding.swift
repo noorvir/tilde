@@ -25,10 +25,23 @@ final class HUDOnboarding {
         case record
         /// The Draw button.
         case draw
+        /// The source button of Record's bar. The tour turns Record on for the step.
+        case recordSource
+        /// Draw's bar. The tour turns Draw on for the step.
+        case drawBar
+
+        /// The control is in the pill. Its coach mark shows only while nothing is under the
+        /// pill, so its arrow is always on its control.
+        var isInPill: Bool {
+            self != .recordSource && self != .drawBar
+        }
     }
 
-    /// What a step of a tour with a page can point at in Tilde's browser.
+    /// What a step can point at on the screen outside the HUD: in Tilde's browser, or the
+    /// field of a new note.
     enum BrowserAnchor: String, CaseIterable {
+        /// The field of the note that is open. With no open field, the tour goes one step back.
+        case noteField
         /// The text of the first heading or paragraph that the page shows.
         case pageHeading
         /// The Import button of the bar that offers the login import. A user who has
@@ -40,6 +53,12 @@ final class HUDOnboarding {
     enum Value: String, CaseIterable {
         /// The shortcut set for "Start, or switch active and inactive", as key caps.
         case startShortcut
+        /// The shortcut of Record, as key caps.
+        case recordShortcut
+        /// The shortcut of Draw, as key caps.
+        case drawShortcut
+        /// The shortcut that starts and pauses a clip, as key caps.
+        case clipShortcut
     }
 
     /// The values now: a text names the shortcut that the user has set, not the default.
@@ -48,8 +67,15 @@ final class HUDOnboarding {
     }
 
     static func values(with shortcuts: ShortcutStore) -> [String: String] {
-        let start = shortcuts.shortcut(for: .startAnnotation)
-        return [Value.startShortcut.rawValue: start?.chip ?? "the start shortcut"]
+        func chip(_ action: ShortcutStore.Action, or text: String) -> String {
+            shortcuts.shortcut(for: action)?.chip ?? text
+        }
+        return [
+            Value.startShortcut.rawValue: chip(.startAnnotation, or: "the start shortcut"),
+            Value.recordShortcut.rawValue: chip(.recordingMode, or: "the Record button"),
+            Value.drawShortcut.rawValue: chip(.drawingMode, or: "the Draw button"),
+            Value.clipShortcut.rawValue: chip(.pauseOrResume, or: "The round button"),
+        ]
     }
 
     /// What the user does that takes a step to the next one, as the step's `advance`.
@@ -58,6 +84,8 @@ final class HUDOnboarding {
         case sessionActive
         case commentOpened
         case noteSaved
+        case recordOpened
+        case drawOpened
     }
 
     /// The user did what a step can wait for.
@@ -66,6 +94,11 @@ final class HUDOnboarding {
     }
 
     private var wasInactive = false
+    private var wasRecording = false
+    private var wasDrawing = false
+    /// The step whose HUD state the tour has made.
+    private var preparedStep: Int?
+    private var noteChanges: AnyCancellable?
 
     let model: Onboarding
     let anchors = OnboardingAnchors()
@@ -96,6 +129,7 @@ final class HUDOnboarding {
             .sink { [weak self] in
                 self?.interruptTourOutsideRoot()
                 self?.reportSessionSwitch()
+                self?.reportModeSwitch()
                 // An inactive session hides the tour, and an active one shows it.
                 if let hud = self?.tourHUD {
                     self?.placeTour(beside: hud)
@@ -139,6 +173,65 @@ final class HUDOnboarding {
         }
     }
 
+    /// Record or Draw went on or off. On: the step that asked for it goes on. Off: the step
+    /// on its bar goes on, as the user is done with the bar.
+    private func reportModeSwitch() {
+        guard let controller else {
+            return
+        }
+        let anchor = model.flow.step.flatMap { Anchor(rawValue: $0.step.anchor) }
+        let isRecording = controller.isRecordMode
+        if isRecording != wasRecording {
+            wasRecording = isRecording
+            if isRecording {
+                did(.recordOpened)
+            } else if anchor == .recordSource {
+                model.send(.next)
+            }
+        }
+        let isDrawing = controller.flow.session?.canvas == .draw
+        if isDrawing != wasDrawing {
+            wasDrawing = isDrawing
+            if isDrawing {
+                did(.drawOpened)
+            } else if anchor == .drawBar {
+                model.send(.next)
+            }
+        }
+    }
+
+    /// Makes the HUD's state that a new step is about, so a coach mark never shows on a HUD
+    /// in another state: Record on for a step on Record's bar, Draw on for one on Draw's
+    /// bar, and both off for a step on the pill. A step on the field of a note that is not
+    /// open gives way to the step before it, which asks for the click that opens it.
+    private func prepareStep() {
+        guard let controller, let (step, number, _) = model.flow.step else {
+            preparedStep = nil
+            return
+        }
+        if step.anchor == BrowserAnchor.noteField.rawValue, controller.commentBox.pending == nil {
+            model.send(.back)
+            return
+        }
+        guard number != preparedStep else {
+            return
+        }
+        preparedStep = number
+        guard let anchor = Anchor(rawValue: step.anchor), !controller.isInactive else {
+            return
+        }
+        let isDrawing = controller.flow.session?.canvas == .draw
+        if isDrawing, anchor != .drawBar, controller.accepts(.finishDrawing) {
+            controller.dispatch(.finishDrawing)
+        }
+        if controller.isRecordMode != (anchor == .recordSource), controller.accepts(.toggleRecordingMode) {
+            controller.dispatch(.toggleRecordingMode)
+        }
+        if !isDrawing, anchor == .drawBar, controller.accepts(.startDrawing) {
+            controller.dispatch(.startDrawing)
+        }
+    }
+
     private func reportSessionSwitch() {
         guard let isInactive = controller?.isInactive, isInactive != wasInactive else {
             return
@@ -162,6 +255,18 @@ final class HUDOnboarding {
         tourChanges = model.$flow
             .receive(on: RunLoop.main)
             .sink { [weak self, weak hud] _ in
+                self?.prepareStep()
+                if let hud {
+                    self?.placeTour(beside: hud)
+                }
+            }
+        // The field of a note opened or closed.
+        noteChanges = controller?.commentBox.$pending
+            .map { $0 != nil }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak hud] _ in
+                self?.prepareStep()
                 if let hud {
                     self?.placeTour(beside: hud)
                 }
@@ -224,7 +329,7 @@ final class HUDOnboarding {
         let task = Task { [weak self, weak hud] in
             var isFirst = true
             while !Task.isCancelled, let self, let hud {
-                let target = await self.controller?.browser.screenFrame(of: anchor)
+                let target = anchor == .noteField ? self.controller?.commentBox.frame : await self.controller?.browser.screenFrame(of: anchor)
                 guard !Task.isCancelled else {
                     return
                 }
@@ -295,15 +400,33 @@ final class HUDOnboarding {
     /// What a step's coach mark points at: its control from side to side, and the HUD's
     /// stack from top to bottom. The coach mark is thus clear of the pill and of all that
     /// shows under it, whatever that is. A control that is not laid out gives the pill.
+    ///
+    /// Nil, and no coach mark, while the arrow could not touch the control: for a control in
+    /// the pill, while a bar, a list or a card is under the pill, or a note's field is open;
+    /// for a control in a bar, while its bar is not on show.
     private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
         if BrowserAnchor(rawValue: step.anchor) != nil {
             return pageTarget
         }
-        guard let pill = anchors.frames[Anchor.hud.rawValue] else {
+        guard let pill = anchors.frames[Anchor.hud.rawValue], let anchor = Anchor(rawValue: step.anchor) else {
             return nil
         }
-        let control = anchors.frames[step.anchor] ?? pill
         let stack = anchors.frames[Self.stackAnchor] ?? pill
+        switch anchor {
+        case .recordSource:
+            guard controller?.isRecordMode == true else {
+                return nil
+            }
+        case .drawBar:
+            guard controller?.flow.session?.canvas == .draw else {
+                return nil
+            }
+        default:
+            guard stack.height < pill.height + 1, controller?.commentBox.pending == nil else {
+                return nil
+            }
+        }
+        let control = anchors.frames[step.anchor] ?? pill
         let content = CGRect(x: control.minX, y: stack.minY, width: control.width, height: stack.height)
         return HUDPanel.screenRect(ofContent: content, inWindow: hudFrame)
     }

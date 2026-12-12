@@ -860,8 +860,9 @@ struct UXSpecs {
     /// then resumes no mode: the HUD's keys choose it.
     /// A new install opens its checklist, whose Start begins the first session with no mode
     /// on. The HUD offers the walkthrough, which the user takes: its page opens in Tilde's
-    /// browser, Back and Next go through the steps, and the last two follow the session
-    /// inactive and active again. A later launch shows neither.
+    /// browser, and each step is on the control that the user uses next: the text on the page,
+    /// the note's field, Record and its bar, Draw and its bar, and the session inactive and
+    /// active again. A later launch shows neither.
     @Test func aNewInstallsFirstSessionWalksThroughTheCore() async throws {
         try await withApp(showsWelcome: true) { app in
             try await app.waitToSee("Set up Tilde")
@@ -875,37 +876,70 @@ struct UXSpecs {
             #expect(try await !app.seen().contains { $0.name == "Annotating" })
 
             try await app.waitToSee("Welcome to Tilde", timeout: 5)
-            #expect(try await !app.seen().contains { $0.name == "Click the marked text" })
-            // The tour opens its page in Tilde's browser with Annotate on.
+            #expect(try await !app.seen().contains { $0.name == "1 of 8" })
+            // The tour opens its page in Tilde's browser with Annotate on. Its first two
+            // steps wait for the user: they have no Next.
             try await app.press("Take the tour")
-            try await app.waitToSee("Click the marked text", timeout: 10)
-            try await app.waitToSee("1 of 6", timeout: 5)
+            try await app.waitToSee("Click the text in the ring.", timeout: 10)
+            try await app.waitToSee("1 of 8", timeout: 5)
             try await app.waitToSee("Annotating")
-            try await app.press("Next")
-            try await app.waitToSee("Write a note", timeout: 5)
+            #expect(try await !app.seen().contains { $0.name == "Next" })
+            await app.shot("walk-1")
+            let text = try await app.waitToSeeText(containing: "This domain is for use")
+            try await app.click(at: CGPoint(x: text.frame.midX, y: text.frame.minY + 12))
+            try await app.waitToSee("2 of 8", timeout: 5)
+            try await app.waitToSee("Write a note")
+            await app.shot("walk-2")
+            try await app.type("Make this shorter")
+            try await app.key(.enter)
+            step("a note from the page")
+
+            // Record: the user's click takes the tour to Record's bar. Back turns Record
+            // off, and Next turns it on.
+            try await app.waitToSee("3 of 8", timeout: 5)
+            await app.shot("walk-3")
+            try await app.accessibilityPress("Record screen", role: "AXButton")
+            try await app.waitToSee("4 of 8", timeout: 5)
+            try await app.waitToSee("Choose source")
+            await app.shot("walk-4")
             try await app.press("Back")
-            try await app.waitToSee("Click the marked text", timeout: 5)
-            for number in 1...4 {
-                try await app.waitToSee("\(number) of 6", timeout: 5)
-                try await app.press("Next")
-            }
-            step("to the last steps")
+            try await app.waitToSee("3 of 8", timeout: 5)
+            try await app.waitNotToSee("Choose source", timeout: 5)
+            try await app.press("Next")
+            try await app.waitToSee("4 of 8", timeout: 5)
+            try await app.waitToSee("Choose source")
+            try await app.press("Next")
+            step("Record")
+
+            // Draw: Record is off again, and the user's click takes the tour to Draw's bar.
+            try await app.waitToSee("5 of 8", timeout: 5)
+            try await app.waitNotToSee("Choose source", timeout: 5)
+            await app.shot("walk-5")
+            try await app.accessibilityPress("Draw", role: "AXButton")
+            try await app.waitToSee("6 of 8", timeout: 5)
+            try await app.waitToSee("Draw on the screen")
+            await app.shot("walk-6")
+            try await app.press("Next")
+            step("Draw")
 
             // Inactive takes the tour one step on, to the step that asks to come back.
-            try await app.waitToSee("Use your screen", timeout: 5)
+            try await app.waitToSee("7 of 8", timeout: 5)
+            try await app.waitToSee("Use your apps")
+            #expect(try await !app.seen().contains { $0.name == "Next" })
+            await app.shot("walk-7")
             try await app.doubleTap("control")
             try await app.waitToSee("Come back", timeout: 5)
             try await app.waitToSee("Press ⌃⌃", timeout: 5)
+            await app.shot("walk-8")
             try await app.doubleTap("control")
             try await app.waitNotToSee("Come back", timeout: 5)
-            try await app.waitToSee("Annotating")
             step("inactive and active again")
 
             app.quit()
             let later = try await TildeApp.relaunched(after: app)
             defer { later.quit() }
             try await later.doubleTap("control")
-            try await later.waitToSee("Annotating")
+            try await later.waitToSeeText(containing: "for ")
             try await Task.sleep(for: .seconds(1))
             #expect(try await !later.seen().contains { ["Welcome to Tilde", "Set up Tilde"].contains($0.name) })
         }

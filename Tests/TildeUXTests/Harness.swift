@@ -512,6 +512,15 @@ final class TildeApp {
 
     /// Keeps a picture of the screen for a failed expectation, and the app's last 30 s of note
     /// decisions, in the temporary folder.
+    /// TEMPORARY: a picture of the screen for a look at a flow.
+    func shot(_ name: String) async {
+        try? await Task.sleep(for: .milliseconds(700))
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("tilde-ux-failure-\(name)")
+        if let (data, _) = try? await URLSession.shared.data(from: Self.driver.appendingPathComponent("screenshot")) {
+            try? data.write(to: base.appendingPathExtension("png"))
+        }
+    }
+
     func saveFailure(named name: String) async {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("tilde-ux-failure-\(name.prefix(12))")
         let log = Process()

@@ -31,6 +31,7 @@
 | `releases[].steps[].title` | string | yes | Bold first line. |
 | `releases[].steps[].text` | string | yes | Body. One or two short sentences. |
 | `releases[].steps[].advance` | string | no | Action that takes the tour to the next step when the user does it. One of the names below. "Next" works too. |
+| `releases[].steps[].waits` | boolean | no | `true`: no Next button; the step goes on only by `advance`. |
 
 No other keys. No ellipsis (`…` or `...`) in any text.
 
@@ -44,17 +45,20 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `send` | Send button. |
 | `record` | Record button. |
 | `draw` | Draw button. |
+| `recordSource` | Source button of Record's bar. |
+| `drawBar` | Draw's bar. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
 
-## Browser anchors
+## Screen anchors
 
-For a release with a `page`.
+Outside the HUD. The browser's anchors need a `page`.
 
-| Name | Element in Tilde's browser |
+| Name | Element |
 | --- | --- |
-| `pageHeading` | Text of the first heading or paragraph (`h1`, `h2`, `p`) that the page shows whole. |
-| `loginImport` | Import button of the login import bar. No bar (logins imported, or offer off): the tour leaves the step out. |
+| `noteField` | Field of the open note. No open field: the tour goes one step back. |
+| `pageHeading` | In Tilde's browser: text of the first heading or paragraph (`h1`, `h2`, `p`) that the page shows whole. |
+| `loginImport` | In Tilde's browser: Import button of the login import bar. No bar (logins imported, or offer off): the tour leaves the step out. |
 
 Defined in `HUDOnboarding.BrowserAnchor`. A new anchor needs a code change there.
 
@@ -65,6 +69,9 @@ A step's `title` and `text` can name a value in braces. The app puts the user's 
 | Name | Value |
 | --- | --- |
 | `{startShortcut}` | Shortcut set for "Start, or switch active and inactive", as key caps, e.g. `⌃⌃`. Never write this shortcut as fixed text. |
+| `{recordShortcut}` | Shortcut of Record, as key caps. |
+| `{drawShortcut}` | Shortcut of Draw, as key caps. |
+| `{clipShortcut}` | Shortcut that starts and pauses a clip, as key caps. |
 
 Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 
@@ -76,6 +83,8 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 | `sessionActive` | Makes the session active again. |
 | `commentOpened` | Opens a comment box. |
 | `noteSaved` | Saves a comment as a note. |
+| `recordOpened` | Turns Record on. |
+| `drawOpened` | Turns Draw on. |
 
 Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
@@ -83,6 +92,9 @@ Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 - A step with `commentOpened` and a browser anchor: a ring pulses around the element.
 - Inactive session: the tour leaves the screen and waits. A step with `sessionActive` stays.
+- The tour makes the HUD's state for each new step: Record on for `recordSource`, Draw on for `drawBar`, both off for a pill anchor.
+- `recordSource`, `drawBar`: the step goes on when the user turns its mode off.
+- Pill anchor: the coach mark shows only while nothing is under the pill and no note field is open. It never covers a bar, and its arrow is always on its control.
 
 - Walkthrough: new installs only. It is not in the changelog, and goes on through modes and comments. A new install gets no release tour.
 - Offered release: newest `version` not newer than the app's version, once per user.

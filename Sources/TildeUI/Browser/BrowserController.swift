@@ -171,6 +171,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     func screenFrame(of anchor: HUDOnboarding.BrowserAnchor) async -> CGRect? {
         let script: String
         switch anchor {
+        case .noteField:
+            return controller?.commentBox.frame
         case .loginImport:
             // The hosting view's space is the content's, with the origin at its top left.
             guard let frame = loginImportFrame, let window, window.isVisible, let content = window.contentView else {

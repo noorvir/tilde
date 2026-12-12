@@ -77,12 +77,28 @@ public struct TourStep: Equatable, Decodable, Sendable {
     /// The name of what the user does to go to the next step, where the step asks for an
     /// action; the app says when it is done. "Next" works too.
     public let advance: String?
+    /// The step has no Next: it goes on only when the user does `advance`.
+    public let waits: Bool
 
-    public init(anchor: String, title: String, text: String, advance: String? = nil) {
+    public init(anchor: String, title: String, text: String, advance: String? = nil, waits: Bool = false) {
         self.anchor = anchor
         self.title = title
         self.text = text
         self.advance = advance
+        self.waits = waits && advance != nil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case anchor, title, text, advance, waits
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            anchor: try values.decode(String.self, forKey: .anchor), title: try values.decode(String.self, forKey: .title),
+            text: try values.decode(String.self, forKey: .text), advance: try values.decodeIfPresent(String.self, forKey: .advance),
+            waits: try values.decodeIfPresent(Bool.self, forKey: .waits) ?? false
+        )
     }
 
     /// The step with each `{name}` in its title and text replaced by the app's value for
@@ -94,7 +110,7 @@ public struct TourStep: Equatable, Decodable, Sendable {
             title = title.replacingOccurrences(of: "{\(name)}", with: value)
             text = text.replacingOccurrences(of: "{\(name)}", with: value)
         }
-        return TourStep(anchor: anchor, title: title, text: text, advance: advance)
+        return TourStep(anchor: anchor, title: title, text: text, advance: advance, waits: waits)
     }
 
     /// The names of the values that the title and text ask for.

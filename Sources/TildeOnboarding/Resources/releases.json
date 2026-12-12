@@ -15,37 +15,53 @@
     "steps": [
       {
         "anchor": "pageHeading",
-        "title": "Click the marked text",
-        "text": "Annotate is on. Click the text in the ring.",
-        "advance": "commentOpened"
+        "title": "Annotate",
+        "text": "Click the text in the ring.",
+        "advance": "commentOpened",
+        "waits": true
       },
       {
-        "anchor": "hud",
+        "anchor": "noteField",
         "title": "Write a note",
         "text": "Type what must change. Press Return.",
-        "advance": "noteSaved"
+        "advance": "noteSaved",
+        "waits": true
       },
       {
         "anchor": "record",
         "title": "Record",
-        "text": "Record a clip of a window or the screen."
+        "text": "Click Record, or press {recordShortcut}.",
+        "advance": "recordOpened"
+      },
+      {
+        "anchor": "recordSource",
+        "title": "Record a clip",
+        "text": "Pick a window or the screen here. {clipShortcut} starts and pauses the clip."
       },
       {
         "anchor": "draw",
         "title": "Draw",
-        "text": "Draw on the screen."
+        "text": "Click Draw, or press {drawShortcut}.",
+        "advance": "drawOpened"
+      },
+      {
+        "anchor": "drawBar",
+        "title": "Draw on the screen",
+        "text": "Pick a tool and draw. Done saves it."
       },
       {
         "anchor": "hud",
-        "title": "Use your screen",
-        "text": "Press {startShortcut}. Tilde steps back and your apps take the keys.",
-        "advance": "sessionInactive"
+        "title": "Use your apps",
+        "text": "Press {startShortcut}. Tilde stops and your apps get the keyboard.",
+        "advance": "sessionInactive",
+        "waits": true
       },
       {
         "anchor": "hud",
         "title": "Come back",
         "text": "Press {startShortcut} again.",
-        "advance": "sessionActive"
+        "advance": "sessionActive",
+        "waits": true
       }
     ]
   },
@@ -81,7 +97,7 @@
           "advance": "commentOpened"
         },
         {
-          "anchor": "hud",
+          "anchor": "noteField",
           "title": "Write a note",
           "text": "Type what must change. Then press Return.",
           "advance": "noteSaved"

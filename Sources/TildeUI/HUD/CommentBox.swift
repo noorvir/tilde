@@ -31,6 +31,11 @@ final class CommentBox: ObservableObject {
         set { draft.text = newValue }
     }
 
+    /// Where the open box is on screen; nil while it is closed.
+    var frame: NSRect? {
+        pending == nil ? nil : panel.window.frame
+    }
+
     var hasText: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

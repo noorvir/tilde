@@ -155,6 +155,14 @@ struct OnboardingTests {
         #expect(flow.phase == .touring(releases[0], step: 1))
     }
 
+    /// A step waits, with no Next, only when it names the action that takes it on.
+    @Test func aStepWaitsOnlyWithAnAction() throws {
+        let json = #"[{"anchor":"a","title":"b","text":"c","advance":"d","waits":true},{"anchor":"a","title":"b","text":"c","waits":true},{"anchor":"a","title":"b","text":"c","advance":"d"}]"#
+        let steps = try JSONDecoder().decode([TourStep].self, from: Data(json.utf8))
+        #expect(steps.map(\.waits) == [true, false, false])
+        #expect(steps[0].filled(with: [:]).waits)
+    }
+
     @Test func skipEndsTheTourAtAnyStep() {
         for stepsTaken in 0..<3 {
             let defaults = MemoryDefaults()
@@ -313,7 +321,7 @@ struct OnboardingTests {
             texts += release.steps.flatMap { [$0.anchor, $0.title, $0.text] }
         }
         let welcome = try #require(content.welcome)
-        #expect((1...6).contains(welcome.steps.count))
+        #expect((1...8).contains(welcome.steps.count))
         texts += welcome.steps.flatMap { [$0.anchor, $0.title, $0.text] }
         for text in texts {
             #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -330,7 +338,7 @@ struct OnboardingTests {
         let welcome = try #require(json["welcome"] as? [String: Any])
         #expect(Set(welcome.keys) == ["steps", "page"])
         for step in try #require(welcome["steps"] as? [[String: Any]]) {
-            #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance"]), "\(step.keys)")
+            #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits"]), "\(step.keys)")
         }
         let labels = try #require(json["labels"] as? [String: Any])
         #expect(Set(labels.keys) == ["offer", "welcome", "takeTour", "dismiss", "progress", "skip", "back", "next", "done"])
@@ -339,7 +347,7 @@ struct OnboardingTests {
             // A changelog that is no URL would decode as none.
             #expect(release["changelog"] == nil || (release["changelog"] as? String).flatMap(URL.init(string:)) != nil)
             for step in release["steps"] as? [[String: Any]] ?? [] {
-                #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance"]), "\(step.keys)")
+                #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits"]), "\(step.keys)")
             }
             for change in release["changes"] as? [[String: Any]] ?? [] {
                 #expect(Set(change.keys) == ["title", "text"], "\(change.keys)")
