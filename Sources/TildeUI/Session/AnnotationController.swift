@@ -210,6 +210,7 @@ final class AnnotationController: ObservableObject {
     lazy var hud = HUDPlacement(browser: browser) { [unowned self] in HUDPanel(controller: self) }
     /// What is new in this release: the offer under the HUD and its tour.
     lazy var onboarding = HUDOnboarding(controller: self, defaults: defaults)
+    private var keepsActiveThroughDeactivation = false
     lazy var overlays = OverlayStack(browser: browser) { [unowned self] frame, level, isWindowSized in
         OverlayWindow(frame: frame, level: level, isWindowSized: isWindowSized, controller: self)
     }
@@ -276,9 +277,27 @@ final class AnnotationController: ObservableObject {
         _ = onboarding
     }
 
+    /// A window of Tilde that closes as it starts a session, such as the setup checklist,
+    /// hands the app's front place to another app. The session stays active through that
+    /// one change, as a session that starts by the shortcut from another app is active.
+    func keepActiveThroughNextDeactivation() {
+        guard NSApp.isActive else {
+            return
+        }
+        keepsActiveThroughDeactivation = true
+        var observer: NSObjectProtocol?
+        observer = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            observer.map(NotificationCenter.default.removeObserver)
+            // After the read of this same change, which is one turn later.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.keepsActiveThroughDeactivation = false }
+            }
+        }
+    }
+
     /// Tells the flow when no window of Tilde has the keyboard and another app is in front.
     private func readKeyboardLeft() {
-        guard isOpen, !isInactive, NSApp.keyWindow == nil, !NSApp.isActive, !FloatingPanel.isHandingBack else {
+        guard isOpen, !isInactive, NSApp.keyWindow == nil, !NSApp.isActive, !FloatingPanel.isHandingBack, !keepsActiveThroughDeactivation else {
             return
         }
         dispatch(.keyboardLeft)

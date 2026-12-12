@@ -179,10 +179,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             setup: setup, startShortcut: { HUDOnboarding.values(with: shortcuts)[HUDOnboarding.Value.startShortcut.rawValue] ?? "" }, defaults: .standard,
             onResult: onResult, onRestart: SetupWindow.restartApp,
             onStart: { [weak self, controller] in
-                // The session first: it takes the keyboard from the checklist. A checklist
-                // that closes first gives the keyboard to another app, and the session
-                // would start inactive.
                 controller.startLocal()
+                controller.keepActiveThroughNextDeactivation()
                 self?.setupWindow?.close()
             }
         )
