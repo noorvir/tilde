@@ -27,13 +27,19 @@ final class HUDOnboarding {
         case draw
         /// The source button of Record's bar. The tour turns Record on for the step.
         case recordSource
+        /// The button of Record's bar that starts and pauses a clip. As `recordSource`.
+        case recordStart
         /// Draw's bar. The tour turns Draw on for the step.
         case drawBar
 
         /// The control is in the pill. Its coach mark shows only while nothing is under the
         /// pill, so its arrow is always on its control.
         var isInPill: Bool {
-            self != .recordSource && self != .drawBar
+            !isInRecordBar && self != .drawBar
+        }
+
+        var isInRecordBar: Bool {
+            self == .recordSource || self == .recordStart
         }
     }
 
@@ -188,7 +194,7 @@ final class HUDOnboarding {
             wasRecording = isRecording
             if isRecording {
                 did(.recordOpened)
-            } else if anchor == .recordSource {
+            } else if anchor?.isInRecordBar == true {
                 model.send(.next)
             }
         }
@@ -230,7 +236,7 @@ final class HUDOnboarding {
         if isDrawing, anchor != .drawBar, controller.accepts(.finishDrawing) {
             controller.dispatch(.finishDrawing)
         }
-        if controller.isRecordMode != (anchor == .recordSource), controller.accepts(.toggleRecordingMode) {
+        if controller.isRecordMode != anchor.isInRecordBar, controller.accepts(.toggleRecordingMode) {
             controller.dispatch(.toggleRecordingMode)
         }
         if !isDrawing, anchor == .drawBar, controller.accepts(.startDrawing) {
@@ -446,7 +452,7 @@ final class HUDOnboarding {
         }
         let stack = anchors.frames[Self.stackAnchor] ?? pill
         switch anchor {
-        case .recordSource:
+        case .recordSource, .recordStart:
             guard controller?.isRecordMode == true else {
                 return nil
             }

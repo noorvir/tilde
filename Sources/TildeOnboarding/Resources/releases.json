@@ -15,51 +15,49 @@
     "steps": [
       {
         "anchor": "pageHeading",
-        "title": "Annotate",
-        "text": "Click the text in the ring.",
+        "title": "Click the text in the ring",
         "advance": "commentOpened",
         "waits": true
       },
       {
         "anchor": "noteField",
-        "title": "Write a note",
-        "text": "Type what must change. Press Return.",
+        "title": "Write a note and press Return",
         "advance": "noteSaved",
         "waits": true
       },
       {
         "anchor": "record",
-        "title": "Record",
-        "text": "Click Record, or press {recordShortcut}.",
+        "title": "Click Record or press {recordShortcut}",
         "advance": "recordOpened"
       },
       {
         "anchor": "recordSource",
-        "title": "Record a clip",
-        "text": "Pick a window or the screen here. {clipShortcut} starts and pauses the clip."
+        "title": "Pick a window"
+      },
+      {
+        "anchor": "recordStart",
+        "title": "Press {clipShortcut} to start and pause"
       },
       {
         "anchor": "draw",
-        "title": "Draw",
-        "text": "Click Draw, or press {drawShortcut}.",
+        "title": "Click Draw or press {drawShortcut}",
         "advance": "drawOpened"
       },
       {
         "anchor": "drawBar",
-        "title": "Draw on the screen",
-        "text": "Pick a tool and draw. Done saves it."
+        "title": "Pick a tool and draw"
       },
       {
         "anchor": "hud",
         "title": "Use your apps",
-        "text": "Press {startShortcut}. Tilde stops and your apps get the keyboard.",
+        "text": "Press {startShortcut}",
         "advance": "sessionInactive",
         "waits": true
       },
       {
         "anchor": "hud",
         "title": "Come back",
-        "text": "Press {startShortcut} again.",
+        "text": "Press {startShortcut} again",
         "advance": "sessionActive",
         "waits": true
       },

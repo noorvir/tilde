@@ -47,6 +47,7 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `record` | Record button. |
 | `draw` | Draw button. |
 | `recordSource` | Source button of Record's bar. |
+| `recordStart` | Button of Record's bar that starts and pauses a clip. |
 | `drawBar` | Draw's bar. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
@@ -93,8 +94,8 @@ Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 - A step with `commentOpened` and a browser anchor: a ring pulses around the element.
 - Inactive session: the tour leaves the screen and waits. A step with `sessionActive` stays.
-- The tour makes the HUD's state for each new step: Record on for `recordSource`, Draw on for `drawBar`, both off for a pill anchor.
-- `recordSource`, `drawBar`: the step goes on when the user turns its mode off.
+- The tour makes the HUD's state for each new step: Record on for `recordSource` and `recordStart`, Draw on for `drawBar`, both off for a pill anchor.
+- `recordSource`, `recordStart`, `drawBar`: the step goes on when the user turns its mode off.
 - Pill anchor: the coach mark shows only while nothing is under the pill and no note field is open. It never covers a bar, and its arrow is always on its control.
 
 - Walkthrough: new installs only. It is not in the changelog, and goes on through modes and comments. A new install gets no release tour.

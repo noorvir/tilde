@@ -202,9 +202,9 @@ struct OnboardingTests {
         #expect(controller.pauses.isEmpty)
         #expect(onboarding.model.flow.step?.count == 8)
         let steps = try #require(OnboardingContent.bundled?.welcome).steps
-        #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "draw", "drawBar", "hud", "hud", "hud"])
+        #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "recordStart", "draw", "drawBar", "hud", "hud", "hud"])
         // The steps that only the user's action takes on have no Next.
-        #expect(steps.map(\.waits) == [true, true, false, false, false, false, true, true, false])
+        #expect(steps.map(\.waits) == [true, true, false, false, false, false, false, true, true, false])
 
         onboarding.did(.commentOpened)
         onboarding.did(.noteSaved)
@@ -215,14 +215,15 @@ struct OnboardingTests {
         #expect(onboarding.model.flow.step?.number == 3)
         onboarding.model.send(.next)
         onboarding.model.send(.next)
+        onboarding.model.send(.next)
         onboarding.did(.drawOpened)
         onboarding.model.send(.next)
-        #expect(onboarding.model.flow.step?.number == 7)
+        #expect(onboarding.model.flow.step?.number == 8)
         // Active again does nothing before the session was inactive.
         onboarding.did(.sessionActive)
-        #expect(onboarding.model.flow.step?.number == 7)
-        onboarding.did(.sessionInactive)
         #expect(onboarding.model.flow.step?.number == 8)
+        onboarding.did(.sessionInactive)
+        #expect(onboarding.model.flow.step?.number == 9)
         onboarding.did(.sessionActive)
         // The end: a line under the HUD and no coach mark.
         #expect(onboarding.endTitle == "You're all set")
