@@ -190,8 +190,17 @@ private struct CommentEditor: NSViewRepresentable {
     /// The width of the text in the box, which never changes.
     static let width: CGFloat = 320 - 28 - 26 - 8
 
+    private static let emptyHeight: CGFloat = measureHeight(of: "")
+
     /// The height of a text in the box, measured apart from the view on screen.
     static func height(of text: String) -> CGFloat {
+        if text.isEmpty {
+            return emptyHeight
+        }
+        return measureHeight(of: text)
+    }
+
+    private static func measureHeight(of text: String) -> CGFloat {
         let storage = NSTextStorage(string: text.isEmpty ? " " : text, attributes: [.font: font])
         let manager = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
