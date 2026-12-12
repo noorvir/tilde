@@ -125,6 +125,10 @@ final class HUDOnboarding {
         // A user who has had a session on screen has a mode saved.
         let isNewInstall = defaults.object(forKey: "LastMode") == nil
         let anchors = Set(Anchor.allCases.map(\.rawValue) + BrowserAnchor.allCases.map(\.rawValue))
+        // Temporary: with the text editor on, each launch offers the walkthrough.
+        if TourTextEditor.isOn {
+            defaults.set(true, forKey: Onboarding.welcomeKey)
+        }
         model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, content: TourTextEditor.content, defaults: defaults)
 
         // A tour runs only while the HUD has room for it.
