@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import QuartzCore
 
 /// Transparent window that receives hover, click and drag while annotating: one per screen
 /// above everything, or, for a session limited to one window, one the size of that window
@@ -23,7 +24,9 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
             passThrough.isActive = takesInput
             acceptsMouseMovedEvents = takesInput
             if !takesInput {
-                (contentView as? OverlayView)?.stopHandCursor()
+                let overlay = contentView as? OverlayView
+                overlay?.stopHandCursor()
+                overlay?.resetHighlightAnimation()
             }
             contentView?.updateTrackingAreas()
         }
@@ -62,7 +65,9 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
 
     override func close() {
         passThrough.isActive = false
-        (contentView as? OverlayView)?.stopHandCursor()
+        let overlay = contentView as? OverlayView
+        overlay?.stopHandCursor()
+        overlay?.resetHighlightAnimation()
         super.close()
     }
 
@@ -110,6 +115,27 @@ final class OverlayView: NSView {
         let region: CGRect
     }
     private var cachedHighlight: HighlightCache?
+    private struct HighlightMotion {
+        static let duration: CFTimeInterval = 0.14
+        let from: CGRect
+        let to: CGRect
+        let startedAt: CFTimeInterval
+
+        func rect(at now: CFTimeInterval) -> (rect: CGRect, isDone: Bool) {
+            let progress = min(1, max(0, (now - startedAt) / Self.duration))
+            let eased = 1 - pow(1 - progress, 3)
+            let rect = CGRect(
+                x: from.minX + (to.minX - from.minX) * eased,
+                y: from.minY + (to.minY - from.minY) * eased,
+                width: from.width + (to.width - from.width) * eased,
+                height: from.height + (to.height - from.height) * eased
+            )
+            return (rect, progress >= 1)
+        }
+    }
+    private var highlightMotion: HighlightMotion?
+    private var animatedHighlightRect: CGRect?
+    private var highlightDisplayLink: CADisplayLink?
 
     init(controller: AnnotationController) {
         self.controller = controller
@@ -207,6 +233,7 @@ final class OverlayView: NSView {
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
             stopHandCursor()
+            resetHighlightAnimation()
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -293,6 +320,7 @@ final class OverlayView: NSView {
         defer {
             dragStart = nil
             dragRect = nil
+            resetHighlightAnimation()
             needsDisplay = true
         }
 
@@ -350,10 +378,11 @@ final class OverlayView: NSView {
         }
 
         if isActive, let highlight {
-            let region = highlightRegion
-            if region?.intersects(dirtyRect) != false {
-                drawRect(highlight.rect, fill: blue.withAlphaComponent(highlight.isDrag ? 0.1 : 0.08), stroke: blue, dashed: highlight.isDrag)
-                drawLabel(highlight.lines, near: highlight.rect)
+            let rect = highlight.isDrag ? highlight.rect : (animatedHighlightRect ?? highlight.rect)
+            let region = region(for: rect, lines: highlight.lines, isDrag: highlight.isDrag)
+            if region.intersects(dirtyRect) {
+                drawRect(rect, fill: blue.withAlphaComponent(highlight.isDrag ? 0.1 : 0.08), stroke: blue, dashed: highlight.isDrag)
+                drawLabel(highlight.lines, near: rect)
             }
             drawnHighlight = region
         } else {
@@ -389,22 +418,86 @@ final class OverlayView: NSView {
             cachedHighlight = nil
             return nil
         }
-        if let cached = cachedHighlight, cached.rect == highlight.rect, cached.lines == highlight.lines,
-           cached.isDrag == highlight.isDrag, cached.bounds == bounds
+        return region(for: highlight.rect, lines: highlight.lines, isDrag: highlight.isDrag)
+    }
+
+    private func region(for rect: CGRect, lines: [String], isDrag: Bool) -> CGRect {
+        if let cached = cachedHighlight, cached.rect == rect, cached.lines == lines,
+           cached.isDrag == isDrag, cached.bounds == bounds
         {
             return cached.region
         }
         // The outline is 1 pt outside the rectangle, and half of its 1.5 pt line is outside that.
-        let outline = highlight.rect.insetBy(dx: -2, dy: -2)
-        let label = labelBox(of: Self.labelText(highlight.lines), near: highlight.rect)
+        let outline = rect.insetBy(dx: -2, dy: -2)
+        let label = labelBox(of: Self.labelText(lines), near: rect)
         let region = outline.union(label).insetBy(dx: -1, dy: -1).integral
-        cachedHighlight = HighlightCache(rect: highlight.rect, lines: highlight.lines, isDrag: highlight.isDrag, bounds: bounds, region: region)
+        cachedHighlight = HighlightCache(rect: rect, lines: lines, isDrag: isDrag, bounds: bounds, region: region)
         return region
     }
 
-    /// The highlight is another one: only where it was and where it is now is drawn again.
+    func resetHighlightAnimation() {
+        stopHighlightAnimation()
+        animatedHighlightRect = nil
+    }
+
+    private func stopHighlightAnimation() {
+        highlightMotion = nil
+        highlightDisplayLink?.invalidate()
+        highlightDisplayLink = nil
+    }
+
+    /// The highlight is another one: smoothly glides hover transitions over 140 ms and redraws
+    /// only the old and new highlight regions.
     private func highlightChanged() {
-        for region in [drawnHighlight, highlightRegion] {
+        guard FloatingPanel.isSessionActive, let highlight else {
+            resetHighlightAnimation()
+            invalidateHighlight(next: nil)
+            return
+        }
+        if highlight.isDrag {
+            resetHighlightAnimation()
+            invalidateHighlight(next: region(for: highlight.rect, lines: highlight.lines, isDrag: true))
+            return
+        }
+
+        let target = highlight.rect
+        let canAnimate = window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard canAnimate, let current = animatedHighlightRect, current != target else {
+            stopHighlightAnimation()
+            animatedHighlightRect = target
+            invalidateHighlight(next: region(for: target, lines: highlight.lines, isDrag: false))
+            return
+        }
+
+        if highlightMotion?.to != target {
+            highlightMotion = HighlightMotion(from: current, to: target, startedAt: CACurrentMediaTime())
+            if highlightDisplayLink == nil {
+                let link = displayLink(target: self, selector: #selector(stepHighlightAnimation))
+                link.add(to: .main, forMode: .common)
+                highlightDisplayLink = link
+            }
+        }
+        invalidateHighlight(next: region(for: current, lines: highlight.lines, isDrag: false))
+    }
+
+    @objc private func stepHighlightAnimation() {
+        guard let motion = highlightMotion, window?.isVisible == true, FloatingPanel.isSessionActive,
+              let highlight, !highlight.isDrag
+        else {
+            resetHighlightAnimation()
+            invalidateHighlight(next: nil)
+            return
+        }
+        let (rect, isDone) = motion.rect(at: CACurrentMediaTime())
+        animatedHighlightRect = rect
+        invalidateHighlight(next: region(for: rect, lines: highlight.lines, isDrag: false))
+        if isDone {
+            stopHighlightAnimation()
+        }
+    }
+
+    private func invalidateHighlight(next: CGRect?) {
+        for region in [drawnHighlight, next] {
             if let region, region.intersects(bounds) {
                 setNeedsDisplay(region)
             }
