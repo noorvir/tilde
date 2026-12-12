@@ -326,7 +326,7 @@ struct OnboardingTests {
         let onboarding = controller.onboarding
         show(.open(root))
         onboarding.model.send(.takeTour)
-        for _ in 1..<6 {
+        for _ in 1..<7 {
             onboarding.model.send(.next)
         }
         #expect(onboarding.model.flow.step?.step.anchor == "drawBar")
@@ -376,7 +376,7 @@ struct OnboardingTests {
         let onboarding = controller.onboarding
         show(.open(root))
         onboarding.model.send(.takeTour)
-        for _ in 1..<5 {
+        for _ in 1..<6 {
             onboarding.model.send(.next)
         }
         #expect(onboarding.model.flow.step?.step.anchor == "draw")
@@ -386,7 +386,7 @@ struct OnboardingTests {
         show(.open(drawing))
         try await until { onboarding.model.flow.step?.step.anchor == "drawBar" }
         show(.open(root))
-        try await until { onboarding.model.flow.step?.number == 7 }
+        try await until { onboarding.model.flow.step?.number == 8 }
     }
 
     /// The HUD's real controls, laid out in a window that is not on screen, give each
