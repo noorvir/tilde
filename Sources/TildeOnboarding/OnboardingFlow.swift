@@ -10,7 +10,7 @@ public struct OnboardingFlow: Equatable, Sendable {
         case touring(Release, step: Int)
     }
 
-    public enum Event: Sendable {
+    public enum Event: Equatable, Sendable {
         case takeTour
         case next
         /// To the step before; nothing at the first step.

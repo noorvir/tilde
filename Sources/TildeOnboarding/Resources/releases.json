@@ -14,31 +14,31 @@
     "steps": [
       {
         "anchor": "annotate",
-        "title": "Annotate",
-        "text": "Click any element or drag a region to add a note. Press {annotateShortcut} anytime.",
+        "title": "Annotate {annotateShortcut}",
+        "text": "Click any element or drag a region to leave a note.",
         "advance": "recordOpened"
       },
       {
-        "anchor": "recordBar",
-        "title": "Record",
-        "text": "Record your screen or pick a window. Press {recordShortcut} anytime.",
+        "anchor": "record",
+        "title": "Record {recordShortcut}",
+        "text": "Capture a screen or window clip to show what happens.",
         "advance": "drawOpened"
       },
       {
-        "anchor": "drawBar",
-        "title": "Draw",
-        "text": "Sketch arrows, boxes, or text on screen. Press {drawShortcut} anytime."
+        "anchor": "draw",
+        "title": "Draw {drawShortcut}",
+        "text": "Sketch arrows, boxes, or text straight onto the screen."
       },
       {
         "anchor": "hud",
-        "title": "Use your apps",
-        "text": "Press {startShortcut} to pause Tilde and use your apps.",
+        "title": "Use your apps {startShortcut}",
+        "text": "Pause Tilde so clicks and keys go back to your apps.",
         "advance": "sessionInactive"
       },
       {
         "anchor": "hud",
-        "title": "Come back",
-        "text": "Press {startShortcut} again.",
+        "title": "Come back {startShortcut}",
+        "text": "Bring Tilde back whenever you're ready.",
         "advance": "sessionActive"
       },
       {

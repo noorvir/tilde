@@ -99,7 +99,7 @@ Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 - A step with `commentOpened`, `recordSource`, or `recordStart`: a green ring pulses on the target.
 - Inactive session: the tour leaves the screen and waits. A step with `sessionActive` stays.
-- Mode steps (`annotate`, `recordBar`, `recordSource`, `recordStart`, `drawBar`): the tour activates the step's mode; `hud` steps close Record and Draw so the pill is clean.
+- Mode steps (`annotate`, `record`, `recordBar`, `recordSource`, `recordStart`, `draw`, `drawBar`): the tour activates the step's mode; `hud` steps close Record and Draw so the pill is clean.
 - Pill anchor: the coach mark sits below any bar or tooltip under the pill and hides while a note field is open.
 
 - Walkthrough: new installs only. It is not in the changelog, and goes on through modes and comments. A new install gets no release tour.

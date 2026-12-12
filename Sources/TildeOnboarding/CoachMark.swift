@@ -54,8 +54,12 @@ public struct CoachMark: View {
                 case .value(let name):
                     if keys.contains(name), let key = values[name] {
                         chrome.key(key)
+                    } else if let text = values[name] {
+                        if !text.isEmpty {
+                            plain(text)
+                        }
                     } else {
-                        plain(values[name] ?? "{\(name)}")
+                        plain("{\(name)}")
                     }
                 }
             }
