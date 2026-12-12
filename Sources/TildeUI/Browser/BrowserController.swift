@@ -131,7 +131,18 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         pages.onChange = { [weak self] id in
             if let self, id == self.tabs.active {
                 self.resolveAnchors()
-                self.controller?.refreshHover()
+                self.controller?.hoverPicker.scrolled()
+            }
+        }
+        pages.onRects = { [weak self] id, json in
+            if let self, id == self.tabs.active {
+                self.applyResolvedAnchors(json)
+                self.controller?.hoverPicker.scrolled()
+            }
+        }
+        pages.onScroll = { [weak self] id in
+            if let self, id == self.tabs.active, self.controller?.hover != nil {
+                self.controller?.hoverPicker.scrolled()
             }
         }
         pages.onTitleChange = { [weak self] in self?.objectWillChange.send() }
@@ -630,6 +641,10 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             if !anchorRects.isEmpty {
                 anchorRects = [:]
             }
+            let activeWebView = self.webView
+            Task {
+                _ = try? await activeWebView.callAsyncJavaScript("if (window.__tilde && window.__tilde.setAnchors) window.__tilde.setAnchors([])", arguments: [:], contentWorld: .page)
+            }
             return
         }
 
@@ -669,28 +684,38 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             }
             let webView = self.webView
             let result = try? await webView.callAsyncJavaScript(
-                "return window.__tilde ? window.__tilde.resolve(anchors) : null", arguments: ["anchors": list], contentWorld: .page
+                "return window.__tilde ? (window.__tilde.setAnchors ? window.__tilde.setAnchors(anchors) : window.__tilde.resolve(anchors)) : null",
+                arguments: ["anchors": list],
+                contentWorld: .page
             )
             // An answer about the page of a tab that is no longer the active one counts for
             // nothing; the change of tab asked again.
-            guard webView === self.webView, let json = result as? String, let data = json.data(using: .utf8),
-                  let rects = try? Self.jsonDecoder.decode([String: Inspection.Rect?].self, from: data)
-            else {
+            guard webView === self.webView, let json = result as? String else {
                 return
             }
-            var resolved: [UUID: CGRect] = [:]
-            for (id, rect) in rects {
-                if let id = UUID(uuidString: id), let rect {
-                    resolved[id] = CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
-                }
+            applyResolvedAnchors(json)
+        }
+    }
+
+    private func applyResolvedAnchors(_ json: String) {
+        guard let data = json.data(using: .utf8),
+              let rects = try? Self.jsonDecoder.decode([String: Inspection.Rect?].self, from: data)
+        else {
+            return
+        }
+        var resolved: [UUID: CGRect] = [:]
+        resolved.reserveCapacity(rects.count)
+        for (id, rect) in rects {
+            if let id = UUID(uuidString: id), let rect {
+                resolved[id] = CGRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
             }
-            if resolved != anchorRects {
-                anchorRects = resolved
-            }
-            if let id = pendingReveal, resolved[id] != nil {
-                pendingReveal = nil
-                scroll(to: id)
-            }
+        }
+        if resolved != anchorRects {
+            anchorRects = resolved
+        }
+        if let id = pendingReveal, resolved[id] != nil {
+            pendingReveal = nil
+            scroll(to: id)
         }
     }
 

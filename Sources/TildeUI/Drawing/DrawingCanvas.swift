@@ -415,6 +415,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         panel.onKey = { [weak self] in self?.owner?.onKey($0) ?? false }
 
         let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(self, name: "tilde")
         if let resources = Bundle.main.resourceURL {
             configuration.setURLSchemeHandler(DrawingSchemeHandler(folder: resources), forURLScheme: "tilde-draw")
