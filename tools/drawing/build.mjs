@@ -48,6 +48,43 @@ const patchExcalidraw = {
   },
 };
 
+// Tilde hides Excalidraw's own dialogs and UI, so Mermaid-to-Excalidraw (~5 MB),
+// non-English locale tables (~1.6 MB), and the HarfBuzz WASM font subsetter (~1.8 MB)
+// are never needed at startup. Replacing the subsetter with direct base64 keeps SVG
+// font embedding working without shipping WASM.
+const subsetStub = `
+export const Commands = { Subset: "SUBSET" };
+export const toBase64 = async (buffer) => {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return \`data:font/woff2;base64,\${btoa(binary)}\`;
+};
+export const subsetToBase64 = async (buffer) => toBase64(buffer);
+export const subsetToBinary = async (buffer) => buffer;
+`;
+
+const stripUnusedExcalidraw = {
+  name: "strip-unused-excalidraw",
+  setup({ onLoad }) {
+    onLoad({ filter: /@excalidraw\/mermaid-to-excalidraw/ }, () => ({
+      contents: 'export const parseMermaidToExcalidraw = async () => { throw new Error("Mermaid disabled"); };',
+      loader: "js",
+    }));
+    onLoad({ filter: /@excalidraw\/excalidraw\/dist\/prod\/locales\// }, ({ path }) =>
+      path.includes("/en-") ? null : { contents: "export default {};", loader: "js" },
+    );
+    onLoad({ filter: /@excalidraw\/excalidraw\/dist\/prod\/subset-shared\.chunk\.js$/ }, () => ({
+      contents: subsetStub,
+      loader: "js",
+    }));
+    onLoad({ filter: /@excalidraw\/excalidraw\/dist\/prod\/subset-worker\.chunk\.js$/ }, () => ({
+      contents: 'export const WorkerUrl = "";',
+      loader: "js",
+    }));
+  },
+};
+
 await build({
   entryPoints: ["draw.jsx"],
   bundle: true,
@@ -56,5 +93,5 @@ await build({
   loader: { ".woff2": "dataurl" },
   define: { "process.env.NODE_ENV": '"production"' },
   outfile: "../../Sources/TildeUI/DrawingWeb/draw.js",
-  plugins: [patchExcalidraw],
+  plugins: [patchExcalidraw, stripUnusedExcalidraw],
 });

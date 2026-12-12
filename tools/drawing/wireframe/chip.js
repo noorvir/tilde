@@ -195,6 +195,12 @@ export function toggleSelected(group) {
 // Every selected component looks selected, also while the handles are on another one: its
 // outline, and the squares on its corners; a free text has none. The squares only show; the
 // component with the handles has those in their place.
+let lastOutlinesHTML = "";
+let lastChipHTML = "";
+let lastChipSize = null;
+let lastTypeMenuHTML = "";
+let lastBordersMenuHTML = "";
+
 function drawOtherOutlines(isShown) {
   const selected = isShown ? selectedFrames() : [];
   const ids = new Set(selected.map((frame) => frame.id));
@@ -247,7 +253,7 @@ export function showHandles() {
   let name = `<span data-menu="kinds" title="Change the kind" style="margin-right:4px">⠿ ${kindNames[kind]} ▾</span>`;
   if (isFreeText) name = `<span style="margin-right:4px">⠿ Text</span>`;
   const content = `${name}${chipControls(frame)}${deleteButton}`;
-  if (chip.innerHTML !== content) chip.innerHTML = content;
+  if (lastChipHTML !== content) { lastChipHTML = content; chip.innerHTML = content; lastChipSize = null; }
   placeChip(frame);
   placeGrip(frame);
 
@@ -259,12 +265,12 @@ export function showHandles() {
       const iconSlot = `<span style="display:flex;justify-content:center;width:18px">${icon}</span>`;
       return `<span data-kind="${value}" style="${background}display:flex;align-items:center;gap:8px;padding:5px 12px 5px 8px;border-radius:6px;cursor:pointer">${iconSlot}${name}</span>`;
     }).join("");
-    if (typeMenu.innerHTML !== items) typeMenu.innerHTML = items;
+    if (lastTypeMenuHTML !== items) { lastTypeMenuHTML = items; typeMenu.innerHTML = items; }
     placeMenu(typeMenu, chip.querySelector("[data-menu=kinds]"));
   }
   if (selection.menu === "borders") {
     const items = borderItems(frame.customData.borders ?? []);
-    if (bordersMenu.innerHTML !== items) bordersMenu.innerHTML = items;
+    if (lastBordersMenuHTML !== items) { lastBordersMenuHTML = items; bordersMenu.innerHTML = items; }
     placeMenu(bordersMenu, chip.querySelector("[data-menu=borders]"));
   }
   if (selection.menu === "comment") placeMenu(commentBox, chip.querySelector("[data-menu=comment]"));
@@ -274,7 +280,8 @@ export function showHandles() {
 // the label's tag; where it would leave the screen at the top, just below it. It stays on the
 // screen.
 function placeChip(frame) {
-  const { width, height } = chip.getBoundingClientRect();
+  if (!lastChipSize) { const rect = chip.getBoundingClientRect(); lastChipSize = { width: rect.width, height: rect.height }; }
+  const { width, height } = lastChipSize;
   let side = "above";
   const left = Math.max(frame.x + frame.width - width, frame.x + shownTagWidth(frame) + 4);
   let top = frame.y - gap.above - height;

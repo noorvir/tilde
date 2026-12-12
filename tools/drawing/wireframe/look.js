@@ -83,10 +83,9 @@ export function setActiveTag(group) {
 // A component's tag as it shows now: its text, whether that is the placeholder, whether it is
 // active, whether it has the group mark, and whether it shows. Once Done took the component, its empty tag no longer shows:
 // the pictures that the agent gets would only have it as noise.
-function tagText(frame) {
+function tagText(frame, isGrouped = isInGroup(frame)) {
   const label = frame.customData.label;
   const isActive = frame.groupIds[0] === activeGroup;
-  const isGrouped = isInGroup(frame);
   if (label) return { text: label, isPlaceholder: false, isActive, isGrouped, isShown: true };
   return { text: placeholder, isPlaceholder: true, isActive, isGrouped, isShown: !taken.has(frame.id) };
 }
@@ -114,8 +113,15 @@ const measure = document.createElement("canvas").getContext("2d");
 measure.font = `${textFont.size}px ${textFont.family}`;
 export const textHeight = 18;
 
+const textWidthCache = new Map();
+
 export function textWidth(text) {
-  return Math.ceil(measure.measureText(text).width);
+  let width = textWidthCache.get(text);
+  if (width !== undefined) return width;
+  width = Math.ceil(measure.measureText(text).width);
+  if (textWidthCache.size > 512) textWidthCache.clear();
+  textWidthCache.set(text, width);
+  return width;
 }
 
 // Where a component's text is: in its middle, or a table's in the middle of its header.
@@ -157,18 +163,33 @@ let shown = [];
 export function drawLook() {
   if (!api) return;
   const lookKey = `${look.style} ${look.fill} ${look.fade} ${look.colours}`;
-  const components = live().filter((element) => element.customData?.tildeWireframe).map((element) => ({
-    id: element.id, version: element.version, kind: element.customData.tildeWireframe, rect: element, data: element.customData,
-    tag: tagText(element),
-  }));
+  const liveElements = live();
+  const parentKeys = new Set();
+  for (let i = 0; i < liveElements.length; i++) {
+    const parent = liveElements[i].customData?.parent;
+    if (parent) parentKeys.add(parent);
+  }
+  const components = [];
+  for (let i = 0; i < liveElements.length; i++) {
+    const element = liveElements[i];
+    const kind = element.customData?.tildeWireframe;
+    if (!kind) continue;
+    const { key, parent } = element.customData;
+    const isGrouped = Boolean(parent) || Boolean(key && parentKeys.has(key));
+    components.push({
+      id: element.id, version: element.version, kind, rect: element, data: element.customData,
+      tag: tagText(element, isGrouped),
+    });
+  }
   // The rectangle being drawn, which Excalidraw draws in no colour, shows as the component.
   const drawing = api.getAppState().newElement;
   if (wireframe?.tool && drawing?.type === "rectangle" && !drawing.customData) {
     components.push({ id: drawing.id, version: drawing.version, kind: wireframe.tool, rect: drawing, data: newData(wireframe.tool), tag: { text: placeholder, isPlaceholder: true, isActive: false, isGrouped: false, isShown: true } });
   }
 
+  const shownById = new Map(shown.map((entry) => [entry.id, entry]));
   const next = components.map((component) => {
-    const old = shown.find((entry) => entry.id === component.id);
+    const old = shownById.get(component.id);
     const isNested = components.some((other) => other.kind !== "text" && contains(other.rect, component.rect));
     const tagKey = `${component.tag.text} ${component.tag.isActive} ${component.tag.isGrouped} ${component.tag.isShown}`;
     if (old?.version === component.version && old.lookKey === lookKey && old.tagKey === tagKey && old.isNested === isNested) return old;

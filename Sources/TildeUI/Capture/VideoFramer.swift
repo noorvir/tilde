@@ -153,38 +153,33 @@ enum VideoFramer {
         return image?.image
     }
 
-    /// One frame: the background, the screen clip rounded with a shadow, and the camera in
-    /// its shape, mirrored, with a white rim.
+    /// One frame: composites live screen and camera frames against static shadows and masks baked
+    /// once per export into IOSurface-backed pixel buffers.
     fileprivate static func frame(_ instruction: FrameInstruction, screen: CIImage, camera: CIImage?) -> CIImage {
-        let layout = instruction.layout
-        let frames = layout.frames(in: canvas, clip: instruction.clipSize)
-        var result = instruction.backdrop
+        let placed = fit(screen, in: instruction.screenRect)
+        let maskedScreen = placed.applyingFilter("CIBlendWithAlphaMask", parameters: [
+            kCIInputBackgroundImageKey: CIImage.empty(),
+            kCIInputMaskImageKey: instruction.screenMask,
+        ])
+        var result = maskedScreen.composited(over: instruction.bakedBackdrop)
 
-        let screenRect = flipped(frames.screen)
-        let placed = fit(screen, in: screenRect)
-        let radius = min(screenRect.width, screenRect.height) * instruction.corner
-        result = shadow(of: screenRect, radius: radius).composited(over: result)
-        result = masked(placed, to: screenRect, radius: radius).composited(over: result)
-
-        if let camera, let cameraFrame = frames.camera {
-            let cameraRect = flipped(cameraFrame)
+        if let camera, let cameraRect = instruction.cameraRect, let cameraOverlay = instruction.cameraOverlay, let cameraMask = instruction.cameraMask {
             let extent = camera.extent
             let side = min(extent.width, extent.height)
             let square = camera
                 .cropped(to: CGRect(x: extent.midX - side / 2, y: extent.midY - side / 2, width: side, height: side))
                 .transformed(by: CGAffineTransform(scaleX: -1, y: 1))
-            let cameraRadius = layout.cameraShape.cornerRadius(side: cameraRect.width)
-            let rim = CameraBubble.Shape.rim(side: cameraRect.width)
-            let rimRect = cameraRect.insetBy(dx: -rim, dy: -rim)
-            result = shadow(of: rimRect, radius: cameraRadius + rim).composited(over: result)
-            result = solid(rimRect, radius: cameraRadius + rim, color: .white).composited(over: result)
-            result = masked(fit(square, in: cameraRect), to: cameraRect, radius: cameraRadius).composited(over: result)
+            let maskedCamera = fit(square, in: cameraRect).applyingFilter("CIBlendWithAlphaMask", parameters: [
+                kCIInputBackgroundImageKey: CIImage.empty(),
+                kCIInputMaskImageKey: cameraMask,
+            ])
+            result = maskedCamera.composited(over: cameraOverlay).composited(over: result)
         }
         return result.cropped(to: CGRect(origin: .zero, size: canvas))
     }
 
     /// A top-left rect on the canvas in Core Image's bottom-left coordinates.
-    private static func flipped(_ rect: CGRect) -> CGRect {
+    fileprivate static func flipped(_ rect: CGRect) -> CGRect {
         CGRect(x: rect.minX, y: canvas.height - rect.maxY, width: rect.width, height: rect.height)
     }
 
@@ -196,7 +191,7 @@ enum VideoFramer {
             .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
     }
 
-    private static func solid(_ rect: CGRect, radius: CGFloat, color: CIColor) -> CIImage {
+    fileprivate static func solid(_ rect: CGRect, radius: CGFloat, color: CIColor) -> CIImage {
         let shape = CIFilter.roundedRectangleGenerator()
         shape.extent = rect
         shape.radius = Float(radius)
@@ -204,12 +199,7 @@ enum VideoFramer {
         return shape.outputImage ?? CIImage.empty()
     }
 
-    private static func masked(_ image: CIImage, to rect: CGRect, radius: CGFloat) -> CIImage {
-        let mask = solid(rect, radius: radius, color: .white)
-        return image.applyingFilter("CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: mask])
-    }
-
-    private static func shadow(of rect: CGRect, radius: CGFloat) -> CIImage {
+    fileprivate static func shadow(of rect: CGRect, radius: CGFloat) -> CIImage {
         solid(rect.offsetBy(dx: 0, dy: -12), radius: radius, color: CIColor(red: 0, green: 0, blue: 0, alpha: 0.45)).applyingGaussianBlur(sigma: 24)
     }
 
@@ -264,11 +254,14 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
     let cameraID: CMPersistentTrackID?
     /// The camera's first frame, for the times its track has none.
     let cameraStill: CIImage?
-    let layout: ClipLayout
-    let clipSize: CGSize
-    /// The screen clip's corner radius, in fractions of its shorter side.
-    let corner: CGFloat
-    let backdrop: CIImage
+    let screenRect: CGRect
+    let cameraRect: CGRect?
+    let bakedBackdrop: CIImage
+    let screenMask: CIImage
+    let cameraOverlay: CIImage?
+    let cameraMask: CIImage?
+    /// Retains IOSurface-backed pixel buffers referenced by the baked CIImages.
+    private let bakedBuffers: [CVPixelBuffer]
 
     init(
         timeRange: CMTimeRange, screenID: CMPersistentTrackID, cameraID: CMPersistentTrackID?, cameraStill: CIImage?, layout: ClipLayout, clipSize: CGSize,
@@ -278,16 +271,54 @@ private final class FrameInstruction: NSObject, AVVideoCompositionInstructionPro
         self.screenID = screenID
         self.cameraID = cameraID
         self.cameraStill = cameraStill
-        self.layout = layout
-        self.clipSize = clipSize
-        self.corner = corner
-        self.backdrop = backdrop
         requiredSourceTrackIDs = [screenID, cameraID].compactMap { $0 }.map { NSNumber(value: $0) }
+
+        let frames = layout.frames(in: VideoFramer.canvas, clip: clipSize)
+        let screenRect = VideoFramer.flipped(frames.screen)
+        self.screenRect = screenRect
+        let radius = min(screenRect.width, screenRect.height) * corner
+        let bgGraph = VideoFramer.shadow(of: screenRect, radius: radius).composited(over: backdrop)
+        let screenMaskGraph = VideoFramer.solid(screenRect, radius: radius, color: .white)
+
+        var buffers: [CVPixelBuffer] = []
+        let extent = CGRect(origin: .zero, size: VideoFramer.canvas)
+        func bake(_ image: CIImage) -> CIImage {
+            var pb: CVPixelBuffer?
+            let attrs = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+            let status = CVPixelBufferCreate(nil, Int(extent.width), Int(extent.height), kCVPixelFormatType_32BGRA, attrs, &pb)
+            guard status == kCVReturnSuccess, let pb else {
+                return image
+            }
+            FrameCompositor.context.render(image, to: pb, bounds: extent, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+            buffers.append(pb)
+            return CIImage(cvPixelBuffer: pb)
+        }
+
+        bakedBackdrop = bake(bgGraph)
+        screenMask = bake(screenMaskGraph)
+
+        if let cameraFrame = frames.camera {
+            let cameraRect = VideoFramer.flipped(cameraFrame)
+            self.cameraRect = cameraRect
+            let cameraRadius = layout.cameraShape.cornerRadius(side: cameraRect.width)
+            let rim = CameraBubble.Shape.rim(side: cameraRect.width)
+            let rimRect = cameraRect.insetBy(dx: -rim, dy: -rim)
+            let overlayGraph = VideoFramer.solid(rimRect, radius: cameraRadius + rim, color: .white)
+                .composited(over: VideoFramer.shadow(of: rimRect, radius: cameraRadius + rim))
+            let maskGraph = VideoFramer.solid(cameraRect, radius: cameraRadius, color: .white)
+            cameraOverlay = bake(overlayGraph)
+            cameraMask = bake(maskGraph)
+        } else {
+            cameraRect = nil
+            cameraOverlay = nil
+            cameraMask = nil
+        }
+        bakedBuffers = buffers
     }
 }
 
 private final class FrameCompositor: NSObject, AVVideoCompositing, @unchecked Sendable {
-    private static let context = CIContext()
+    fileprivate static let context = CIContext()
     private static let pixelFormat: [String: any Sendable] = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
 
     let sourcePixelBufferAttributes: [String: any Sendable]? = FrameCompositor.pixelFormat
