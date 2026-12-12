@@ -875,16 +875,16 @@ struct UXSpecs {
             #expect(try await !app.seen().contains { $0.name == "Annotating" })
 
             try await app.waitToSee("Welcome to Tilde", timeout: 5)
-            #expect(try await !app.seen().contains { $0.name == "Click the heading" })
+            #expect(try await !app.seen().contains { $0.name == "Click the marked text" })
             // The tour opens its page in Tilde's browser with Annotate on.
             try await app.press("Take the tour")
-            try await app.waitToSee("Click the heading", timeout: 10)
+            try await app.waitToSee("Click the marked text", timeout: 10)
             try await app.waitToSee("1 of 6", timeout: 5)
             try await app.waitToSee("Annotating")
             try await app.press("Next")
             try await app.waitToSee("Write a note", timeout: 5)
             try await app.press("Back")
-            try await app.waitToSee("Click the heading", timeout: 5)
+            try await app.waitToSee("Click the marked text", timeout: 5)
             for number in 1...4 {
                 try await app.waitToSee("\(number) of 6", timeout: 5)
                 try await app.press("Next")

@@ -178,15 +178,19 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             }
             return window.convertToScreen(content.convert(frame, to: nil))
         case .pageHeading:
-            // The heading's text, not its block, which is as wide as the page.
+            // The first heading or paragraph that the page shows whole: a page can hide its
+            // heading. Its text, not its block, which is as wide as the page.
             script = """
             (() => {
-                const heading = document.querySelector("h1");
-                if (!heading) { return null; }
-                const range = document.createRange();
-                range.selectNodeContents(heading);
-                const box = range.getBoundingClientRect();
-                return [box.left, box.top, box.width, box.height];
+                for (const block of document.querySelectorAll("h1, h2, p")) {
+                    const range = document.createRange();
+                    range.selectNodeContents(block);
+                    const box = range.getBoundingClientRect();
+                    if (box.width > 0 && box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight) {
+                        return [box.left, box.top, box.width, box.height];
+                    }
+                }
+                return null;
             })()
             """
         }

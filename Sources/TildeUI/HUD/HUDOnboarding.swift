@@ -29,7 +29,7 @@ final class HUDOnboarding {
 
     /// What a step of a tour with a page can point at in Tilde's browser.
     enum BrowserAnchor: String, CaseIterable {
-        /// The text of the page's first heading.
+        /// The text of the first heading or paragraph that the page shows.
         case pageHeading
         /// The Import button of the bar that offers the login import. A user who has
         /// imported, or turned the offer off, has no such bar: the tour leaves the step out.

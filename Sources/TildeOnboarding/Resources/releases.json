@@ -15,8 +15,8 @@
     "steps": [
       {
         "anchor": "pageHeading",
-        "title": "Click the heading",
-        "text": "Annotate is on. Click the marked element.",
+        "title": "Click the marked text",
+        "text": "Annotate is on. Click the text in the ring.",
         "advance": "commentOpened"
       },
       {
@@ -76,7 +76,7 @@
       "steps": [
         {
           "anchor": "pageHeading",
-          "title": "Click the heading",
+          "title": "Click the marked text",
           "text": "Annotate is on. Tilde marks the element under the pointer.",
           "advance": "commentOpened"
         },

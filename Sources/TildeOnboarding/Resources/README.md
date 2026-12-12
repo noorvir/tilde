@@ -53,7 +53,7 @@ For a release with a `page`.
 
 | Name | Element in Tilde's browser |
 | --- | --- |
-| `pageHeading` | Text of the page's first heading (`h1`). |
+| `pageHeading` | Text of the first heading or paragraph (`h1`, `h2`, `p`) that the page shows whole. |
 | `loginImport` | Import button of the login import bar. No bar (logins imported, or offer off): the tour leaves the step out. |
 
 Defined in `HUDOnboarding.BrowserAnchor`. A new anchor needs a code change there.
