@@ -153,6 +153,12 @@ final class HUDOnboarding {
     /// and keeps it there when the HUD moves.
     func showTours(beside hud: NSWindow) {
         tourHUD = hud
+        // A bar, a list or a picker that comes or goes under the pill moves the coach mark.
+        anchors.onChange = { [weak self, weak hud] in
+            if let hud {
+                self?.placeTour(beside: hud)
+            }
+        }
         tourChanges = model.$flow
             .receive(on: RunLoop.main)
             .sink { [weak self, weak hud] _ in
@@ -283,9 +289,12 @@ final class HUDOnboarding {
 
     private static let shadowRoom: CGFloat = 32
 
-    /// What a step's coach mark points at: its control from side to side, on the pill from
-    /// top to bottom, so the arrow touches the pill's edge. A control that is not laid out
-    /// gives the pill.
+    /// The name of the HUD's stack: the pill and all that shows under it. No step's anchor.
+    static let stackAnchor = "hudStack"
+
+    /// What a step's coach mark points at: its control from side to side, and the HUD's
+    /// stack from top to bottom. The coach mark is thus clear of the pill and of all that
+    /// shows under it, whatever that is. A control that is not laid out gives the pill.
     private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
         if BrowserAnchor(rawValue: step.anchor) != nil {
             return pageTarget
@@ -294,7 +303,8 @@ final class HUDOnboarding {
             return nil
         }
         let control = anchors.frames[step.anchor] ?? pill
-        let content = CGRect(x: control.minX, y: pill.minY, width: control.width, height: pill.height)
+        let stack = anchors.frames[Self.stackAnchor] ?? pill
+        let content = CGRect(x: control.minX, y: stack.minY, width: control.width, height: stack.height)
         return HUDPanel.screenRect(ofContent: content, inWindow: hudFrame)
     }
 

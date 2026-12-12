@@ -307,6 +307,40 @@ struct OnboardingTests {
         #expect(onboarding.model.flow.phase == .offered(newest))
     }
 
+    /// A coach mark covers nothing of the HUD: it is clear of the pill and of all that shows
+    /// under it, here the bar of Draw, which the user opened in the tour.
+    @Test func aCoachMarkIsClearOfAllThatShowsUnderThePill() async throws {
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
+        let onboarding = controller.onboarding
+        show(.open(root))
+        onboarding.model.send(.takeTour)
+        let content = NSSize(width: 700, height: 400)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: content), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: HUDView(controller: controller))
+        var drawing = root
+        drawing.canvas = .draw
+        show(.open(drawing))
+        try await until {
+            guard let pill = onboarding.anchors.frames["hud"], let stack = onboarding.anchors.frames[HUDOnboarding.stackAnchor] else {
+                return false
+            }
+            return stack.height > pill.height + 20
+        }
+        let stack = try #require(onboarding.anchors.frames[HUDOnboarding.stackAnchor])
+
+        let screen = NSRect(x: 0, y: 0, width: 1920, height: 1080)
+        let hudFrame = NSRect(origin: NSPoint(x: 600, y: screen.maxY - content.height), size: content)
+        let stackOnScreen = HUDPanel.screenRect(ofContent: stack, inWindow: hudFrame)
+        while let step = onboarding.model.flow.step, HUDOnboarding.Anchor(rawValue: step.step.anchor) != nil || step.number == 1 {
+            if HUDOnboarding.Anchor(rawValue: step.step.anchor) != nil {
+                let card = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen)).placement.frame
+                #expect(!card.intersects(stackOnScreen), "step \(step.number)")
+                #expect(abs(card.maxY - (stackOnScreen.minY - 4)) < 0.01, "step \(step.number)")
+            }
+            onboarding.model.send(.next)
+        }
+    }
+
     /// The HUD's real controls, laid out in a window that is not on screen, give each
     /// step's coach mark its place: wherever the HUD's window is, the arrow's tip is under
     /// or over the middle of the step's control, and the coach mark is whole on the screen.

@@ -7,10 +7,17 @@ public final class OnboardingAnchors {
     /// By name, in the window's space, with the origin at its top left.
     public private(set) var frames: [String: CGRect] = [:]
 
+    /// Called after a frame changed.
+    public var onChange: (() -> Void)?
+
     public init() {}
 
     fileprivate func set(_ frame: CGRect, for name: String) {
+        guard frames[name] != frame else {
+            return
+        }
         frames[name] = frame
+        onChange?()
     }
 }
 
