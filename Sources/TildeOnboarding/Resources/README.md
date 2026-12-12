@@ -77,6 +77,7 @@ A step's `title` and `text` can name a value in braces. The app puts the user's 
 | `{recordShortcut}` | Shortcut of Record, as key caps. |
 | `{drawShortcut}` | Shortcut of Draw, as key caps. |
 | `{clipShortcut}` | Shortcut that starts and pauses a clip, as key caps. |
+| `{returnKey}` | Return key (`↩`), as a key cap. |
 
 Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 
@@ -101,7 +102,7 @@ Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 - A step with `commentOpened`, `record`, `recordSource`, or `recordStart`: a green ring pulses on the target (on `record`, pulses the start/pause button while ready).
 - Inactive session: the tour leaves the screen and waits. A step with `sessionActive` stays.
 - Mode steps (`annotate`, `record`, `recordBar`, `recordSource`, `recordStart`, `draw`, `drawBar`): the tour activates the step's mode; `hud` steps close Record and Draw so the pill is clean.
-- Pill anchor: the coach mark sits below any bar or tooltip under the pill and hides while a note field is open.
+- Pill anchor: the coach mark sits below any bar under the pill and hides while a note field is open.
 
 - Walkthrough: new installs only. It is not in the changelog, and goes on through modes and comments. A new install gets no release tour.
 - Offered release: newest `version` not newer than the app's version, once per user.

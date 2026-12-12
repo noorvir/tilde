@@ -71,6 +71,8 @@ final class HUDOnboarding {
         case drawShortcut
         /// The shortcut that starts and pauses a clip, as key caps.
         case clipShortcut
+        /// The Return key, as a key cap.
+        case returnKey
     }
 
     /// The values now: a text names the shortcut that the user has set, not the default.
@@ -81,12 +83,14 @@ final class HUDOnboarding {
     /// The names of the values that are keys now: those with a shortcut set.
     private var keyNames: Set<String> {
         guard let shortcuts = controller?.shortcuts else {
-            return []
+            return [Value.returnKey.rawValue]
         }
         let actions: [Value: ShortcutStore.Action] = [
             .startShortcut: .startAnnotation, .annotateShortcut: .annotationMode, .recordShortcut: .recordingMode, .drawShortcut: .drawingMode, .clipShortcut: .pauseOrResume,
         ]
-        return Set(actions.filter { shortcuts.shortcut(for: $0.value) != nil }.map(\.key.rawValue))
+        var names = Set(actions.filter { shortcuts.shortcut(for: $0.value) != nil }.map(\.key.rawValue))
+        names.insert(Value.returnKey.rawValue)
+        return names
     }
 
     static func values(with shortcuts: ShortcutStore) -> [String: String] {
@@ -99,6 +103,7 @@ final class HUDOnboarding {
             Value.recordShortcut.rawValue: chip(.recordingMode),
             Value.drawShortcut.rawValue: chip(.drawingMode),
             Value.clipShortcut.rawValue: chip(.pauseOrResume, or: "the record button"),
+            Value.returnKey.rawValue: "↩",
         ]
     }
 
@@ -337,13 +342,8 @@ final class HUDOnboarding {
         shrinkWait?.cancel()
         shrinkWait = nil
         placedStackHeight = stackHeight
-        let reference: NSWindow?
-        if coachMark.placement.arrow.edge == .bottom {
-            let isNote = model.flow.step?.step.anchor == BrowserAnchor.noteField.rawValue
-            reference = isNote ? controller?.commentBox.window : hud
-        } else {
-            reference = nil
-        }
+        let isNote = model.flow.step?.step.anchor == BrowserAnchor.noteField.rawValue
+        let reference = isNote ? controller?.commentBox.window : hud
         panel.show(coachMark.view, frame: coachMark.frame, below: reference)
         if let point = clickPoint(hudFrame: hud.frame) {
             pulse.show(at: point)
@@ -487,12 +487,10 @@ final class HUDOnboarding {
 
     /// The name of the HUD's stack: the pill and all that shows under it. No step's anchor.
     static let stackAnchor = "hudStack"
-    /// The name of the tooltip of a control of the HUD, while it shows. No step's anchor.
-    static let tooltipAnchor = "hudTooltip"
 
-    /// The lower edge of all that shows under the pill: its stack, and a tooltip.
+    /// The lower edge of the HUD's stack under the pill.
     private var lowerEdge: CGFloat {
-        max(anchors.frames[Self.stackAnchor]?.maxY ?? 0, anchors.frames[Self.tooltipAnchor]?.maxY ?? 0)
+        anchors.frames[Self.stackAnchor]?.maxY ?? 0
     }
 
     /// Resolves the screen rect that `step`'s coach mark points at, using `HUDTourMachine`'s
