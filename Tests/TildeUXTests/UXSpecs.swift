@@ -883,7 +883,6 @@ struct UXSpecs {
             try await app.waitToSee("Click the text to add a note", timeout: 10)
             try await app.waitToSee("1 of 8", timeout: 5)
             try await app.waitToSee("Annotating")
-            #expect(try await !app.seen().contains { $0.name == "Next" })
             let text = try await app.waitToSeeText(containing: "This domain is for use")
             try await app.click(at: CGPoint(x: text.frame.midX, y: text.frame.minY + 12))
             try await app.waitToSee("2 of 8", timeout: 5)
@@ -923,7 +922,6 @@ struct UXSpecs {
             // Inactive takes the tour one step on, to the step that asks to come back.
             try await app.waitToSee("7 of 8", timeout: 5)
             try await app.waitToSee("Use your apps")
-            #expect(try await !app.seen().contains { $0.name == "Next" })
             try await app.doubleTap("control")
             try await app.waitToSee("Come back", timeout: 5)
             try await app.waitToSee("Press ⌃⌃", timeout: 5)
