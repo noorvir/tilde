@@ -22,9 +22,17 @@ struct NoteGeometry: PreferenceKey {
 /// A thin Tilde-blue curve from each visible note on the open page to its element, with an
 /// outline on the element. Notes or elements scrolled out of view get no line.
 struct ConnectorLines: View {
-    @ObservedObject var browser: BrowserController
+    let browser: BrowserController
+    @ObservedObject var overlay: BrowserOverlayState
     let geometry: NoteGeometry.Value
     let proxy: GeometryProxy
+
+    init(browser: BrowserController, geometry: NoteGeometry.Value, proxy: GeometryProxy) {
+        self.browser = browser
+        self.overlay = browser.overlay
+        self.geometry = geometry
+        self.proxy = proxy
+    }
 
     var body: some View {
         // The web view is an AppKit view above SwiftUI's own drawing, so the lines are drawn
@@ -51,7 +59,7 @@ struct ConnectorLines: View {
         let panel = proxy[panelAnchor]
 
         return geometry.cards.compactMap { id, cardAnchor in
-            guard let rect = browser.anchorRects[id] else {
+            guard let rect = overlay.anchorRects[id] else {
                 return nil
             }
             let card = proxy[cardAnchor]
@@ -60,7 +68,7 @@ struct ConnectorLines: View {
                 return nil
             }
             let number = (browser.controller?.drafts.firstIndex { $0.id == id } ?? 0) + 1
-            return Line(card: card, element: element, number: number, isSelected: browser.selectedNote == id || browser.hoveredNote == id, isFlashing: browser.flashedNote == id)
+            return Line(card: card, element: element, number: number, isSelected: overlay.selectedNote == id || overlay.hoveredNote == id, isFlashing: overlay.flashedNote == id)
         }
     }
 }

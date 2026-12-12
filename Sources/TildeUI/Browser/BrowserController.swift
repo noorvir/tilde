@@ -5,6 +5,24 @@ import Combine
 import SwiftUI
 import WebKit
 
+/// High-frequency scroll/hover overlay state for Tilde's browser so scrolling only redraws
+/// `ConnectorLines` instead of invalidating the full browser window view hierarchy.
+@MainActor
+final class BrowserOverlayState: ObservableObject {
+    @Published var anchorRects: [UUID: CGRect] = [:]
+    @Published var selectedNote: UUID?
+    @Published var hoveredNote: UUID?
+    @Published var flashedNote: UUID?
+}
+
+/// Low-frequency note card metadata (which notes exist on the page and which is selected) so
+/// `NotesPanel` never re-evaluates on scroll ticks when only coordinates change.
+@MainActor
+final class BrowserNoteMeta: ObservableObject {
+    @Published var foundAnchors: Set<UUID> = []
+    @Published var selectedNote: UUID?
+}
+
 /// Tilde's built-in browser. Pages opened here give full DOM and React data when annotated.
 /// Its window has tabs; "the page" is the active tab's everywhere below.
 @MainActor
@@ -22,9 +40,21 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var isLoading = false
     /// The current page without its fragment.
     @Published private(set) var pageURL: String?
+    let overlay = BrowserOverlayState()
+    let noteMeta = BrowserNoteMeta()
+
     /// Where each annotation on the current page is, in web view points from the top left.
     /// Annotations on other pages, or not found on this one, have no entry.
-    @Published private(set) var anchorRects: [UUID: CGRect] = [:]
+    private(set) var anchorRects: [UUID: CGRect] {
+        get { overlay.anchorRects }
+        set {
+            overlay.anchorRects = newValue
+            let found = Set(newValue.keys)
+            if noteMeta.foundAnchors != found {
+                noteMeta.foundAnchors = found
+            }
+        }
+    }
     /// Changes when ⌘L asks the toolbar to focus and select the address field.
     @Published private(set) var addressFocusRequest = 0
     /// Whether the notes panel is open beside the page.
@@ -35,11 +65,33 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     private var pageFrameForTesting: CGRect?
     #endif
     /// The note whose element the page highlights.
-    @Published var selectedNote: UUID?
+    var selectedNote: UUID? {
+        get { overlay.selectedNote }
+        set {
+            if overlay.selectedNote != newValue {
+                overlay.selectedNote = newValue
+                noteMeta.selectedNote = newValue
+            }
+        }
+    }
     /// The note whose card is under the pointer.
-    @Published var hoveredNote: UUID?
+    var hoveredNote: UUID? {
+        get { overlay.hoveredNote }
+        set {
+            if overlay.hoveredNote != newValue {
+                overlay.hoveredNote = newValue
+            }
+        }
+    }
     /// The note whose outline flashes after Tilde scrolled to it.
-    @Published private(set) var flashedNote: UUID?
+    private(set) var flashedNote: UUID? {
+        get { overlay.flashedNote }
+        set {
+            if overlay.flashedNote != newValue {
+                overlay.flashedNote = newValue
+            }
+        }
+    }
     /// A note to scroll to once its page has loaded and its element is found.
     private var pendingReveal: UUID?
 
@@ -71,6 +123,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     private var observations: [AnyCancellable] = []
     private var isResolving = false
     private var resolvesAgain = false
+    private var resolveWatchdog: Task<Void, Never>?
+    private static let jsonDecoder = JSONDecoder()
 
     private func makePages() -> BrowserPages {
         let pages = BrowserPages()
@@ -259,8 +313,12 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     /// Adds cookies, such as logins imported from Chrome, to the browser's persistent store.
     func add(_ cookies: [HTTPCookie]) async {
         let store = WKWebsiteDataStore.default().httpCookieStore
-        for cookie in cookies {
-            await store.setCookie(cookie)
+        await withTaskGroup(of: Void.self) { group in
+            for cookie in cookies {
+                group.addTask { @MainActor in
+                    await store.setCookie(cookie)
+                }
+            }
         }
     }
 
@@ -454,11 +512,12 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         )
         guard let json = result as? String,
               let data = json.data(using: .utf8),
-              let element = try? JSONDecoder().decode(WebElement.self, from: data),
-              let extras = try? JSONDecoder().decode(Inspection.self, from: data)
+              let combined = try? Self.jsonDecoder.decode(InspectedPayload.self, from: data)
         else {
             return nil
         }
+        let element = combined.element
+        let extras = combined.inspection
 
         let rect = extras.rect
         let viewRect: CGRect
@@ -496,15 +555,17 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             return nil
         }
         let top = webView.isFlipped ? viewRect.minY : webView.bounds.height - viewRect.maxY
-        let scroll = try? await webView.callAsyncJavaScript("return window.__tilde ? window.__tilde.scroll() : [0, 0]", arguments: [:], contentWorld: .page)
-        let offsets = scroll as? [Double] ?? [0, 0]
-        let documentRect = CGRect(x: viewRect.minX + offsets[0], y: top + offsets[1], width: viewRect.width, height: viewRect.height)
-        var anchor = PageAnchor(url: pageURL, selector: nil, text: nil, documentRect: documentRect)
-        let panel = try? await webView.callAsyncJavaScript(
-            "return window.__tilde ? window.__tilde.scroller(x, y) : null", arguments: ["x": viewRect.midX, "y": top + viewRect.height / 2],
+        let info = try? await webView.callAsyncJavaScript(
+            "return window.__tilde ? { scroll: window.__tilde.scroll(), scroller: window.__tilde.scroller(x, y) } : null",
+            arguments: ["x": viewRect.midX, "y": top + viewRect.height / 2],
             contentWorld: .page
         ) as? [String: Any]
-        if let panel, let selector = panel["selector"] as? String, let x = panel["x"] as? Double, let y = panel["y"] as? Double {
+        let offsets = info?["scroll"] as? [Double] ?? [0, 0]
+        let documentRect = CGRect(x: viewRect.minX + offsets[0], y: top + offsets[1], width: viewRect.width, height: viewRect.height)
+        var anchor = PageAnchor(url: pageURL, selector: nil, text: nil, documentRect: documentRect)
+        if let panel = info?["scroller"] as? [String: Any],
+           let selector = panel["selector"] as? String, let x = panel["x"] as? Double, let y = panel["y"] as? Double
+        {
             anchor.scroller = selector
             anchor.scrollerOffset = CGPoint(x: x, y: y)
         }
@@ -576,9 +637,10 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         // A page coming back from memory can leave the question unanswered: ask again.
         resolveNumber += 1
         let number = resolveNumber
-        Task { [weak self] in
+        resolveWatchdog?.cancel()
+        resolveWatchdog = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
-            if let self, self.isResolving, self.resolveNumber == number {
+            if let self, !Task.isCancelled, self.isResolving, self.resolveNumber == number {
                 self.isResolving = false
                 self.resolveAnchors()
             }
@@ -595,10 +657,14 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         }
         Task {
             defer {
-                isResolving = false
-                if resolvesAgain {
-                    resolvesAgain = false
-                    resolveAnchors()
+                if resolveNumber == number {
+                    resolveWatchdog?.cancel()
+                    resolveWatchdog = nil
+                    isResolving = false
+                    if resolvesAgain {
+                        resolvesAgain = false
+                        resolveAnchors()
+                    }
                 }
             }
             let webView = self.webView
@@ -608,7 +674,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             // An answer about the page of a tab that is no longer the active one counts for
             // nothing; the change of tab asked again.
             guard webView === self.webView, let json = result as? String, let data = json.data(using: .utf8),
-                  let rects = try? JSONDecoder().decode([String: Inspection.Rect?].self, from: data)
+                  let rects = try? Self.jsonDecoder.decode([String: Inspection.Rect?].self, from: data)
             else {
                 return
             }
@@ -766,6 +832,16 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             y: min(max(frame.minY, screen.minY), screen.maxY - height),
             width: width, height: height
         )
+    }
+
+    private struct InspectedPayload: Decodable {
+        let element: WebElement
+        let inspection: Inspection
+
+        init(from decoder: Decoder) throws {
+            element = try WebElement(from: decoder)
+            inspection = try Inspection(from: decoder)
+        }
     }
 
     private struct Inspection: Decodable {

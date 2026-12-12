@@ -6,7 +6,7 @@ import SwiftUI
 /// their page.
 struct NotesPanel: View {
     @ObservedObject var controller: AnnotationController
-    @ObservedObject var browser: BrowserController
+    let browser: BrowserController
 
     var body: some View {
         let groups = Self.groups(controller.drafts)
@@ -79,7 +79,15 @@ struct NotesPanel: View {
 private struct PageGroup: View {
     let group: NotesPanel.Group
     let controller: AnnotationController
-    @ObservedObject var browser: BrowserController
+    let browser: BrowserController
+    @ObservedObject var noteMeta: BrowserNoteMeta
+
+    init(group: NotesPanel.Group, controller: AnnotationController, browser: BrowserController) {
+        self.group = group
+        self.controller = controller
+        self.browser = browser
+        self.noteMeta = browser.noteMeta
+    }
 
     var body: some View {
         let isCurrent = !group.page.isEmpty && group.page == browser.pageURL
@@ -103,8 +111,8 @@ private struct PageGroup: View {
             ForEach(group.notes, id: \.draft.id) { note in
                 NoteCard(
                     number: note.number, draft: note.draft, isOnPage: isCurrent || group.page.isEmpty,
-                    isFound: browser.anchorRects[note.draft.id] != nil || group.page.isEmpty,
-                    isSelected: browser.selectedNote == note.draft.id, controller: controller, browser: browser
+                    isFound: noteMeta.foundAnchors.contains(note.draft.id) || group.page.isEmpty,
+                    isSelected: noteMeta.selectedNote == note.draft.id, controller: controller, browser: browser
                 )
             }
         }

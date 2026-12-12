@@ -90,14 +90,16 @@ final class BrowserPages: NSObject, WKUIDelegate, WKNavigationDelegate {
     /// keeps its address and title for when the window opens again.
     func park() {
         for (id, page) in pages {
-            guard let url = page.webView.url, url != Self.blank else {
-                continue
+            if let url = page.webView.url, url != Self.blank {
+                parked[id] = Parked(url: url, title: page.webView.title)
             }
-            parked[id] = Parked(url: url, title: page.webView.title)
             page.webView.pauseAllMediaPlayback()
             page.webView.stopLoading()
-            page.webView.load(URLRequest(url: Self.blank))
+            page.webView.uiDelegate = nil
+            page.webView.navigationDelegate = nil
+            page.webView.removeFromSuperview()
         }
+        pages.removeAll()
     }
 
     /// The tab comes on screen: the page that it kept loads again.
