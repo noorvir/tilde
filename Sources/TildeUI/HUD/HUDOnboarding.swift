@@ -297,12 +297,16 @@ final class HUDOnboarding {
             shrinkWait = nil
             placedStackHeight = stackHeight
             placedStep = nil
-            panel?.orderOut(nil)
-            pulse?.orderOut(nil)
+            if panel?.isVisible == true {
+                panel?.orderOut(nil)
+            }
+            if pulse?.isVisible == true {
+                pulse?.orderOut(nil)
+            }
             return
         }
         let targetPulse = clickPoint(hudFrame: hud.frame)
-        if targetPulse == nil {
+        if targetPulse == nil, pulse?.isVisible == true {
             pulse?.orderOut(nil)
         }
         // Only delay sliding up when the same step stays on screen while a bar fades out;
