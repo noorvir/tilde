@@ -204,7 +204,7 @@ struct OnboardingTests {
         let steps = try #require(OnboardingContent.bundled?.welcome).steps
         #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "recordStart", "draw", "hud", "hud", "hud"])
         // Each step has Next.
-        #expect(!steps.contains(where: \.waits))
+        #expect(steps.allSatisfy { !$0.waits })
 
         onboarding.did(.commentOpened)
         onboarding.did(.noteSaved)
