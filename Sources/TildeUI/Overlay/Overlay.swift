@@ -125,6 +125,17 @@ final class OverlayView: NSView {
             Publishers.MergeMany(changes)
                 .receive(on: RunLoop.main)
                 .sink { [weak self] _ in self?.needsDisplay = true },
+            // Browser anchor/selection changes only need an overlay repaint when the notes panel is hidden or selection changed.
+            controller.browser.overlay.$anchorRects
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in
+                    if let self, !self.controller.browser.showsNotes {
+                        self.needsDisplay = true
+                    }
+                },
+            controller.browser.overlay.$selectedNote
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.needsDisplay = true },
             // The hover highlight changes at the pointer's rate, on a view the size of a screen.
             controller.hoverPicker.highlight.objectWillChange
                 .receive(on: RunLoop.main)
