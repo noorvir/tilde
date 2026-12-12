@@ -641,9 +641,10 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             if !anchorRects.isEmpty {
                 anchorRects = [:]
             }
-            let activeWebView = self.webView
-            Task {
-                _ = try? await activeWebView.callAsyncJavaScript("if (window.__tilde && window.__tilde.setAnchors) window.__tilde.setAnchors([])", arguments: [:], contentWorld: .page)
+            if let activeWebView = observed, activeWebView.url != nil, activeWebView.url != BrowserPages.blank {
+                Task {
+                    _ = try? await activeWebView.callAsyncJavaScript("if (window.__tilde && window.__tilde.setAnchors) window.__tilde.setAnchors([])", arguments: [:], contentWorld: .page)
+                }
             }
             return
         }

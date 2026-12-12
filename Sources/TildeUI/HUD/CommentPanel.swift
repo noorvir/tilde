@@ -42,6 +42,7 @@ final class CommentPanel {
         }
         state.editorHeight = CommentEditor.height(of: text)
 
+        let isFirstAttach = self.hosting == nil
         let hosting: NSHostingView<AnyView>
         if let existing = self.hosting {
             hosting = existing
@@ -55,15 +56,15 @@ final class CommentPanel {
             self.hosting = created
             hosting = created
         }
-        if window.contentView !== hosting {
-            window.contentView = hosting
-        }
         let size = hosting.fittingSize
         let origin = Self.origin(size: size, near: marker, below: target)
 
         window.setFrame(NSRect(origin: origin, size: size), display: false)
         window.makeKeyAndOrderFront(nil)
-        if let textView = state.textView {
+        if isFirstAttach || window.contentView !== hosting {
+            // Attach once the panel is key so FocusedTextView takes focus on appear.
+            window.contentView = hosting
+        } else if let textView = state.textView {
             window.makeFirstResponder(textView)
         }
     }
@@ -111,6 +112,7 @@ final class CommentPanel {
     }
 
     func close() {
+        window.makeFirstResponder(nil)
         window.orderOut(nil)
         state.textView?.string = ""
         state.textView?.undoManager?.removeAllActions()
