@@ -224,8 +224,9 @@ struct OnboardingTests {
         onboarding.did(.sessionInactive)
         #expect(onboarding.model.flow.step?.number == 8)
         onboarding.did(.sessionActive)
-        // The end card, which Done closes.
-        #expect(onboarding.model.flow.step?.step.isEnd == true)
+        // The end: a line under the HUD and no coach mark.
+        #expect(onboarding.endTitle == "You're all set")
+        #expect(onboarding.coachMark(hudFrame: NSRect(x: 0, y: 0, width: 400, height: 80), bounds: NSRect(x: 0, y: 0, width: 1000, height: 800)) == nil)
         onboarding.model.send(.next)
         #expect(onboarding.model.flow.step == nil)
 

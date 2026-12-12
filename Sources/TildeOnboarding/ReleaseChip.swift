@@ -37,6 +37,34 @@ public struct ReleaseChip: View {
     }
 }
 
+/// The end of a tour: a green check and one line. It has no controls; the app takes it away.
+public struct TourEndChip: View {
+    let title: String
+    let chrome: OnboardingChrome
+
+    public init(title: String, chrome: OnboardingChrome) {
+        self.title = title
+        self.chrome = chrome
+    }
+
+    public var body: some View {
+        chrome.bar(AnyView(
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.green)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(1)
+            }
+            // The bar's trailing inset is a button's; a text needs the leading one.
+            .padding(.trailing, 6)
+        ))
+    }
+}
+
 /// A dot with a ring that grows out of it and fades, again and again; the dot alone when the
 /// user asked for less motion.
 struct SonarDot: View {

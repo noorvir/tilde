@@ -98,6 +98,8 @@ final class HUDOnboarding {
     private var wasDrawing = false
     /// The step whose HUD state the tour has made.
     private var preparedStep: Int?
+    /// Temporary: the editor of the walkthrough's texts.
+    private var editor: TourTextEditor?
     private var noteChanges: AnyCancellable?
 
     let model: Onboarding
@@ -117,7 +119,7 @@ final class HUDOnboarding {
         // A user who has had a session on screen has a mode saved.
         let isNewInstall = defaults.object(forKey: "LastMode") == nil
         let anchors = Set(Anchor.allCases.map(\.rawValue) + BrowserAnchor.allCases.map(\.rawValue))
-        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, defaults: defaults)
+        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, content: TourTextEditor.content, defaults: defaults)
 
         // A tour runs only while the HUD has room for it.
         let parts = [
@@ -217,6 +219,9 @@ final class HUDOnboarding {
             return
         }
         preparedStep = number
+        if step.isEnd {
+            closeEnd()
+        }
         guard let anchor = Anchor(rawValue: step.anchor), !controller.isInactive else {
             return
         }
@@ -229,6 +234,24 @@ final class HUDOnboarding {
         }
         if !isDrawing, anchor == .drawBar, controller.accepts(.startDrawing) {
             controller.dispatch(.startDrawing)
+        }
+    }
+
+    /// How long the tour's end shows.
+    static let endDuration = Duration.seconds(3)
+
+    /// The title of the tour's end, while it shows.
+    var endTitle: String? {
+        model.flow.end?.filled(with: values).title
+    }
+
+    /// Takes the tour's end away after its time.
+    private func closeEnd() {
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.endDuration)
+            if self?.model.flow.end != nil {
+                self?.model.send(.next)
+            }
         }
     }
 
@@ -246,6 +269,9 @@ final class HUDOnboarding {
     /// and keeps it there when the HUD moves.
     func showTours(beside hud: NSWindow) {
         tourHUD = hud
+        if TourTextEditor.isOn, editor == nil {
+            editor = TourTextEditor(onboarding: model)
+        }
         // A bar, a list or a picker that comes or goes under the pill moves the coach mark.
         anchors.onChange = { [weak self, weak hud] in
             if let hud {
@@ -369,7 +395,7 @@ final class HUDOnboarding {
         let step = shown.filled(with: values)
         let model = self.model
         func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
-            CoachMark(step: step, number: number, count: count, isLast: model.flow.isAtLastStep, arrow: arrow, labels: labels, chrome: Self.chrome) {
+            CoachMark(step: step, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
                 model.send(.skip)
             } onBack: {
                 model.send(.back)
@@ -405,6 +431,10 @@ final class HUDOnboarding {
     /// the pill, while a bar, a list or a card is under the pill, or a note's field is open;
     /// for a control in a bar, while its bar is not on show.
     private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
+        // The end is a line under the HUD (`HUDReleaseChip`), not a coach mark.
+        guard !step.isEnd else {
+            return nil
+        }
         if BrowserAnchor(rawValue: step.anchor) != nil {
             return pageTarget
         }
@@ -463,7 +493,8 @@ extension AnnotationController {
     }
 }
 
-/// The offer of a release's tour, under the HUD while it has room for it.
+/// The offer of a release's tour, under the HUD while it has room for it; and the end of a
+/// tour, for a moment.
 struct HUDReleaseChip: View {
     @ObservedObject private var model: Onboarding
     private let onboarding: HUDOnboarding
@@ -495,7 +526,10 @@ struct HUDReleaseChip: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if isOut, let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
+            if let title = onboarding.endTitle {
+                TourEndChip(title: title, chrome: HUDOnboarding.chrome)
+                    .transition(.asymmetric(insertion: Self.fromThePill, removal: .scale(scale: 0.5, anchor: .top).combined(with: .opacity)))
+            } else if isOut, let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
                 ReleaseChip(release: offer, isWelcome: model.flow.isWelcome, labels: labels, chrome: HUDOnboarding.chrome) {
                     withAnimation(Self.motion) { onboarding.takeTour() }
                 } onDismiss: {
@@ -504,6 +538,7 @@ struct HUDReleaseChip: View {
                 .transition(.asymmetric(insertion: Self.fromThePill, removal: .scale(scale: 0.5, anchor: .top).combined(with: .opacity)))
             }
         }
+        .animation(Self.arrival, value: model.flow.end != nil)
         .task(id: hasRoom) {
             guard hasRoom else {
                 isOut = false

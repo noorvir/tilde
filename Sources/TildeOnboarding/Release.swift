@@ -79,7 +79,8 @@ public struct TourStep: Equatable, Decodable, Sendable {
     public let advance: String?
     /// The step has no Next: it goes on only when the user does `advance`.
     public let waits: Bool
-    /// The tour's end card: a green check, no number, and only Done. The last step only.
+    /// The tour's end: one line with a green check under the HUD, which goes after a moment.
+    /// No coach mark, no number and no text. The last step only.
     public let isEnd: Bool
 
     public init(anchor: String, title: String, text: String, advance: String? = nil, waits: Bool = false, isEnd: Bool = false) {
@@ -99,7 +100,7 @@ public struct TourStep: Equatable, Decodable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             anchor: try values.decode(String.self, forKey: .anchor), title: try values.decode(String.self, forKey: .title),
-            text: try values.decode(String.self, forKey: .text), advance: try values.decodeIfPresent(String.self, forKey: .advance),
+            text: try values.decodeIfPresent(String.self, forKey: .text) ?? "", advance: try values.decodeIfPresent(String.self, forKey: .advance),
             waits: try values.decodeIfPresent(Bool.self, forKey: .waits) ?? false,
             isEnd: try values.decodeIfPresent(Bool.self, forKey: .end) ?? false
         )

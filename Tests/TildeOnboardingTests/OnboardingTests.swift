@@ -163,18 +163,33 @@ struct OnboardingTests {
         #expect(steps[0].filled(with: [:]).waits)
     }
 
-    /// An end card has no number, and the steps before it do not count it.
-    @Test func anEndCardIsNotCounted() {
+    /// The end has no number, and the steps before it do not count it.
+    @Test func theEndIsNotCounted() {
         let steps = [TourStep(anchor: "a", title: "b", text: "c"), TourStep(anchor: "a", title: "b", text: "c", isEnd: true)]
         var flow = OnboardingFlow(offering: Release(version: ReleaseVersion("1.0")!, steps: steps))
         _ = flow.handle(.takeTour)
         #expect(flow.step?.count == 1)
-        #expect(!flow.isAtLastStep)
+        #expect(flow.end == nil)
         _ = flow.handle(.next)
-        #expect(flow.step?.step.isEnd == true)
-        #expect(flow.isAtLastStep)
+        #expect(flow.end != nil)
         _ = flow.handle(.next)
         #expect(flow.step == nil)
+    }
+
+    /// The user has done the tour at its end: an interruption there does not offer it again.
+    @Test func anInterruptionAtTheEndEndsTheTour() {
+        let steps = [TourStep(anchor: "a", title: "b", text: "c"), TourStep(anchor: "a", title: "b", text: "", isEnd: true)]
+        var flow = OnboardingFlow(offering: Release(version: ReleaseVersion("1.0")!, steps: steps))
+        _ = flow.handle(.takeTour)
+        _ = flow.handle(.next)
+        #expect(flow.handle(.interrupt)?.reason == .toured)
+        #expect(flow.phase == .idle)
+    }
+
+    /// A step needs no text.
+    @Test func aStepNeedsNoText() throws {
+        let step = try JSONDecoder().decode(TourStep.self, from: Data(#"{"anchor":"a","title":"b"}"#.utf8))
+        #expect(step.text.isEmpty)
     }
 
     @Test func skipEndsTheTourAtAnyStep() {

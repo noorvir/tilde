@@ -51,17 +51,30 @@ public struct OnboardingFlow: Equatable, Sendable {
         guard case .touring(let release, let index) = phase else {
             return nil
         }
-        // An end card has no number, and the steps before it do not count it.
+        // The end has no number, and the steps before it do not count it.
         let count = release.steps.count - (release.steps.last?.isEnd == true ? 1 : 0)
         return (release.steps[index], index + 1, count)
     }
 
-    /// The step on show is the tour's last.
-    public var isAtLastStep: Bool {
-        guard case .touring(let release, let index) = phase else {
-            return false
+    /// The tour is at its end (`TourStep.isEnd`): the app shows the end's line for a moment,
+    /// then sends `next`.
+    public var end: TourStep? {
+        guard let step = step?.step, step.isEnd else {
+            return nil
         }
-        return index == release.steps.count - 1
+        return step
+    }
+
+    /// Temporary, for the tour text editor: the release with other texts, at the same step.
+    public mutating func replaceRelease(_ release: Release) {
+        switch phase {
+        case .idle:
+            break
+        case .offered:
+            phase = .offered(release)
+        case .touring(_, let index):
+            phase = .touring(release, step: min(index, release.steps.count - 1))
+        }
     }
 
     /// The release whose tour is on show.
@@ -103,6 +116,11 @@ public struct OnboardingFlow: Equatable, Sendable {
             return nil
 
         case (.touring(let release, _), .next), (.touring(let release, _), .skip):
+            phase = .idle
+            return (release, .toured)
+
+        // The user has done the tour: its end does not offer it again.
+        case (.touring(let release, let index), .interrupt) where release.steps[index].isEnd:
             phase = .idle
             return (release, .toured)
 

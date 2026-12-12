@@ -29,9 +29,9 @@
 | `releases[].page` | string | no | URL that "Take the tour" opens in Tilde's browser, with Annotate on. Needed for a step with a browser anchor. A tour with a page goes on through modes and comments. |
 | `releases[].steps[].anchor` | string | yes | Element the arrow points at. One of the names below. |
 | `releases[].steps[].title` | string | yes | Bold first line. |
-| `releases[].steps[].text` | string | yes | Body. One or two short sentences. |
+| `releases[].steps[].text` | string | no | Body. One short sentence. None: the coach mark has the title only. |
 | `releases[].steps[].advance` | string | no | Action that takes the tour to the next step when the user does it. One of the names below. "Next" works too. |
-| `releases[].steps[].end` | boolean | no | `true`: the tour's end card, with a green check and only Done. No number; the other steps do not count it. Last step only. |
+| `releases[].steps[].end` | boolean | no | `true`: the tour's end. Shows `title` with a green check in a bar under the HUD for 3 s. No coach mark, text or button; the other steps do not count it. Last step only. |
 | `releases[].steps[].waits` | boolean | no | `true`: no Next button; the step goes on only by `advance`. |
 
 No other keys. No ellipsis (`…` or `...`) in any text.
