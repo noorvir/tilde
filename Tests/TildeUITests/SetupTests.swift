@@ -65,6 +65,43 @@ struct SetupTests {
         #expect(model.screenRecording == .ok)
     }
 
+    /// A restart under the question of macOS leaves the row at its start, and the button
+    /// asks macOS again: the row never offers a restart for a permission nobody asked for.
+    @Test func aRestartBeforeTheAnswerStartsTheRowAgain() throws {
+        let calls = Calls()
+        try model(calls).grantScreenRecording()
+
+        let later = try model(calls)
+        #expect(later.screenRecording == .action("Grant"))
+        later.grantScreenRecording()
+        #expect(calls.requested == [.screenRecording, .screenRecording])
+        #expect(calls.again == [false, true])
+        #expect(calls.restarts == 0)
+    }
+
+    /// Every state has a result for every event.
+    @Test func aPermissionStepHasNoDeadEnd() {
+        var step = PermissionStep(needsRestart: true)
+        #expect(step.handle(.read(isAllowed: false)) == nil)
+        #expect(step.state == .missing)
+        #expect(step.handle(.press) == .request)
+        #expect(step.state == .asked)
+        #expect(step.handle(.read(isAllowed: false)) == nil)
+        #expect(step.handle(.press) == .restart)
+        #expect(step.state == .asked)
+        #expect(step.handle(.read(isAllowed: true)) == nil)
+        #expect(step.state == .allowed)
+        #expect(step.handle(.press) == nil)
+        // The user turned it off in System Settings.
+        #expect(step.handle(.read(isAllowed: false)) == nil)
+        #expect(step.row == .action("Grant"))
+
+        var plain = PermissionStep(needsRestart: false)
+        #expect(plain.handle(.press) == .request)
+        #expect(plain.handle(.press) == .request)
+        #expect(plain.row == .action("Grant"))
+    }
+
     @Test func theAgentsRowIsDoneWhenOneAppHasTilde() throws {
         let model = try model(Calls())
         #expect(model.agents == .ok)

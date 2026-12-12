@@ -36,6 +36,83 @@ enum Permission {
         ask()
         openSettings()
     }
+
+    /// What a press on the permission's row in the checklist shows: the question the first
+    /// time, the list after that.
+    ///
+    /// Screen Recording asks again with its list. Only the question puts Tilde in that list,
+    /// and macOS keeps no entry when the question got no answer, such as when Tilde
+    /// restarted under it. The call shows nothing when Tilde is in the list.
+    func show(again: Bool) {
+        if !again {
+            ask()
+        } else if self == .screenRecording {
+            request()
+        } else {
+            openSettings()
+        }
+    }
+}
+
+/// A permission's row in the checklist, as a state machine. Every state has a result for
+/// every event, so no order of presses, restarts and changes in System Settings leaves
+/// the row without a next step.
+struct PermissionStep: Equatable {
+    enum State: Equatable {
+        /// Not allowed, and not asked for in this launch.
+        case missing
+        /// Asked for in this launch. macOS does not say what the user answered.
+        case asked
+        /// Allowed in this process.
+        case allowed
+    }
+
+    enum Event: Equatable {
+        /// The user pressed the row's button.
+        case press
+        /// What macOS says now.
+        case read(isAllowed: Bool)
+    }
+
+    enum Effect: Equatable {
+        /// Show the question of macOS or its list.
+        case request
+        case restart
+    }
+
+    /// macOS gives the permission to an app from its next start only.
+    let needsRestart: Bool
+    private(set) var state = State.missing
+
+    init(needsRestart: Bool) {
+        self.needsRestart = needsRestart
+    }
+
+    mutating func handle(_ event: Event) -> Effect? {
+        switch (state, event) {
+        case (_, .read(isAllowed: true)):
+            state = .allowed
+            return nil
+        case (.allowed, .read(isAllowed: false)):
+            state = .missing
+            return nil
+        case (.missing, .read(isAllowed: false)), (.asked, .read(isAllowed: false)), (.allowed, .press):
+            return nil
+        case (.missing, .press):
+            state = .asked
+            return .request
+        case (.asked, .press):
+            return needsRestart ? .restart : .request
+        }
+    }
+
+    var row: SetupState {
+        switch state {
+        case .allowed: .ok
+        case .missing: .action("Grant")
+        case .asked: .action(needsRestart ? "Restart" : "Grant")
+        }
+    }
 }
 
 /// The checklist of a new install: the two permissions, the agents and the first session.
@@ -54,16 +131,15 @@ final class SetupModel: ObservableObject {
         return defaults.bool(forKey: pendingKey)
     }
 
-    @Published private(set) var isAllowed: [Permission: Bool] = [:]
-    /// The user asked for Screen Recording in this launch. macOS gives it to an app only
-    /// from its next start, so the row then offers the restart.
-    @Published private(set) var askedForScreenRecording = false
+    @Published private(set) var steps: [Permission: PermissionStep] = [
+        .accessibility: PermissionStep(needsRestart: false),
+        .screenRecording: PermissionStep(needsRestart: true),
+    ]
     let setup: AgentSetup
     /// The start shortcut as key caps, such as "⌃⌃".
     let startShortcut: () -> String
     private let read: (Permission) -> Bool
-    /// Shows one thing for a permission: the question of macOS the first time, and the
-    /// list in System Settings after that, when macOS may show no question again.
+    /// Shows the question of macOS or the list in System Settings: `Permission.show`.
     private let request: (Permission, _ again: Bool) -> Void
     private let defaults: UserDefaults
     /// The permissions that the user asked for from the checklist, by name.
@@ -75,7 +151,7 @@ final class SetupModel: ObservableObject {
     init(
         setup: AgentSetup, startShortcut: @escaping () -> String,
         defaults: UserDefaults, read: @escaping (Permission) -> Bool = \.isAllowed,
-        request: @escaping (Permission, Bool) -> Void = { permission, again in again ? permission.openSettings() : permission.ask() },
+        request: @escaping (Permission, Bool) -> Void = { permission, again in permission.show(again: again) },
         onResult: @escaping (InstallResult) -> Void = { _ in }, onRestart: @escaping () -> Void = {}, onStart: @escaping () -> Void = {}
     ) {
         self.setup = setup
@@ -91,21 +167,21 @@ final class SetupModel: ObservableObject {
 
     /// Reads the permissions again: macOS does not say when the user changes one.
     func refresh() {
-        let now: [Permission: Bool] = [.screenRecording: read(.screenRecording), .accessibility: read(.accessibility)]
-        if now != isAllowed {
-            isAllowed = now
-        }
+        send(.read(isAllowed: read(.accessibility)), to: .accessibility)
+        send(.read(isAllowed: read(.screenRecording)), to: .screenRecording)
     }
 
     var accessibility: SetupState {
-        isAllowed[.accessibility] == true ? .ok : .action("Grant")
+        steps[.accessibility]!.row
     }
 
     var screenRecording: SetupState {
-        if isAllowed[.screenRecording] == true {
-            return .ok
-        }
-        return .action(askedForScreenRecording ? "Restart" : "Grant")
+        steps[.screenRecording]!.row
+    }
+
+    /// The user asked for Screen Recording in this launch, and it waits for a restart.
+    var askedForScreenRecording: Bool {
+        steps[.screenRecording]!.state == .asked
     }
 
     /// Done when one agent app has Tilde; the user can go on without.
@@ -123,16 +199,25 @@ final class SetupModel: ObservableObject {
     }
 
     func grantAccessibility() {
-        ask(for: .accessibility)
+        send(.press, to: .accessibility)
     }
 
     func grantScreenRecording() {
-        if askedForScreenRecording {
-            onRestart()
-            return
+        send(.press, to: .screenRecording)
+    }
+
+    private func send(_ event: PermissionStep.Event, to permission: Permission) {
+        var step = steps[permission]!
+        let effect = step.handle(event)
+        if step != steps[permission] {
+            steps[permission] = step
         }
-        ask(for: .screenRecording)
-        askedForScreenRecording = true
+
+        switch effect {
+        case .request: ask(for: permission)
+        case .restart: onRestart()
+        case nil: break
+        }
     }
 
     private func ask(for permission: Permission) {
