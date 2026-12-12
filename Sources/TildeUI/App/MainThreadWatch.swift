@@ -9,6 +9,7 @@ enum MainThreadWatch {
     private struct State {
         var timer: DispatchSourceTimer?
         var askedAt: Date?
+        var generation = 0
     }
 
     private static let log = Logger(subsystem: "dev.tilde.app", category: "stall")
@@ -28,7 +29,7 @@ enum MainThreadWatch {
             guard let source else {
                 return
             }
-            source.schedule(deadline: .now() + 1, repeating: 0.1, leeway: .milliseconds(20))
+            source.schedule(deadline: .now() + 1, repeating: 0.25, leeway: .milliseconds(50))
             source.setEventHandler(handler: ask)
             source.resume()
         }
@@ -40,6 +41,7 @@ enum MainThreadWatch {
                 let old = state.timer
                 state.timer = nil
                 state.askedAt = nil
+                state.generation += 1
                 return old
             }
             timer?.cancel()
@@ -48,19 +50,23 @@ enum MainThreadWatch {
 
     private static func ask() {
         let asked = Date()
-        let shouldAsk = state.withLock { state -> Bool in
-            guard state.askedAt == nil else {
-                return false
+        let runGen = state.withLock { state -> Int? in
+            guard state.timer != nil, state.askedAt == nil else {
+                return nil
             }
             state.askedAt = asked
-            return true
+            return state.generation
         }
-        guard shouldAsk else {
+        guard let runGen else {
             return
         }
         DispatchQueue.main.async {
             let waited = Date().timeIntervalSince(asked)
-            state.withLock { $0.askedAt = nil }
+            state.withLock { state in
+                if state.generation == runGen {
+                    state.askedAt = nil
+                }
+            }
             if waited > 0.1 {
                 log.notice("main thread stalled \(Int(waited * 1000), privacy: .public) ms")
             }
