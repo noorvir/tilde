@@ -322,7 +322,31 @@ final class HUDOnboarding {
         }
     }
 
+    /// The height of the HUD's stack that the tour is placed for.
+    private var placedStackHeight: CGFloat = 0
+    private var shrinkWait: Task<Void, Never>?
+    /// The time a bar or a menu under the pill takes to go.
+    private static let shrinkTime = Duration.milliseconds(300)
+
     private func placeTour(beside hud: NSWindow) {
+        // A part that goes from under the pill is on screen while it fades: the coach mark
+        // moves up into its place only after that, so it never covers the part.
+        let stackHeight = anchors.frames[Self.stackAnchor]?.height ?? 0
+        if stackHeight < placedStackHeight - 0.5 {
+            if shrinkWait == nil {
+                shrinkWait = Task { [weak self, weak hud] in
+                    try? await Task.sleep(for: Self.shrinkTime)
+                    guard let self, let hud else {
+                        return
+                    }
+                    self.shrinkWait = nil
+                    self.placedStackHeight = self.anchors.frames[Self.stackAnchor]?.height ?? 0
+                    self.placeTour(beside: hud)
+                }
+            }
+            return
+        }
+        placedStackHeight = stackHeight
         followPage(beside: hud)
         guard !hidesTourForInactiveSession, let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
             panel.orderOut(nil)
