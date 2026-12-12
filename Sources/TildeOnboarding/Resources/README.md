@@ -85,6 +85,7 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 | `sessionActive` | Makes the session active again. |
 | `commentOpened` | Opens a comment box. |
 | `noteSaved` | Saves a comment as a note. |
+| `sourceChosen` | Chooses what the next clip records, in the picker or by a click on screen. |
 | `recordOpened` | Turns Record on. |
 | `drawOpened` | Turns Draw on. |
 

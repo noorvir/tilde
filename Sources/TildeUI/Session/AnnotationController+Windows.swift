@@ -203,6 +203,7 @@ extension AnnotationController {
             scope.choose(source)
         }])
         bringSpaceForward(of: source)
+        onboarding.did(.sourceChosen)
     }
 
     /// A window in full screen on a Space that does not show: its app comes forward with that

@@ -91,6 +91,8 @@ final class HUDOnboarding {
         case commentOpened
         case noteSaved
         case recordOpened
+        /// The user chose what the next clip records.
+        case sourceChosen
         case drawOpened
     }
 
@@ -104,8 +106,6 @@ final class HUDOnboarding {
     private var wasDrawing = false
     /// The step whose HUD state the tour has made.
     private var preparedStep: Int?
-    /// Temporary: the editor of the walkthrough's texts.
-    private var editor: TourTextEditor?
     private var noteChanges: AnyCancellable?
 
     let model: Onboarding
@@ -125,11 +125,7 @@ final class HUDOnboarding {
         // A user who has had a session on screen has a mode saved.
         let isNewInstall = defaults.object(forKey: "LastMode") == nil
         let anchors = Set(Anchor.allCases.map(\.rawValue) + BrowserAnchor.allCases.map(\.rawValue))
-        // Temporary: with the text editor on, each launch offers the walkthrough.
-        if TourTextEditor.isOn {
-            defaults.set(true, forKey: Onboarding.welcomeKey)
-        }
-        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, content: TourTextEditor.content, defaults: defaults)
+        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, defaults: defaults)
 
         // A tour runs only while the HUD has room for it.
         let parts = [
@@ -142,7 +138,6 @@ final class HUDOnboarding {
                 self?.interruptTourOutsideRoot()
                 self?.reportSessionSwitch()
                 self?.reportModeSwitch()
-                self?.editor?.show()
                 // An inactive session hides the tour, and an active one shows it.
                 if let hud = self?.tourHUD {
                     self?.placeTour(beside: hud)
@@ -287,11 +282,6 @@ final class HUDOnboarding {
     /// and keeps it there when the HUD moves.
     func showTours(beside hud: NSWindow) {
         tourHUD = hud
-        if TourTextEditor.isOn, editor == nil {
-            editor = TourTextEditor(onboarding: model)
-            editor?.onRestart = { [weak self] in self?.takeTour() }
-        }
-        editor?.show()
         // A bar, a list or a picker that comes or goes under the pill moves the coach mark.
         anchors.onChange = { [weak self, weak hud] in
             if let hud {
@@ -387,14 +377,17 @@ final class HUDOnboarding {
         return NSPoint(x: onScreen.maxX - 6, y: onScreen.maxY - 6)
     }
 
-    /// The tour is part of the session: while the session is inactive it leaves the screen
-    /// with the session's panels and does not go on. The step that asks the user to make the
-    /// session active again stays.
+    /// The tour is part of the session: it leaves the screen while the session is away, and
+    /// does not go on. Away is inactive, or, in Tilde's browser, paused for another app in
+    /// front. The step that asks the user to make the session active again stays.
     var hidesTourForInactiveSession: Bool {
-        guard controller?.isInactive == true, let step = model.flow.step?.step else {
+        guard let controller, let step = model.flow.step?.step else {
             return false
         }
-        return step.advance != Action.sessionActive.rawValue
+        if controller.isInactive {
+            return step.advance != Action.sessionActive.rawValue
+        }
+        return controller.pauses.contains(.otherApp)
     }
 
     private weak var tourHUD: NSWindow?

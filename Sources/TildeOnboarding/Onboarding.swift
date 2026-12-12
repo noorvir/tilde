@@ -55,21 +55,6 @@ public final class Onboarding: ObservableObject {
         }
     }
 
-    /// Temporary, for the tour text editor: the walkthrough with these steps, from its offer
-    /// when `restarts`, else where it is now.
-    public func setWelcome(_ steps: [TourStep], page: URL?, restarts: Bool) {
-        guard let none = ReleaseVersion("0"), !steps.isEmpty else {
-            return
-        }
-        let release = Release(version: none, steps: steps, page: page)
-        if restarts {
-            defaults.set(true, forKey: Self.welcomeKey)
-            flow = OnboardingFlow(offering: release, isWelcome: true)
-        } else if flow.isWelcome {
-            flow.replaceRelease(release)
-        }
-    }
-
     /// The newest release that the version has: only this one is ever offered, so an update
     /// over several releases shows one tour.
     static func release(for version: String, among releases: [Release]) -> Release? {

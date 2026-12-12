@@ -30,7 +30,8 @@
       },
       {
         "anchor": "recordSource",
-        "title": "Pick a window"
+        "title": "Pick a window",
+        "advance": "sourceChosen"
       },
       {
         "anchor": "recordStart",

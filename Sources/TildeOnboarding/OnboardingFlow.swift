@@ -65,18 +65,6 @@ public struct OnboardingFlow: Equatable, Sendable {
         return step
     }
 
-    /// Temporary, for the tour text editor: the release with other texts, at the same step.
-    public mutating func replaceRelease(_ release: Release) {
-        switch phase {
-        case .idle:
-            break
-        case .offered:
-            phase = .offered(release)
-        case .touring(_, let index):
-            phase = .touring(release, step: min(index, release.steps.count - 1))
-        }
-    }
-
     /// The release whose tour is on show.
     public var touring: Release? {
         guard case .touring(let release, _) = phase else {
