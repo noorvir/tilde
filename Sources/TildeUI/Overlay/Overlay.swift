@@ -107,7 +107,7 @@ final class OverlayView: NSView {
         // the notes' places, which change on their own.
         let changes = [
             controller.objectWillChange, controller.commentBox.objectWillChange, controller.scope.objectWillChange,
-            controller.browser.objectWillChange, controller.tracker.objectWillChange,
+            controller.browser.objectWillChange, controller.tracker.objectWillChange, controller.hud.objectWillChange,
         ]
         subscriptions = [
             Publishers.MergeMany(changes)
@@ -273,10 +273,23 @@ final class OverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let blue = NSColor.tildeBlue
 
+        // An inactive session shows only its saved notes.
+        let isActive = FloatingPanel.isSessionActive
+
         // A window-sized overlay outlines its window; Tilde's browser has its dark frame.
+        // In recording mode, outline the chosen screen too.
         if controller.scope.window != nil, !controller.scope.isBrowser, (window as? OverlayWindow)?.isWindowSized == true {
             let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
             outline.lineWidth = 2
+            blue.withAlphaComponent(0.6).setStroke()
+            outline.stroke()
+        } else if isActive, controller.isRecordMode, !controller.isPickingWindow,
+                  (window as? OverlayWindow)?.isWindowSized == false,
+                  case .screen(let display) = controller.clipSource,
+                  window?.screen?.displayID == display
+        {
+            let outline = NSBezierPath(rect: bounds.insetBy(dx: 2, dy: 2))
+            outline.lineWidth = 4
             blue.withAlphaComponent(0.6).setStroke()
             outline.stroke()
         }
@@ -284,9 +297,6 @@ final class OverlayView: NSView {
         // Notes on a web page in Tilde's browser are drawn by the browser, attached to their
         // elements, so they scroll with the page; the overlay's marks would stay behind.
         drawNotes()
-
-        // An inactive session shows only its saved notes.
-        let isActive = FloatingPanel.isSessionActive
 
         if isActive, let pending = controller.commentBox.pending {
             let rect = pending.frame.offsetBy(dx: -origin.x, dy: -origin.y)

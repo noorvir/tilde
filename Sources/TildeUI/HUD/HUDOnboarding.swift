@@ -27,6 +27,8 @@ final class HUDOnboarding {
         case record
         /// The Draw button.
         case draw
+        /// Record's bar. The tour turns Record on for the step.
+        case recordBar
         /// The source button of Record's bar. The tour turns Record on for the step.
         case recordSource
         /// The button of Record's bar that starts and pauses a clip. As `recordSource`.
@@ -41,7 +43,7 @@ final class HUDOnboarding {
         }
 
         var isInRecordBar: Bool {
-            self == .recordSource || self == .recordStart
+            self == .recordBar || self == .recordSource || self == .recordStart
         }
     }
 
@@ -210,7 +212,7 @@ final class HUDOnboarding {
             wasRecording = isRecording
             if isRecording {
                 did(.recordOpened)
-            } else if anchor?.isInRecordBar == true {
+            } else if anchor == .recordSource || anchor == .recordStart {
                 model.send(.next)
             }
         }
@@ -225,9 +227,9 @@ final class HUDOnboarding {
         }
     }
 
-    /// Prepares the HUD for a new step: Record on for Record's bar, Draw on for Draw's bar,
-    /// leaving opened modes on. A step on a closed note field steps past or back; leaving an
-    /// empty note field closes it so the next step can show.
+    /// Prepares the HUD for a new step: activates the step's mode (`annotate`, Record's bar,
+    /// or Draw's bar), closes mode bars for `hud` steps, skips a closed note field, and closes
+    /// an empty note field when leaving it.
     private func prepareStep() {
         guard let controller, let (step, number, _) = model.flow.step else {
             preparedStep = nil
@@ -254,13 +256,27 @@ final class HUDOnboarding {
         guard let anchor = Anchor(rawValue: step.anchor), !controller.isInactive else {
             return
         }
-        // A step on a bar opens its mode. No step closes one: the mode that the user opened
-        // stays on show while the tour goes on to the next control.
-        if anchor.isInRecordBar, !controller.isRecordMode, controller.accepts(.toggleRecordingMode) {
-            controller.dispatch(.toggleRecordingMode)
-        }
-        if anchor == .drawBar, controller.flow.session?.canvas != .draw, controller.accepts(.startDrawing) {
-            controller.dispatch(.startDrawing)
+        switch anchor {
+        case .annotate:
+            if !controller.isAnnotating, controller.accepts(.toggleAnnotating) {
+                controller.dispatch(.toggleAnnotating)
+            }
+        case .recordBar, .recordSource, .recordStart:
+            if !controller.isRecordMode, controller.accepts(.toggleRecordingMode) {
+                controller.dispatch(.toggleRecordingMode)
+            }
+        case .drawBar:
+            if controller.flow.session?.canvas != .draw, controller.accepts(.startDrawing) {
+                controller.dispatch(.startDrawing)
+            }
+        case .hud:
+            if controller.flow.session?.canvas == .draw, controller.accepts(.finishDrawing) {
+                controller.dispatch(.finishDrawing)
+            } else if controller.isRecordMode, controller.accepts(.toggleRecordingMode) {
+                controller.dispatch(.toggleRecordingMode)
+            }
+        default:
+            break
         }
     }
 
@@ -389,8 +405,8 @@ final class HUDOnboarding {
         guard let step = model.flow.step?.step else {
             return nil
         }
-        let clicks: [Action] = [.commentOpened, .annotateOpened, .recordOpened, .drawOpened]
-        let asksForClick = step.advance.flatMap(Action.init).map(clicks.contains) == true || Anchor(rawValue: step.anchor)?.isInRecordBar == true
+        let anchor = Anchor(rawValue: step.anchor)
+        let asksForClick = step.advance == Action.commentOpened.rawValue || anchor == .recordSource || anchor == .recordStart
         guard asksForClick else {
             return nil
         }
@@ -561,7 +577,7 @@ final class HUDOnboarding {
         }
         let stack = anchors.frames[Self.stackAnchor] ?? pill
         switch anchor {
-        case .recordSource, .recordStart:
+        case .recordBar, .recordSource, .recordStart:
             guard controller?.isRecordMode == true else {
                 return nil
             }

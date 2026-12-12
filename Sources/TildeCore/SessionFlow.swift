@@ -809,12 +809,8 @@ public struct SessionFlow: Equatable, Sendable {
             if case .recording = open.activity {
                 return leaveRecording(&open)
             }
-            // Recording mode starts by choosing what to record, the way the user last chose.
-            let entered = enterRecording(&open)
-            guard open.activity == .recording(.ready) else {
-                return entered
-            }
-            return entered + startPicking(&open)
+            // Recording mode starts ready on the current source (display or chosen window).
+            return enterRecording(&open)
 
         case .record:
             return record(&open)

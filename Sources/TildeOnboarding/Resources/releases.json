@@ -14,29 +14,31 @@
     "steps": [
       {
         "anchor": "annotate",
-        "title": "Click Annotate or press {annotateShortcut}",
-        "advance": "annotateOpened"
-      },
-      {
-        "anchor": "record",
-        "title": "Click Record or press {recordShortcut}",
+        "title": "Annotate",
+        "text": "Click any element or drag a region to add a note. Press {annotateShortcut} anytime.",
         "advance": "recordOpened"
       },
       {
-        "anchor": "draw",
-        "title": "Click Draw or press {drawShortcut}",
+        "anchor": "recordBar",
+        "title": "Record",
+        "text": "Record your screen or pick a window. Press {recordShortcut} anytime.",
         "advance": "drawOpened"
+      },
+      {
+        "anchor": "drawBar",
+        "title": "Draw",
+        "text": "Sketch arrows, boxes, or text on screen. Press {drawShortcut} anytime."
       },
       {
         "anchor": "hud",
         "title": "Use your apps",
-        "text": "Press {startShortcut}",
+        "text": "Press {startShortcut} to pause Tilde and use your apps.",
         "advance": "sessionInactive"
       },
       {
         "anchor": "hud",
         "title": "Come back",
-        "text": "Press {startShortcut} again",
+        "text": "Press {startShortcut} again.",
         "advance": "sessionActive"
       },
       {

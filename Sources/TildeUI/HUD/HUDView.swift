@@ -75,6 +75,7 @@ struct HUDView: View {
                     VStack(alignment: .leading, spacing: HUDAccessory.gap) {
                         recordingAccessoryBar
                             .fixedSize()
+                            .onboardingAnchor(.recordBar)
                         if hud.isShown, controller.isPickingWindow, !controller.isSourcePickerOpen {
                             HUDSourceDropdown { controller.dispatch(.openPicker) }
                                 .padding(.leading, HUDSourceDropdown.leadingInset)

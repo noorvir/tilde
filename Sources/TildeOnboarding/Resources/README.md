@@ -47,6 +47,7 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `annotate` | Annotate button. |
 | `record` | Record button. |
 | `draw` | Draw button. |
+| `recordBar` | Record's bar. |
 | `recordSource` | Source button of Record's bar. |
 | `recordStart` | Button of Record's bar that starts and pauses a clip. |
 | `drawBar` | Draw's bar. |
@@ -96,9 +97,9 @@ Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 ## Rules
 
-- A step that asks for a click (`commentOpened`, `annotateOpened`, `recordOpened`, `drawOpened`, or a Record bar anchor): a green ring pulses on the target.
+- A step with `commentOpened`, `recordSource`, or `recordStart`: a green ring pulses on the target.
 - Inactive session: the tour leaves the screen and waits. A step with `sessionActive` stays.
-- Bar anchors (`recordSource`, `recordStart`, `drawBar`): the tour turns the mode on for the step, and advances when the user turns it off. Opened modes stay on when moving to pill anchors.
+- Mode steps (`annotate`, `recordBar`, `recordSource`, `recordStart`, `drawBar`): the tour activates the step's mode; `hud` steps close Record and Draw so the pill is clean.
 - Pill anchor: the coach mark sits below any bar or tooltip under the pill and hides while a note field is open.
 
 - Walkthrough: new installs only. It is not in the changelog, and goes on through modes and comments. A new install gets no release tour.
