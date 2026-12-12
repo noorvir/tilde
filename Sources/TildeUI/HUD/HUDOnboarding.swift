@@ -32,8 +32,8 @@ final class HUDOnboarding {
         /// Draw's bar. The tour turns Draw on for the step.
         case drawBar
 
-        /// The control is in the pill. Its coach mark shows only while nothing is under the
-        /// pill, so its arrow is always on its control.
+        /// The control is in the pill. While a bar is under the pill, its coach mark is
+        /// under the bar, and the dot marks the control.
         var isInPill: Bool {
             !isInRecordBar && self != .drawBar
         }
@@ -246,14 +246,12 @@ final class HUDOnboarding {
         guard let anchor = Anchor(rawValue: step.anchor), !controller.isInactive else {
             return
         }
-        let isDrawing = controller.flow.session?.canvas == .draw
-        if isDrawing, anchor != .drawBar, controller.accepts(.finishDrawing) {
-            controller.dispatch(.finishDrawing)
-        }
-        if controller.isRecordMode != anchor.isInRecordBar, controller.accepts(.toggleRecordingMode) {
+        // A step on a bar opens its mode. No step closes one: the mode that the user opened
+        // stays on show while the tour goes on to the next control.
+        if anchor.isInRecordBar, !controller.isRecordMode, controller.accepts(.toggleRecordingMode) {
             controller.dispatch(.toggleRecordingMode)
         }
-        if !isDrawing, anchor == .drawBar, controller.accepts(.startDrawing) {
+        if anchor == .drawBar, controller.flow.session?.canvas != .draw, controller.accepts(.startDrawing) {
             controller.dispatch(.startDrawing)
         }
     }
@@ -531,7 +529,7 @@ final class HUDOnboarding {
                 return nil
             }
         default:
-            guard stack.height < pill.height + 1, controller?.commentBox.pending == nil else {
+            guard controller?.commentBox.pending == nil else {
                 return nil
             }
         }

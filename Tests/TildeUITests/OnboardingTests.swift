@@ -200,9 +200,9 @@ struct OnboardingTests {
         onboarding.takeTour()
         #expect(controller.browser.window?.isVisible == true)
         #expect(controller.pauses.isEmpty)
-        #expect(onboarding.model.flow.step?.count == 9)
+        #expect(onboarding.model.flow.step?.count == 6)
         let steps = try #require(OnboardingContent.bundled?.welcome).steps
-        #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "recordStart", "draw", "drawBar", "hud", "hud", "hud"])
+        #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "draw", "hud", "hud", "hud"])
         // Each step has Next.
         #expect(steps.allSatisfy { !$0.waits })
 
@@ -214,16 +214,13 @@ struct OnboardingTests {
         onboarding.model.send(.back)
         #expect(onboarding.model.flow.step?.number == 3)
         onboarding.model.send(.next)
-        onboarding.model.send(.next)
-        onboarding.model.send(.next)
         onboarding.did(.drawOpened)
-        onboarding.model.send(.next)
-        #expect(onboarding.model.flow.step?.number == 8)
+        #expect(onboarding.model.flow.step?.number == 5)
         // Active again does nothing before the session was inactive.
         onboarding.did(.sessionActive)
-        #expect(onboarding.model.flow.step?.number == 8)
+        #expect(onboarding.model.flow.step?.number == 5)
         onboarding.did(.sessionInactive)
-        #expect(onboarding.model.flow.step?.number == 9)
+        #expect(onboarding.model.flow.step?.number == 6)
         onboarding.did(.sessionActive)
         // The end: a line under the HUD and no coach mark.
         #expect(onboarding.endTitle == "You're all set")
@@ -278,7 +275,7 @@ struct OnboardingTests {
         #expect(onboarding.hidesTourForInactiveSession)
 
         show(.open(root))
-        for _ in 3..<9 {
+        for _ in 3..<6 {
             onboarding.model.send(.next)
         }
         #expect(onboarding.model.flow.step?.step.advance == HUDOnboarding.Action.sessionActive.rawValue)
@@ -318,18 +315,17 @@ struct OnboardingTests {
         #expect(onboarding.model.flow.phase == .offered(newest))
     }
 
-    /// A coach mark covers nothing of the HUD, and its arrow is on its control. The step on
-    /// Draw's bar is under the bar. A step on the pill has no coach mark while the bar is
-    /// under the pill, and has it at the pill when the bar is gone.
+    /// A coach mark covers nothing of the HUD. While a bar is under the pill, a step on the
+    /// pill has its coach mark under the bar, and at the pill when the bar is gone.
     @Test func aCoachMarkIsClearOfAllThatShowsUnderThePill() async throws {
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
         let onboarding = controller.onboarding
         show(.open(root))
         onboarding.model.send(.takeTour)
-        for _ in 1..<7 {
+        for _ in 1..<5 {
             onboarding.model.send(.next)
         }
-        #expect(onboarding.model.flow.step?.step.anchor == "drawBar")
+        #expect(onboarding.model.flow.step?.step.anchor == "hud")
         let content = NSSize(width: 700, height: 400)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: content), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
@@ -342,25 +338,14 @@ struct OnboardingTests {
             return (pill, stack)
         }
 
-        // Its bar is not on show: no coach mark.
-        try await until { frames() != nil }
-        #expect(onboarding.coachMark(hudFrame: hudFrame, bounds: screen) == nil)
-
         var drawing = root
         drawing.canvas = .draw
         show(.open(drawing))
         try await until { frames().map { $0.stack.height > $0.pill.height + 20 } == true && onboarding.anchors.frames["drawBar"] != nil }
         let stack = HUDPanel.screenRect(ofContent: try #require(frames()).stack, inWindow: hudFrame)
-        let bar = HUDPanel.screenRect(ofContent: try #require(onboarding.anchors.frames["drawBar"]), inWindow: hudFrame)
-        let onBar = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen)).placement
-        #expect(!onBar.frame.intersects(stack))
-        #expect(abs(onBar.frame.maxY - (bar.minY - 4)) < 0.01)
-        #expect(abs(onBar.frame.minX + onBar.arrow.x - bar.midX) < 0.01)
-
-        // The next step is on the pill, and the bar is still under it.
-        onboarding.model.send(.next)
-        #expect(onboarding.model.flow.step?.step.anchor == "hud")
-        #expect(onboarding.coachMark(hudFrame: hudFrame, bounds: screen) == nil)
+        let underBar = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen)).placement
+        #expect(!underBar.frame.intersects(stack))
+        #expect(abs(underBar.frame.maxY - (stack.minY - 4)) < 0.01)
 
         show(.open(root))
         try await until { frames().map { $0.stack.height < $0.pill.height + 1 } == true }
@@ -369,14 +354,14 @@ struct OnboardingTests {
         #expect(abs(onPill.frame.maxY - (pill.minY - 4)) < 0.01)
     }
 
-    /// The tour follows Draw: on takes the step that asks for it to the step on its bar, and
-    /// off takes that step on.
-    @Test func theTourFollowsAModeOnAndOff() async throws {
+    /// The tour follows the modes: Draw on takes the step that asks for it on, and the
+    /// tour leaves Draw on.
+    @Test func theTourFollowsAModeOn() async throws {
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
         let onboarding = controller.onboarding
         show(.open(root))
         onboarding.model.send(.takeTour)
-        for _ in 1..<6 {
+        for _ in 1..<4 {
             onboarding.model.send(.next)
         }
         #expect(onboarding.model.flow.step?.step.anchor == "draw")
@@ -384,9 +369,8 @@ struct OnboardingTests {
         var drawing = root
         drawing.canvas = .draw
         show(.open(drawing))
-        try await until { onboarding.model.flow.step?.step.anchor == "drawBar" }
-        show(.open(root))
-        try await until { onboarding.model.flow.step?.number == 8 }
+        try await until { onboarding.model.flow.step?.number == 5 }
+        #expect(controller.flow.session?.canvas == .draw)
     }
 
     /// The HUD's real controls, laid out in a window that is not on screen, give each

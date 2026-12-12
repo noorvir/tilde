@@ -29,22 +29,9 @@
         "advance": "recordOpened"
       },
       {
-        "anchor": "recordSource",
-        "title": "Pick a window",
-        "advance": "sourceChosen"
-      },
-      {
-        "anchor": "recordStart",
-        "title": "Press {clipShortcut} to start and pause"
-      },
-      {
         "anchor": "draw",
         "title": "Click Draw or press {drawShortcut}",
         "advance": "drawOpened"
-      },
-      {
-        "anchor": "drawBar",
-        "title": "Pick a tool and draw"
       },
       {
         "anchor": "hud",
