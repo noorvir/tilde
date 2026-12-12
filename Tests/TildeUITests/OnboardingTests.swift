@@ -105,11 +105,12 @@ struct OnboardingTests {
 
     /// Only Skip and the end end a tour: Esc does its own work, and the tour stays.
     @Test func escLeavesTheTour() {
-        show(.open(root))
+        show(.open(SessionFlow.Open()))
         controller.onboarding.model.send(.takeTour)
         let step = controller.onboarding.model.flow.step?.number
 
         controller.escapePressed()
+        #expect(controller.pauses == [.user])
         #expect(controller.onboarding.model.flow.step?.number == step)
         #expect(controller.onboarding.model.seen.entries.isEmpty)
     }
@@ -356,6 +357,8 @@ struct OnboardingTests {
             onboarding.model.send(.next)
         }
         #expect(onboarding.model.flow.step?.step.anchor == "hud")
+        // Wait for step 4 to settle before opening Draw on top of it.
+        try await until { onboarding.machine.preparedStep == 4 }
         let content = NSSize(width: 700, height: 400)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: content), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
