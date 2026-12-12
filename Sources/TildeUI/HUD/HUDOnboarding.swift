@@ -425,8 +425,10 @@ final class HUDOnboarding {
                 guard !Task.isCancelled else {
                     return
                 }
-                // The login import is offered from the step's start, or not at all.
-                if isFirst, target == nil, anchor == .loginImport {
+                // The login import's bar is not on show: it was never offered, or the user
+                // imported or closed it. The step has nothing left to point at, and goes on.
+                let hasNoBar = self.controller?.browser.loginImportFrame == nil
+                if anchor == .loginImport, hasNoBar || (isFirst && target == nil) {
                     self.model.send(.next)
                     return
                 }
