@@ -120,7 +120,8 @@ extension AnnotationController {
         }
 
         if case .sent(let operation) = mode {
-            notices.endSent(operation, after: 1.6)
+            let duration: TimeInterval = onboarding.model.flow.end != nil ? 2.5 : 1.6
+            notices.endSent(operation, after: duration)
         } else {
             hud.hide()
         }
@@ -218,13 +219,17 @@ extension AnnotationController {
 
     private func finishSend(_ session: SessionStore.Session, _ report: ReportSender.Report) {
         log.notice("session \(session.id, privacy: .public) sent with \(report.feedback.annotations.count) annotations")
+        onboarding.did(.reportSent)
+        let tourEnd = onboarding.model.flow.end?.title
         if session.isLocal {
             sender.copy(report)
-            notices.showSent("Copied", status: .done)
+            let text = tourEnd.map { "Copied. \($0)" } ?? "Copied"
+            notices.showSent(text, status: .done)
         } else {
-            notices.showSent("Sent to \(session.client)", status: .done)
+            let base = "Sent to \(session.client)"
+            let text = tourEnd.map { "\(base). \($0)" } ?? base
+            notices.showSent(text, status: .done)
         }
-        onboarding.did(.reportSent)
         saver.save(state: .sent, reportFolder: report.folder)
         // Drafts were not sent: the next session takes them.
         if drafts.contains(where: \.isUnfinished) {
