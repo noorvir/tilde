@@ -21,6 +21,10 @@ final class HUDOnboarding {
         case modes
         /// The Send button.
         case send
+        /// The Record button.
+        case record
+        /// The Draw button.
+        case draw
     }
 
     /// What a step of a tour with a page can point at in Tilde's browser.
@@ -92,6 +96,10 @@ final class HUDOnboarding {
             .sink { [weak self] in
                 self?.interruptTourOutsideRoot()
                 self?.reportSessionSwitch()
+                // An inactive session hides the tour, and an active one shows it.
+                if let hud = self?.tourHUD {
+                    self?.placeTour(beside: hud)
+                }
             }
     }
 
@@ -144,6 +152,7 @@ final class HUDOnboarding {
     /// Shows each step of a tour in a panel beside the floating HUD, whose window this is,
     /// and keeps it there when the HUD moves.
     func showTours(beside hud: NSWindow) {
+        tourHUD = hud
         tourChanges = model.$flow
             .receive(on: RunLoop.main)
             .sink { [weak self, weak hud] _ in
@@ -162,12 +171,32 @@ final class HUDOnboarding {
 
     private func placeTour(beside hud: NSWindow) {
         followPage(beside: hud)
-        guard let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
+        guard !hidesTourForInactiveSession, let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
             panel.orderOut(nil)
+            pulse.orderOut(nil)
             return
         }
         panel.show(coachMark.view, frame: coachMark.frame)
+        // The element on the page that the step asks the user to click.
+        if let pageTarget, model.flow.step?.step.advance == Action.commentOpened.rawValue {
+            pulse.show(around: pageTarget)
+        } else {
+            pulse.orderOut(nil)
+        }
     }
+
+    /// The tour is part of the session: while the session is inactive it leaves the screen
+    /// with the session's panels and does not go on. The step that asks the user to make the
+    /// session active again stays.
+    var hidesTourForInactiveSession: Bool {
+        guard controller?.isInactive == true, let step = model.flow.step?.step else {
+            return false
+        }
+        return step.advance != Action.sessionActive.rawValue
+    }
+
+    private weak var tourHUD: NSWindow?
+    private lazy var pulse = PulsePanel()
 
     /// Where the step's place in the browser is on screen; nil until the browser has it.
     private var pageTarget: NSRect?
@@ -231,6 +260,8 @@ final class HUDOnboarding {
         func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
             CoachMark(step: step, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
                 model.send(.skip)
+            } onBack: {
+                model.send(.back)
             } onNext: {
                 model.send(.next)
             }
@@ -381,8 +412,7 @@ extension View {
     }
 }
 
-/// The panel of a tour's coach mark. As every panel of the session, it leaves the screen
-/// while the session is inactive.
+/// The panel of a tour's coach mark.
 /// No `FloatingPanel`, as the HUD is none: a step that is about the inactive session stays
 /// on screen, and in use, while the session is inactive.
 private final class TourPanel: NSPanel {
@@ -406,5 +436,50 @@ private final class TourPanel: NSPanel {
         hosting.rootView = view
         setFrame(frame, display: true)
         orderFrontRegardless()
+    }
+}
+
+/// A ring that pulses around the element a step asks the user to click. Clicks go through it.
+private final class PulsePanel: NSPanel {
+    private static let room: CGFloat = 8
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        level = .screenSaver
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        isReleasedWhenClosed = false
+        ignoresMouseEvents = true
+        contentView = NSHostingView(rootView: PulseRing())
+    }
+
+    func show(around target: NSRect) {
+        let frame = target.insetBy(dx: -Self.room, dy: -Self.room)
+        if frame != self.frame {
+            setFrame(frame, display: true)
+        }
+        orderFrontRegardless()
+    }
+}
+
+/// The ring: it fades out and in, again and again; it stays as it is for a user who asked
+/// for less motion.
+private struct PulseRing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isFaint = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .strokeBorder(Color.tildeBlue, lineWidth: 2)
+            .opacity(isFaint ? 0.25 : 1)
+            .accessibilityHidden(true)
+            .onAppear {
+                guard !reduceMotion else {
+                    return
+                }
+                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { isFaint = true }
+            }
     }
 }

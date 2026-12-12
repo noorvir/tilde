@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// One step of a tour: a card with an arrow to the control it is about, the step's title and
-/// sentence, its number, Skip and Next; the last step has Done for Next.
+/// sentence, its number, Skip, Back after the first step, and Next; the last step has Done
+/// for Next.
 public struct CoachMark: View {
     /// The card's width; its height fits the text.
     public static let width: CGFloat = 300
@@ -13,11 +14,12 @@ public struct CoachMark: View {
     let labels: OnboardingContent.Labels
     let chrome: OnboardingChrome
     let onSkip: () -> Void
+    let onBack: () -> Void
     let onNext: () -> Void
 
     public init(
         step: TourStep, number: Int, count: Int, arrow: CoachMarkShape.Arrow, labels: OnboardingContent.Labels, chrome: OnboardingChrome,
-        onSkip: @escaping () -> Void, onNext: @escaping () -> Void
+        onSkip: @escaping () -> Void, onBack: @escaping () -> Void = {}, onNext: @escaping () -> Void
     ) {
         self.step = step
         self.number = number
@@ -26,6 +28,7 @@ public struct CoachMark: View {
         self.labels = labels
         self.chrome = chrome
         self.onSkip = onSkip
+        self.onBack = onBack
         self.onNext = onNext
     }
 
@@ -49,6 +52,9 @@ public struct CoachMark: View {
                 Spacer(minLength: 8)
                 if count > 1 {
                     chrome.button(labels.skip, help: "End the tour", action: onSkip)
+                }
+                if number > 1 {
+                    chrome.button(labels.back, help: "Show the step before", action: onBack)
                 }
                 chrome.button(isLast ? labels.done : labels.next, help: isLast ? "End the tour" : "Show the next step", isPrimary: true, action: onNext)
             }

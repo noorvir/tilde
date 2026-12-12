@@ -859,8 +859,9 @@ struct UXSpecs {
     /// inactive: the app has the keys, also Esc, which does not end the session. Double Ctrl
     /// then resumes no mode: the HUD's keys choose it.
     /// A new install opens its checklist, whose Start begins the first session with no mode
-    /// on. The HUD offers the walkthrough, which the user takes: four coach marks. A later
-    /// launch shows neither.
+    /// on. The HUD offers the walkthrough, which the user takes: its page opens in Tilde's
+    /// browser, Back and Next go through the steps, and the last two follow the session
+    /// inactive and active again. A later launch shows neither.
     @Test func aNewInstallsFirstSessionWalksThroughTheCore() async throws {
         try await withApp(showsWelcome: true) { app in
             try await app.waitToSee("Set up Tilde")
@@ -874,23 +875,37 @@ struct UXSpecs {
             #expect(try await !app.seen().contains { $0.name == "Annotating" })
 
             try await app.waitToSee("Welcome to Tilde", timeout: 5)
-            #expect(try await !app.seen().contains { $0.name == "Start and switch away" })
+            #expect(try await !app.seen().contains { $0.name == "Click the heading" })
+            // The tour opens its page in Tilde's browser with Annotate on.
             try await app.press("Take the tour")
-            let titles = ["Start and switch away", "Add a note", "Other modes", "Send to your agent"]
-            for (index, title) in titles.enumerated() {
-                try await app.waitToSee(title, timeout: 5)
-                try await app.waitToSee("\(index + 1) of 4", timeout: 5)
-                try await app.press(index == 3 ? "Done" : "Next")
-                step(title)
+            try await app.waitToSee("Click the heading", timeout: 10)
+            try await app.waitToSee("1 of 6", timeout: 5)
+            try await app.waitToSee("Annotating")
+            try await app.press("Next")
+            try await app.waitToSee("Write a note", timeout: 5)
+            try await app.press("Back")
+            try await app.waitToSee("Click the heading", timeout: 5)
+            for number in 1...4 {
+                try await app.waitToSee("\(number) of 6", timeout: 5)
+                try await app.press("Next")
             }
-            try await app.waitNotToSee("Send to your agent", timeout: 5)
-            try await app.waitToSee("Paused")
+            step("to the last steps")
+
+            // Inactive takes the tour one step on, to the step that asks to come back.
+            try await app.waitToSee("Use your screen", timeout: 5)
+            try await app.doubleTap("control")
+            try await app.waitToSee("Come back", timeout: 5)
+            try await app.waitToSee("Press ⌃⌃", timeout: 5)
+            try await app.doubleTap("control")
+            try await app.waitNotToSee("Come back", timeout: 5)
+            try await app.waitToSee("Annotating")
+            step("inactive and active again")
 
             app.quit()
             let later = try await TildeApp.relaunched(after: app)
             defer { later.quit() }
             try await later.doubleTap("control")
-            try await later.waitToSee("Paused")
+            try await later.waitToSee("Annotating")
             try await Task.sleep(for: .seconds(1))
             #expect(try await !later.seen().contains { ["Welcome to Tilde", "Set up Tilde"].contains($0.name) })
         }

@@ -36,7 +36,7 @@ public final class Onboarding: ObservableObject {
         let welcome = content?.welcome?.steps ?? []
         let welcomes = defaults.bool(forKey: Self.welcomeKey) && !welcome.isEmpty && welcome.allSatisfy { anchors.contains($0.anchor) }
         if welcomes, let none = ReleaseVersion("0") {
-            flow = OnboardingFlow(offering: Release(version: none, steps: welcome), isWelcome: true)
+            flow = OnboardingFlow(offering: Release(version: none, steps: welcome, page: content?.welcome?.page), isWelcome: true)
         } else if let release, !seen.hasSeen(release.version) {
             flow = OnboardingFlow(offering: release)
         } else {

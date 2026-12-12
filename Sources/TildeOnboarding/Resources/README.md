@@ -13,9 +13,11 @@
 | `labels.dismiss` | string | yes | Accessible name and tooltip of the chip's × button. |
 | `labels.progress` | string | yes | Step counter. `{number}`: step from 1. `{count}`: steps in the tour. |
 | `labels.skip` | string | yes | Button that ends the tour. |
+| `labels.back` | string | yes | Button to the step before. Not on the first step. |
 | `labels.next` | string | yes | Button to the next step. |
 | `labels.done` | string | yes | `next` on the last step. |
-| `welcome.steps[]` | array | no | Walkthrough of a new install: coach marks as `releases[].steps[]`, HUD anchors only. Offered by the chip, one time. None: no walkthrough. |
+| `welcome.steps[]` | array | no | Walkthrough of a new install: coach marks as `releases[].steps[]`. Offered by the chip, one time. None: no walkthrough. |
+| `welcome.page` | string | no | As `releases[].page`. |
 | `releases[]` | array | yes | Releases with a tour, any order. |
 | `releases[].version` | string | yes | Numbers and dots, e.g. `0.3.11`. Unique. |
 | `releases[].date` | string | no | Release day, `YYYY-MM-DD`. Shown in the changelog. |
@@ -40,6 +42,8 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `status` | Title at the pill's leading end, e.g. "Paused" or "Press ⌃⌃". |
 | `modes` | Group of mode buttons: Annotate, Record, Draw, Wireframe. |
 | `send` | Send button. |
+| `record` | Record button. |
+| `draw` | Draw button. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
 
@@ -76,6 +80,9 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 ## Rules
+
+- A step with `commentOpened` and a browser anchor: a ring pulses around the element.
+- Inactive session: the tour leaves the screen and waits. A step with `sessionActive` stays.
 
 - Walkthrough: new installs only. It is not in the changelog, and goes on through modes and comments. A new install gets no release tour.
 - Offered release: newest `version` not newer than the app's version, once per user.

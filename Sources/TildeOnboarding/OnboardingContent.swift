@@ -11,16 +11,18 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
         public let dismiss: String
         let progress: String
         public let skip: String
+        public let back: String
         public let next: String
         public let done: String
 
-        public init(offer: String, welcome: String, takeTour: String, dismiss: String, progress: String, skip: String, next: String, done: String) {
+        public init(offer: String, welcome: String, takeTour: String, dismiss: String, progress: String, skip: String, back: String, next: String, done: String) {
             self.offer = offer
             self.welcome = welcome
             self.takeTour = takeTour
             self.dismiss = dismiss
             self.progress = progress
             self.skip = skip
+            self.back = back
             self.next = next
             self.done = done
         }
@@ -39,9 +41,12 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
     /// The walkthrough of a new install: a few coach marks on the app's core.
     public struct Welcome: Equatable, Decodable, Sendable {
         public let steps: [TourStep]
+        /// A web page that the walkthrough opens, as a release's `page`.
+        public let page: URL?
 
-        public init(steps: [TourStep]) {
+        public init(steps: [TourStep], page: URL? = nil) {
             self.steps = steps
+            self.page = page
         }
     }
 

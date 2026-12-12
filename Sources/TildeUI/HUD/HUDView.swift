@@ -430,8 +430,10 @@ struct HUDView: View {
                     controller.dispatch(.toggleRecordingMode)
                 }
                 .disabled(status.isBusy)
+                .onboardingAnchor(.record)
 
                 canvasButton(.draw, symbol: "pencil.tip", keys: keys(.drawingMode), help: "Draw")
+                    .onboardingAnchor(.draw)
                 // While the beta is off it shows only in a wireframe that was open when it went
                 // off, for its Done.
                 if wireframes.isOn || controller.isWireframe {

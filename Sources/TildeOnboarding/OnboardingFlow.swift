@@ -13,6 +13,8 @@ public struct OnboardingFlow: Equatable, Sendable {
     public enum Event: Sendable {
         case takeTour
         case next
+        /// To the step before; nothing at the first step.
+        case back
         /// The user did what this name stands for; goes on when the step on show waits for it.
         case did(String)
         /// Ends the tour at any step.
@@ -84,6 +86,10 @@ public struct OnboardingFlow: Equatable, Sendable {
 
         case (.touring(let release, let index), .next) where index + 1 < release.steps.count:
             phase = .touring(release, step: index + 1)
+            return nil
+
+        case (.touring(let release, let index), .back) where index > 0:
+            phase = .touring(release, step: index - 1)
             return nil
 
         case (.touring(let release, _), .next), (.touring(let release, _), .skip):

@@ -6,31 +6,46 @@
     "dismiss": "Dismiss",
     "progress": "{number} of {count}",
     "skip": "Skip",
+    "back": "Back",
     "next": "Next",
     "done": "Done"
   },
   "welcome": {
+    "page": "https://example.com",
     "steps": [
       {
-        "anchor": "status",
-        "title": "Start and switch away",
-        "text": "{startShortcut} starts a session. In a session, it switches to your app and back."
+        "anchor": "pageHeading",
+        "title": "Click the heading",
+        "text": "Annotate is on. Click the marked element.",
+        "advance": "commentOpened"
       },
       {
-        "anchor": "modes",
-        "title": "Add a note",
-        "text": "Turn on Annotate. Click an element on the screen, type what must change, and press Return.",
+        "anchor": "hud",
+        "title": "Write a note",
+        "text": "Type what must change. Press Return.",
         "advance": "noteSaved"
       },
       {
-        "anchor": "modes",
-        "title": "Other modes",
-        "text": "Record a clip or draw on the screen."
+        "anchor": "record",
+        "title": "Record",
+        "text": "Record a clip of a window or the screen."
       },
       {
-        "anchor": "send",
-        "title": "Send to your agent",
-        "text": "Send gives your notes to your agent. With no agent, it copies them."
+        "anchor": "draw",
+        "title": "Draw",
+        "text": "Draw on the screen."
+      },
+      {
+        "anchor": "hud",
+        "title": "Use your screen",
+        "text": "Press {startShortcut}. Tilde steps back and your apps take the keys.",
+        "advance": "sessionInactive"
+      },
+      {
+        "anchor": "hud",
+        "title": "Come back",
+        "text": "Press {startShortcut} again.",
+        "advance": "sessionActive"
       }
     ]
   },

@@ -19,7 +19,7 @@ struct OnboardingTests {
     }
 
     private static let labels = OnboardingContent.Labels(
-        offer: "New in {version}", welcome: "Welcome", takeTour: "Take the tour", dismiss: "Dismiss", progress: "{number} of {count}", skip: "Skip", next: "Next", done: "Done"
+        offer: "New in {version}", welcome: "Welcome", takeTour: "Take the tour", dismiss: "Dismiss", progress: "{number} of {count}", skip: "Skip", back: "Back", next: "Next", done: "Done"
     )
     private static let anchors: Set = ["control1", "control2", "control3"]
 
@@ -144,6 +144,17 @@ struct OnboardingTests {
         #expect(SeenReleases(defaults: defaults).entries.map(\.reason) == [.toured])
     }
 
+    @Test func backGoesToTheStepBeforeAndDoesNothingAtTheFirst() {
+        var flow = OnboardingFlow(offering: releases[0])
+        _ = flow.handle(.takeTour)
+        _ = flow.handle(.back)
+        #expect(flow.phase == .touring(releases[0], step: 0))
+        _ = flow.handle(.next)
+        _ = flow.handle(.next)
+        _ = flow.handle(.back)
+        #expect(flow.phase == .touring(releases[0], step: 1))
+    }
+
     @Test func skipEndsTheTourAtAnyStep() {
         for stepsTaken in 0..<3 {
             let defaults = MemoryDefaults()
@@ -246,7 +257,7 @@ struct OnboardingTests {
     }
 
     @Test func aFileWithAMissingKeyOrAVersionThatIsNoneIsRefused() throws {
-        let labels = #""labels":{"offer":"New in {version}","welcome":"w","takeTour":"a","dismiss":"b","progress":"{number} of {count}","skip":"c","next":"d","done":"e"}"#
+        let labels = #""labels":{"offer":"New in {version}","welcome":"w","takeTour":"a","dismiss":"b","progress":"{number} of {count}","skip":"c","back":"f","next":"d","done":"e"}"#
         func content(releases: String) throws -> OnboardingContent {
             try OnboardingContent(json: Data("{\(labels),\"releases\":\(releases)}".utf8))
         }
@@ -293,7 +304,7 @@ struct OnboardingTests {
         let labels = content.labels
         #expect(labels.offer(of: content.releases[0]).contains(content.releases[0].version.description))
         #expect(labels.progress(number: 7, count: 9).contains("7") && labels.progress(number: 7, count: 9).contains("9"))
-        var texts = [labels.offer(of: content.releases[0]), labels.offer(of: content.releases[0], isWelcome: true), labels.takeTour, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.next, labels.done]
+        var texts = [labels.offer(of: content.releases[0]), labels.offer(of: content.releases[0], isWelcome: true), labels.takeTour, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.back, labels.next, labels.done]
         for release in content.releases {
             #expect(!(release.changes.isEmpty && release.improvements.isEmpty && release.fixes.isEmpty), "\(release.version)")
             #expect(release.dateText != nil, "\(release.version)")
@@ -302,7 +313,7 @@ struct OnboardingTests {
             texts += release.steps.flatMap { [$0.anchor, $0.title, $0.text] }
         }
         let welcome = try #require(content.welcome)
-        #expect((1...4).contains(welcome.steps.count))
+        #expect((1...6).contains(welcome.steps.count))
         texts += welcome.steps.flatMap { [$0.anchor, $0.title, $0.text] }
         for text in texts {
             #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -317,12 +328,12 @@ struct OnboardingTests {
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         #expect(Set(json.keys) == ["labels", "releases", "welcome"])
         let welcome = try #require(json["welcome"] as? [String: Any])
-        #expect(Set(welcome.keys) == ["steps"])
+        #expect(Set(welcome.keys) == ["steps", "page"])
         for step in try #require(welcome["steps"] as? [[String: Any]]) {
             #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance"]), "\(step.keys)")
         }
         let labels = try #require(json["labels"] as? [String: Any])
-        #expect(Set(labels.keys) == ["offer", "welcome", "takeTour", "dismiss", "progress", "skip", "next", "done"])
+        #expect(Set(labels.keys) == ["offer", "welcome", "takeTour", "dismiss", "progress", "skip", "back", "next", "done"])
         for release in try #require(json["releases"] as? [[String: Any]]) {
             #expect(Set(release.keys).isSubset(of: ["version", "date", "changelog", "changes", "improvements", "fixes", "steps", "page"]), "\(release.keys)")
             // A changelog that is no URL would decode as none.

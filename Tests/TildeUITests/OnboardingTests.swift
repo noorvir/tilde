@@ -135,11 +135,12 @@ struct OnboardingTests {
         for step in content.releases.flatMap(\.steps) {
             #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil || HUDOnboarding.BrowserAnchor(rawValue: step.anchor) != nil, "\(step.anchor)")
         }
-        // The walkthrough opens no page.
-        for step in content.welcome?.steps ?? [] {
-            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil, "\(step.anchor)")
+        let welcome = try #require(content.welcome)
+        for step in welcome.steps {
+            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil || HUDOnboarding.BrowserAnchor(rawValue: step.anchor) != nil, "\(step.anchor)")
             #expect(step.advance.map { HUDOnboarding.Action(rawValue: $0) != nil } ?? true, "\(step.anchor)")
         }
+        #expect(welcome.page != nil)
         // A step that points at a page has a page to open.
         for release in content.releases where release.steps.contains(where: { HUDOnboarding.BrowserAnchor(rawValue: $0.anchor) != nil }) {
             #expect(release.page != nil, "\(release.version)")
@@ -183,29 +184,41 @@ struct OnboardingTests {
         #expect(onboarding.model.seen.hasSeen(try #require(ReleaseVersion("0.3.12"))))
     }
 
-    /// A new install's first session starts with no mode, and offers the walkthrough under
-    /// the HUD as a release's tour is offered. The tour goes on through Annotate and the
-    /// note, and shows one time.
+    /// A new install's first session offers the walkthrough under the HUD, as a release's
+    /// tour is offered. "Take the tour" opens its page in Tilde's browser with Annotate on.
+    /// The tour goes: a click on the page, a note, Record, Draw, and the session inactive
+    /// and active again. It shows one time.
     @Test func aNewInstallsFirstSessionOffersTheWalkthrough() throws {
         let defaults = MemoryDefaults()
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
         let onboarding = controller.onboarding
         show(.open(root))
+        defer { controller.browser.close() }
         #expect(onboarding.showsOffer)
         #expect(onboarding.model.flow.isWelcome)
-        #expect(onboarding.model.flow.step == nil)
 
         onboarding.takeTour()
-        #expect(onboarding.model.flow.step?.number == 1)
-        #expect(onboarding.model.flow.step?.count == 4)
-        onboarding.model.send(.next)
-        // Annotate on does not end this tour.
-        show(.open(SessionFlow.Open()))
+        #expect(controller.browser.window?.isVisible == true)
+        #expect(controller.pauses.isEmpty)
+        #expect(onboarding.model.flow.step?.count == 6)
+        let anchors = try #require(OnboardingContent.bundled?.welcome).steps.map(\.anchor)
+        #expect(anchors == ["pageHeading", "hud", "record", "draw", "hud", "hud"])
+
+        onboarding.did(.commentOpened)
         onboarding.did(.noteSaved)
         #expect(onboarding.model.flow.step?.number == 3)
+        onboarding.model.send(.back)
+        #expect(onboarding.model.flow.step?.number == 2)
         onboarding.model.send(.next)
-        #expect(onboarding.model.flow.step?.step.anchor == HUDOnboarding.Anchor.send.rawValue)
         onboarding.model.send(.next)
+        onboarding.model.send(.next)
+        #expect(onboarding.model.flow.step?.number == 5)
+        // Active again does nothing before the session was inactive.
+        onboarding.did(.sessionActive)
+        #expect(onboarding.model.flow.step?.number == 5)
+        onboarding.did(.sessionInactive)
+        #expect(onboarding.model.flow.step?.number == 6)
+        onboarding.did(.sessionActive)
         #expect(onboarding.model.flow.step == nil)
 
         // A later launch: no walkthrough, and no tour of the release the install began at.
@@ -221,7 +234,7 @@ struct OnboardingTests {
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
         let onboarding = controller.onboarding
         show(.open(root))
-        onboarding.takeTour()
+        onboarding.model.send(.takeTour)
 
         controller.setStateForTesting(session: nil, drafts: [], mode: .idle)
         try await until { onboarding.model.flow.step == nil }
@@ -233,6 +246,33 @@ struct OnboardingTests {
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
         show(.open(root))
         #expect(!controller.onboarding.showsOffer)
+    }
+
+    /// The tour is part of the session: while the session is inactive, its coach mark is
+    /// off the screen. The step that asks for the active session stays.
+    @Test func anInactiveSessionHidesTheTourButForTheStepThatAsksToComeBack() throws {
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
+        let onboarding = controller.onboarding
+        let hud = NSWindow(contentRect: NSRect(x: 400, y: 800, width: 520, height: 60), styleMask: .borderless, backing: .buffered, defer: true)
+        onboarding.showTours(beside: hud)
+        show(.open(root))
+        onboarding.model.send(.takeTour)
+        onboarding.model.send(.next)
+        onboarding.model.send(.next)
+        #expect(!onboarding.hidesTourForInactiveSession)
+
+        var inactive = root
+        inactive.isInactive = true
+        show(.open(inactive))
+        #expect(onboarding.hidesTourForInactiveSession)
+
+        show(.open(root))
+        onboarding.model.send(.next)
+        onboarding.model.send(.next)
+        onboarding.model.send(.next)
+        #expect(onboarding.model.flow.step?.step.advance == HUDOnboarding.Action.sessionActive.rawValue)
+        show(.open(inactive))
+        #expect(!onboarding.hidesTourForInactiveSession)
     }
 
     /// A step's text names the shortcut that the user has set: the content file asks for it
