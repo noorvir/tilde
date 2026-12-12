@@ -12,6 +12,7 @@ struct SetupTests {
         var readings: [Permission: PermissionStep.Reading] = [:]
         var restarts = 0
         var starts = 0
+        var grants = 0
     }
 
     private func model(_ calls: Calls) throws -> SetupModel {
@@ -23,7 +24,8 @@ struct SetupTests {
                 calls.requested.append(permission)
                 calls.again.append(again)
             },
-            onRestart: { calls.restarts += 1 }, onStart: { calls.starts += 1 }
+            onRestart: { calls.restarts += 1 }, onStart: { calls.starts += 1 },
+            onGranted: { calls.grants += 1 }
         )
     }
 
@@ -45,6 +47,10 @@ struct SetupTests {
         calls.readings = [.accessibility: .allowed]
         await model.refresh()
         #expect(model.accessibility == .ok)
+        // Given after the press: Tilde comes to the front, one time.
+        #expect(calls.grants == 1)
+        await model.refresh()
+        #expect(calls.grants == 1)
     }
 
     /// macOS gives Screen Recording from the app's next start. The row waits with a spinner
@@ -110,6 +116,11 @@ struct SetupTests {
         #expect(step.row == .action("Restart"))
         #expect(step.handle(.read(.allowed)) == nil)
         #expect(step.state == .allowed)
+        // Given after the press: the effect that brings Tilde to the front.
+        var asked = PermissionStep()
+        #expect(asked.handle(.press) == .request)
+        #expect(asked.handle(.read(.allowed)) == .granted)
+        #expect(asked.handle(.read(.allowed)) == nil)
         #expect(step.handle(.press) == nil)
         #expect(step.handle(.read(.off)) == nil)
         #expect(step.state == .missing)

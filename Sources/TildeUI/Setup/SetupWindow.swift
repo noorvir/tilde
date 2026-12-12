@@ -88,12 +88,17 @@ struct PermissionStep: Equatable {
         /// Show the question of macOS or its list.
         case request
         case restart
+        /// The user gave the permission that the row asked for.
+        case granted
     }
 
     private(set) var state = State.missing
 
     mutating func handle(_ event: Event) -> Effect? {
         switch (state, event) {
+        case (.asked, .read(.allowed)):
+            state = .allowed
+            return .granted
         case (_, .read(.allowed)):
             state = .allowed
             return nil
@@ -158,13 +163,16 @@ final class SetupModel: ObservableObject {
     private let onResult: (InstallResult) -> Void
     private let onRestart: () -> Void
     private let onStart: () -> Void
+    /// Brings the checklist back to the front.
+    private let onGranted: () -> Void
 
     init(
         setup: AgentSetup, startShortcut: @escaping () -> String,
         defaults: UserDefaults, read: @escaping (Permission) -> Bool = \.isAllowed,
         isSwitchedOn: @escaping () async -> Bool = ScreenCapture.isSwitchedOn,
         request: @escaping (Permission, Bool) -> Void = { permission, again in permission.show(again: again) },
-        onResult: @escaping (InstallResult) -> Void = { _ in }, onRestart: @escaping () -> Void = {}, onStart: @escaping () -> Void = {}
+        onResult: @escaping (InstallResult) -> Void = { _ in }, onRestart: @escaping () -> Void = {}, onStart: @escaping () -> Void = {},
+        onGranted: @escaping () -> Void = {}
     ) {
         self.setup = setup
         self.startShortcut = startShortcut
@@ -175,6 +183,7 @@ final class SetupModel: ObservableObject {
         self.onResult = onResult
         self.onRestart = onRestart
         self.onStart = onStart
+        self.onGranted = onGranted
         // The rows of the permissions that Tilde has are done from the first frame.
         for permission in [Permission.accessibility, .screenRecording] where read(permission) {
             send(.read(.allowed), to: permission)
@@ -247,6 +256,8 @@ final class SetupModel: ObservableObject {
         switch effect {
         case .request: ask(for: permission)
         case .restart: onRestart()
+        // The user is in System Settings: Tilde comes back with the next step.
+        case .granted: onGranted()
         case nil: break
         }
     }

@@ -185,7 +185,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 controller.startLocal()
                 controller.keepActiveThroughNextDeactivation()
                 self?.setupWindow?.finish()
-            }
+            },
+            onGranted: { [weak self] in self?.setupWindow?.show() }
         )
         let setupWindow = SetupWindow(model: setupModel, defaults: .standard)
         self.setupWindow = setupWindow
