@@ -618,9 +618,6 @@ final class AnnotationController: ObservableObject {
 
     /// Esc, and the picker's "Select on screen" and "All apps".
     func escapePressed() {
-        if onboarding.endTour() {
-            return
-        }
         if wireframe.bar.handle(.escape) {
             return
         }

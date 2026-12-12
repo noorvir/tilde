@@ -161,15 +161,6 @@ final class HUDOnboarding {
         model.flow.offer(mayShow: controller?.hasRoomForOnboarding == true) != nil
     }
 
-    /// Esc ends a tour. False when none is on show.
-    func endTour() -> Bool {
-        guard model.flow.step != nil else {
-            return false
-        }
-        model.send(.skip)
-        return true
-    }
-
     /// Starts the offered release's tour. One with a page first opens it in Tilde's browser
     /// with Annotate on, so its first step can ask for a click on the page.
     func takeTour() {
@@ -179,17 +170,18 @@ final class HUDOnboarding {
         model.send(.takeTour)
     }
 
-    /// A tour on the HUD needs the HUD's root. One with a page, and the walkthrough, go
-    /// through a mode and a comment, and need only their session.
+    /// A tour ends only by Skip or at its end; what the user does in the session leaves it
+    /// at its step. A closed session takes it away, and its offer comes back with the next.
     private func interruptTourOutsideRoot() {
-        guard let release = model.flow.touring, let controller else {
-            return
-        }
-        let goesThroughModes = release.page != nil || model.flow.isWelcome
-        let hasRoom = goesThroughModes ? controller.session != nil : controller.hasRoomForOnboarding
-        if !hasRoom {
+        if model.flow.touring != nil, controller?.session == nil {
             model.send(.interrupt)
         }
+    }
+
+    /// A tour with a page, and the walkthrough, go through the modes and a note. Another
+    /// tour shows only on the HUD's root, and waits while the HUD shows something else.
+    private var showsOnRootOnly: Bool {
+        model.flow.touring?.page == nil && !model.flow.isWelcome
     }
 
     /// Record or Draw went on or off. On: the step that asked for it goes on. Off: the step
@@ -401,6 +393,8 @@ final class HUDOnboarding {
 
     /// Where the step's place in the browser is on screen; nil until the browser has it.
     private var pageTarget: NSRect?
+    /// The browser said that the step's place is not on screen.
+    private var isPageTargetMissing = false
     private var pageWatch: (anchor: BrowserAnchor, task: Task<Void, Never>)?
 
     /// While a step points into the browser, asks the browser where that place is, again and
@@ -413,6 +407,7 @@ final class HUDOnboarding {
         pageWatch?.task.cancel()
         pageWatch = nil
         pageTarget = nil
+        isPageTargetMissing = false
         guard let anchor else {
             return
         }
@@ -431,8 +426,9 @@ final class HUDOnboarding {
                     return
                 }
                 isFirst = false
-                if target != self.pageTarget {
+                if target != self.pageTarget || self.isPageTargetMissing != (target == nil) {
                     self.pageTarget = target
+                    self.isPageTargetMissing = target == nil
                     self.placeTour(beside: hud)
                 }
                 try? await Task.sleep(for: .milliseconds(200))
@@ -512,8 +508,20 @@ final class HUDOnboarding {
         guard !step.isEnd else {
             return nil
         }
-        if BrowserAnchor(rawValue: step.anchor) != nil {
-            return pageTarget
+        if showsOnRootOnly, controller?.hasRoomForOnboarding != true {
+            return nil
+        }
+        if let browserAnchor = BrowserAnchor(rawValue: step.anchor) {
+            if let pageTarget {
+                return pageTarget
+            }
+            // The place is not on the page, such as after the user went to another page: the
+            // coach mark is at the HUD, so its Skip and Next stay in reach. Not under a sheet
+            // of the browser, and not for the note's field, whose step gives way by itself.
+            let hasSheet = controller?.browser.window?.attachedSheet != nil
+            guard isPageTargetMissing, browserAnchor != .noteField, !hasSheet else {
+                return nil
+            }
         }
         guard let pill = anchors.frames[Anchor.hud.rawValue], let anchor = Anchor(rawValue: step.anchor) else {
             return nil

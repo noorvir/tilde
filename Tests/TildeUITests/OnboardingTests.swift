@@ -103,29 +103,33 @@ struct OnboardingTests {
 
     // MARK: - The tour
 
-    @Test func escEndsTheTourAndKeepsTheSession() {
+    /// Only Skip and the end end a tour: Esc does its own work, and the tour stays.
+    @Test func escLeavesTheTour() {
         show(.open(root))
         controller.onboarding.model.send(.takeTour)
-        #expect(controller.onboarding.model.flow.step != nil)
+        let step = controller.onboarding.model.flow.step?.number
 
         controller.escapePressed()
-        #expect(controller.onboarding.model.flow.phase == .idle)
-        #expect(controller.onboarding.model.seen.entries.map(\.reason) == [.toured])
-        #expect(controller.mode == .open(root))
-        #expect(controller.confirmation == nil)
+        #expect(controller.onboarding.model.flow.step?.number == step)
+        #expect(controller.onboarding.model.seen.entries.isEmpty)
     }
 
-    @Test func aModeTurnedOnDuringTheTourPutsTheOfferBack() async throws {
+    /// A mode turned on during a tour of the HUD's root leaves the tour at its step, and the
+    /// tour waits for the root.
+    @Test func aModeTurnedOnDuringTheTourLeavesItAtItsStep() async throws {
         show(.open(root))
         controller.onboarding.model.send(.takeTour)
+        controller.onboarding.model.send(.next)
+        let step = controller.onboarding.model.flow.step?.number
 
         show(.open(SessionFlow.Open()))
-        try await until { controller.onboarding.model.flow.step == nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(controller.onboarding.model.flow.step?.number == step)
         #expect(!controller.onboarding.showsOffer)
-        #expect(controller.onboarding.model.seen.entries.isEmpty)
+        #expect(controller.onboarding.coachMark(hudFrame: NSRect(x: 0, y: 0, width: 400, height: 80), bounds: NSRect(x: 0, y: 0, width: 1000, height: 800)) == nil)
 
         show(.open(root))
-        #expect(controller.onboarding.showsOffer)
+        #expect(controller.onboarding.model.flow.step?.number == step)
     }
 
     /// The content file's anchors are the HUD's, so every release in it can be offered, and
