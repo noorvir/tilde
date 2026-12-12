@@ -75,39 +75,65 @@ let pickerScript = #"""
   }
 
   // Tells Tilde that elements may have moved: on scroll, resize, DOM changes and in-page
-  // navigation (pushState, popstate). At most once per frame.
+  // navigation (pushState, popstate). When anchors were pushed via setAnchors(), resolves
+  // directly inside rAF and sends only changed rects in one IPC.
+  let trackedAnchors = null;
+  let lastSentRects = '';
   let notifyQueued = false;
-  function notify() {
+  let notifyNeedsFull = false;
+  let notifyFromScroll = false;
+  function queueNotify(full, fromScroll) {
+    if (full) notifyNeedsFull = true;
+    if (fromScroll) notifyFromScroll = true;
     if (notifyQueued) return;
     notifyQueued = true;
     requestAnimationFrame(() => {
       notifyQueued = false;
+      const fullRun = notifyNeedsFull;
+      const scrolled = notifyFromScroll;
+      notifyNeedsFull = false;
+      notifyFromScroll = false;
       const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tilde;
-      if (handler) handler.postMessage('changed');
+      if (!handler) return;
+      if (fullRun || trackedAnchors === null) {
+        handler.postMessage('changed');
+        return;
+      }
+      if (trackedAnchors.length > 0) {
+        const json = resolveAnchors(trackedAnchors);
+        if (json !== lastSentRects) {
+          lastSentRects = json;
+          handler.postMessage('rects:' + json);
+          return;
+        }
+      }
+      if (scrolled) handler.postMessage('scroll');
     });
   }
-  addEventListener('scroll', notify, { passive: true, capture: true });
-  addEventListener('resize', notify);
-  addEventListener('popstate', notify);
+  const notifyNav = () => queueNotify(true, false);
+  addEventListener('scroll', () => queueNotify(false, true), { passive: true, capture: true });
+  addEventListener('resize', () => queueNotify(false, false));
+  addEventListener('popstate', notifyNav);
   // Back to a page kept in memory: nothing else fires.
   addEventListener('pageshow', () => {
     // A frame asked for just before the page left never came.
     notifyQueued = false;
-    notify();
+    notifyNav();
   });
-  addEventListener('hashchange', notify);
+  addEventListener('hashchange', notifyNav);
   for (const name of ['pushState', 'replaceState']) {
     const original = history[name];
     history[name] = function (...args) {
       const result = original.apply(this, args);
-      notify();
+      notifyNav();
       return result;
     };
   }
   let mutationTimer = null;
   new MutationObserver(() => {
+    if (trackedAnchors !== null && trackedAnchors.length === 0) return;
     clearTimeout(mutationTimer);
-    mutationTimer = setTimeout(notify, 150);
+    mutationTimer = setTimeout(() => queueNotify(false, false), 150);
   }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
 
   const textOf = (element) => (element.innerText || element.textContent || '').trim();
@@ -142,7 +168,7 @@ let pickerScript = #"""
       bottom = Math.min(bottom, clip.bottom);
     }
     // Below a sticky header or a fixed bar that covers the top of it.
-    if (right > left && bottom > top) {
+    if (right > left && bottom > top && top >= 0 && top < window.innerHeight && right > 0 && left < window.innerWidth) {
       const cover = document.elementFromPoint((left + right) / 2, top + 1);
       for (let node = cover; node && node !== document.body; node = node.parentElement) {
         const position = getComputedStyle(node).position;
@@ -155,32 +181,44 @@ let pickerScript = #"""
     return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
   }
 
+  function resolveAnchors(anchors) {
+    const result = {};
+    for (const anchor of anchors) {
+      let element = null;
+      if (anchor.selector) {
+        try { element = document.querySelector(anchor.selector); } catch (error) { element = null; }
+        if (element && anchor.text && !textOf(element).startsWith(anchor.text.slice(0, 60))) element = null;
+        if (!element && anchor.text) element = findByText(anchor.text);
+      }
+      if (element) {
+        result[anchor.id] = visibleRect(element.getBoundingClientRect(), element.parentElement);
+      } else if (!anchor.selector) {
+        const r = anchor.rect;
+        let panel = null;
+        try { panel = anchor.scroller ? document.querySelector(anchor.scroller) : null; } catch (error) { panel = null; }
+        const movedX = panel ? panel.scrollLeft - anchor.scrollerX : 0;
+        const movedY = panel ? panel.scrollTop - anchor.scrollerY : 0;
+        result[anchor.id] = visibleRect({ x: r.x - scrollX - movedX, y: r.y - scrollY - movedY, width: r.width, height: r.height }, panel);
+      } else {
+        result[anchor.id] = null;
+      }
+    }
+    return JSON.stringify(result);
+  }
+
   window.__tilde = {
     /// Viewport rects for anchors: the selector first (if its text still matches), then the
     /// text, then a region's document rect. null when the element is not on the page.
     resolve(anchors) {
-      const result = {};
-      for (const anchor of anchors) {
-        let element = null;
-        if (anchor.selector) {
-          try { element = document.querySelector(anchor.selector); } catch (error) { element = null; }
-          if (element && anchor.text && !textOf(element).startsWith(anchor.text.slice(0, 60))) element = null;
-          if (!element && anchor.text) element = findByText(anchor.text);
-        }
-        if (element) {
-          result[anchor.id] = visibleRect(element.getBoundingClientRect(), element.parentElement);
-        } else if (!anchor.selector) {
-          const r = anchor.rect;
-          let panel = null;
-          try { panel = anchor.scroller ? document.querySelector(anchor.scroller) : null; } catch (error) { panel = null; }
-          const movedX = panel ? panel.scrollLeft - anchor.scrollerX : 0;
-          const movedY = panel ? panel.scrollTop - anchor.scrollerY : 0;
-          result[anchor.id] = visibleRect({ x: r.x - scrollX - movedX, y: r.y - scrollY - movedY, width: r.width, height: r.height }, panel);
-        } else {
-          result[anchor.id] = null;
-        }
-      }
-      return JSON.stringify(result);
+      return resolveAnchors(anchors);
+    },
+
+    /// Stores the page's active anchors so scroll frames resolve and push rects in one IPC.
+    setAnchors(anchors) {
+      trackedAnchors = anchors || [];
+      const json = resolveAnchors(trackedAnchors);
+      lastSentRects = json;
+      return json;
     },
 
     scroll() {

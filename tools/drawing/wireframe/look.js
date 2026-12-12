@@ -38,7 +38,7 @@ function node(name, attributes = {}) {
 }
 
 export const lookLayer = node("svg", { id: "tilde-look", "aria-hidden": "true" });
-lookLayer.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:3;overflow:visible";
+lookLayer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:3;overflow:visible;display:none";
 // Hatched's lines, in each colour: #tilde-hatch-blue, -teal and -orange.
 const definitions = node("defs");
 for (const { name, main } of Object.values(palettes)) {
@@ -207,7 +207,62 @@ export function drawLook() {
     tops.replaceChildren(...next.map((entry) => entry.top));
   }
   shown = next;
+  sizeLookLayer(components);
   postUnder(components);
+}
+
+let lastLookBounds = "";
+
+// Sizes the SVG tightly to its components so WebKit does not allocate a full-screen Retina tile
+// grid when Draw mode is active or only a few wireframe components exist.
+function sizeLookLayer(components) {
+  if (!components.length) {
+    if (lastLookBounds !== "none") {
+      lastLookBounds = "none";
+      lookLayer.style.display = "none";
+    }
+    return;
+  }
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (let i = 0; i < components.length; i++) {
+    const { kind, rect, data, tag } = components[i];
+    let x0 = rect.x;
+    let y0 = kind === "text" ? rect.y : Math.min(rect.y, tagTop(rect));
+    let x1 = rect.x + rect.width;
+    let y1 = rect.y + rect.height;
+    if (kind !== "text" && tag.isShown) {
+      x1 = Math.max(x1, rect.x + widthOf(tag));
+    }
+    if (data.text) {
+      if (kind === "text") {
+        x1 = Math.max(x1, rect.x + textWidth(data.text) + 8);
+      } else {
+        const box = textBox(rect);
+        x0 = Math.min(x0, box.x);
+        x1 = Math.max(x1, box.x + box.width);
+        y0 = Math.min(y0, box.y);
+        y1 = Math.max(y1, box.y + box.height);
+      }
+    }
+    if (x0 < minX) minX = x0;
+    if (y0 < minY) minY = y0;
+    if (x1 > maxX) maxX = x1;
+    if (y1 > maxY) maxY = y1;
+  }
+  const pad = 16;
+  const bx = Math.floor(minX - pad);
+  const by = Math.floor(minY - pad);
+  const bw = Math.max(1, Math.ceil(maxX + pad) - bx);
+  const bh = Math.max(1, Math.ceil(maxY + pad) - by);
+  const key = `${bx},${by},${bw},${bh}`;
+  if (key === lastLookBounds) return;
+  lastLookBounds = key;
+  lookLayer.style.display = "";
+  lookLayer.style.left = `${bx}px`;
+  lookLayer.style.top = `${by}px`;
+  lookLayer.style.width = `${bw}px`;
+  lookLayer.style.height = `${bh}px`;
+  lookLayer.setAttribute("viewBox", `${bx} ${by} ${bw} ${bh}`);
 }
 
 // Whether `outer` holds all of `inner` and is larger: `inner` is a part of it.

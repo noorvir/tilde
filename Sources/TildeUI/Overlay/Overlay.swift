@@ -216,15 +216,20 @@ final class OverlayView: NSView {
         guard handCursorTimer == nil else {
             return
         }
-        handCursorTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
-                guard let self, self.window?.isVisible == true, (self.window as? OverlayWindow)?.takesInput == true else {
+                guard let self, self.window?.isVisible == true, (self.window as? OverlayWindow)?.takesInput == true,
+                      self.controller.tracker.label(at: NSEvent.mouseLocation.flipped) != nil
+                else {
                     timer.invalidate()
+                    self?.handCursorTimer = nil
                     return
                 }
                 NSCursor.pointingHand.set()
             }
         }
+        timer.tolerance = 0.05
+        handCursorTimer = timer
     }
 
     // MARK: - Events

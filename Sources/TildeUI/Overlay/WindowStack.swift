@@ -39,11 +39,13 @@ final class WindowStack {
             return
         }
         windows = Self.read(browserWindow: browserWindow(), tildeWindows: Self.tildeWindows, screenFrames: Self.screenFrames, overlayLevel: Self.overlayLevel)
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        let scheduled = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refresh()
             }
         }
+        scheduled.tolerance = 0.2
+        timer = scheduled
         activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refresh()

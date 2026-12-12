@@ -60,9 +60,9 @@ final class NoteTracker: ObservableObject {
     /// When each lost element is searched for next, and how long the last wait was.
     private var searches: [Draft.ID: (next: Date, delay: TimeInterval)] = [:]
     private var trackingTimer: Timer?
+    private var trackingInterval: TimeInterval = 0
     private var isTracking = false
     private var lastTrackingActivity = Date()
-    private var lastTrackingRun = Date.distantPast
     private let trackingQueue = DispatchQueue(label: "tilde.tracking")
     private var visibilities: [Draft.ID: NoteVisibility] = [:]
     private var contentTimer: Timer?
@@ -72,6 +72,7 @@ final class NoteTracker: ObservableObject {
     /// Something that can change a note's content happened since the last round of checks.
     private var isChanged = true
     private var lastRound = Date.distantPast
+    private var lastQuietScreenshot = Date.distantPast
 
     init(windows: WindowStack, browser: BrowserController) {
         self.windows = windows
@@ -90,6 +91,9 @@ final class NoteTracker: ObservableObject {
     func somethingChanged() {
         isChanged = true
         lastTrackingActivity = Date()
+        if trackingTimer != nil, trackingInterval > 0.25 {
+            scheduleTrackingTimer(interval: 0.2)
+        }
     }
 
     /// A page scrolled under the pointer: the notes on it moved, and a lost element may be in
@@ -98,6 +102,9 @@ final class NoteTracker: ObservableObject {
         isChanged = true
         lastTrackingActivity = Date()
         searches = [:]
+        if trackingTimer != nil, trackingInterval > 0.25 {
+            scheduleTrackingTimer(interval: 0.2)
+        }
         guard isFollowing else {
             return
         }
@@ -111,6 +118,9 @@ final class NoteTracker: ObservableObject {
         isChanged = true
         lastTrackingActivity = Date()
         searches = [:]
+        if trackingTimer != nil, trackingInterval > 0.25 {
+            scheduleTrackingTimer(interval: 0.2)
+        }
         refreshTracking()
     }
 
@@ -124,6 +134,7 @@ final class NoteTracker: ObservableObject {
         generation += 1
         trackingTimer?.invalidate()
         trackingTimer = nil
+        trackingInterval = 0
         isTracking = false
         elements = [:]
         frames = [:]
@@ -136,6 +147,7 @@ final class NoteTracker: ObservableObject {
         isCheckingContent = false
         isChanged = false
         lastRound = .distantPast
+        lastQuietScreenshot = .distantPast
         visibilities = [:]
         contentGone = []
         windowCovers = [:]
@@ -268,26 +280,33 @@ final class NoteTracker: ObservableObject {
 
     // MARK: - Following elements in other apps
 
-    /// Reads tracked elements five times a second, besides after scrolls and window moves.
+    /// Reads tracked elements five times a second while active, stepping down to 1 Hz when idle.
     private func startTracking() {
         guard trackingTimer == nil else {
             return
         }
         lastTrackingActivity = Date()
-        trackingTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+        scheduleTrackingTimer(interval: 0.2)
+        refreshTracking()
+    }
+
+    private func scheduleTrackingTimer(interval: TimeInterval) {
+        trackingTimer?.invalidate()
+        trackingInterval = interval
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.trackingTick()
             }
         }
-        refreshTracking()
+        timer.tolerance = interval >= 1 ? 0.2 : 0.04
+        trackingTimer = timer
     }
 
-    /// Runs at 5 Hz while scrolling or moving, stepping down to 1 Hz when idle to save AX IPCs.
+    /// Runs at 5 Hz while scrolling or moving, rescheduling the timer to 1 Hz when idle so the runloop sleeps.
     private func trackingTick() {
-        let now = Date()
-        let isIdle = now.timeIntervalSince(lastTrackingActivity) > 2 && elementsToFindAgain.isEmpty
-        if isIdle, now.timeIntervalSince(lastTrackingRun) < 0.95 {
-            return
+        let isIdle = Date().timeIntervalSince(lastTrackingActivity) > 2 && elementsToFindAgain.isEmpty
+        if isIdle, trackingInterval < 0.9 {
+            scheduleTrackingTimer(interval: 1.0)
         }
         refreshTracking()
     }
@@ -302,7 +321,6 @@ final class NoteTracker: ObservableObject {
             return
         }
         isTracking = true
-        lastTrackingRun = Date()
         let runGen = generation
         let notesByID = Dictionary(uniqueKeysWithValues: notes.map { ($0.id, $0) })
         // A note off its page stays with its page: another page's look-alike is not its element.
@@ -424,15 +442,20 @@ final class NoteTracker: ObservableObject {
         return sinceLastRound >= quietInterval - 0.05
     }
 
+    /// Safety-net interval for screenshot-checking AX-confirmed native notes when completely idle.
+    nonisolated static let quietScreenshotInterval: TimeInterval = 5
+
     private func startContentChecks() {
         guard contentTimer == nil else {
             return
         }
-        contentTimer = Timer.scheduledTimer(withTimeInterval: Self.checkInterval, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: Self.checkInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.checkContent()
             }
         }
+        timer.tolerance = 0.1
+        contentTimer = timer
     }
 
     private func checkContent() {
@@ -454,25 +477,32 @@ final class NoteTracker: ObservableObject {
         let isAnyNoteShown = notes.contains { note in
             frame(of: note) != nil && !(note.sourceWindow.map(hiddenWindows.contains) ?? false)
         }
+        let now = Date()
+        let wasChanged = isChanged
         let runs = Self.runsRound(
-            isChanged: isChanged, isSettling: isSettling, sinceLastRound: Date().timeIntervalSince(lastRound), isPaused: isPaused, isAnyNoteShown: isAnyNoteShown
+            isChanged: wasChanged, isSettling: isSettling, sinceLastRound: now.timeIntervalSince(lastRound), isPaused: isPaused, isAnyNoteShown: isAnyNoteShown
         )
         guard !checks.isEmpty, runs else {
             return
         }
+        let allowConfirmedScreenshots = wasChanged || isSettling || now.timeIntervalSince(lastQuietScreenshot) >= Self.quietScreenshotInterval
         isChanged = false
-        lastRound = Date()
+        lastRound = now
+        if allowConfirmedScreenshots {
+            lastQuietScreenshot = now
+        }
         isCheckingContent = true
         let runGen = generation
         Task { [weak self] in
-            let similarities = await Self.similarities(of: checks)
+            let similarities = await Self.similarities(of: checks, allowConfirmedScreenshots: allowConfirmedScreenshots)
             self?.applyContentChecks(similarities, generation: runGen)
         }
     }
 
     /// One round: for each window, one read of its page and one screenshot of the notes that
-    /// the page cannot decide.
-    nonisolated private static func similarities(of checks: [ContentCheck]) async -> [Draft.ID: Double] {
+    /// the page cannot decide. During idle ticks with no input or window change, windows whose
+    /// notes are all AX-confirmed skip redundant ScreenCaptureKit screenshots until the safety-net interval.
+    nonisolated private static func similarities(of checks: [ContentCheck], allowConfirmedScreenshots: Bool) async -> [Draft.ID: Double] {
         var similarities: [Draft.ID: Double] = [:]
         for (window, checks) in Dictionary(grouping: checks, by: \.window) {
             var page: PageIdentity?
@@ -488,6 +518,9 @@ final class NoteTracker: ObservableObject {
                 }
             }
             guard !byPicture.isEmpty else {
+                continue
+            }
+            if !allowConfirmedScreenshots, byPicture.allSatisfy(\.check.isElementConfirmed) {
                 continue
             }
             let current = await NoteFingerprint.capture(window: CGWindowID(window), areas: byPicture.map(\.check.frame), windowFrame: checks[0].windowFrame)

@@ -8,8 +8,12 @@ import WebKit
 /// All use the default persistent website data store, so logins survive restarts.
 @MainActor
 final class BrowserPages: NSObject, WKUIDelegate, WKNavigationDelegate {
-    /// The page script of a tab said that its page changed.
+    /// The page script of a tab said that its page navigated or needs a full anchor sync.
     var onChange: (BrowserTabs.ID) -> Void = { _ in }
+    /// The page scrolled or mutated and pushed resolved anchor rects JSON directly.
+    var onRects: (BrowserTabs.ID, String) -> Void = { _, _ in }
+    /// The page scrolled with no anchor rect changes.
+    var onScroll: (BrowserTabs.ID) -> Void = { _ in }
     /// A tab's title or address changed.
     var onTitleChange: () -> Void = {}
     /// A page asks for a tab right of its own, in front or behind it. Returns the view that
@@ -125,8 +129,15 @@ final class BrowserPages: NSObject, WKUIDelegate, WKNavigationDelegate {
             WKUserScript(source: pickerScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         )
         let messages = PageMessages()
-        messages.onChange = { [weak self] webView in
-            if let self, let id = self.id(of: webView) {
+        messages.onMessage = { [weak self] webView, body in
+            guard let self, let id = self.id(of: webView) else {
+                return
+            }
+            if body.hasPrefix("rects:") {
+                self.onRects(id, String(body.dropFirst(6)))
+            } else if body == "scroll" {
+                self.onScroll(id)
+            } else {
                 self.onChange(id)
             }
         }
@@ -168,11 +179,12 @@ final class BrowserPages: NSObject, WKUIDelegate, WKNavigationDelegate {
 /// Receives the page script's "changed" messages. A separate object, because the user
 /// content controller keeps its handlers strongly.
 private final class PageMessages: NSObject, WKScriptMessageHandler {
-    var onChange: @MainActor (WKWebView?) -> Void = { _ in }
+    var onMessage: @MainActor (WKWebView?, String) -> Void = { _, _ in }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let body = message.body as? String ?? "changed"
         MainActor.assumeIsolated {
-            onChange(message.webView)
+            onMessage(message.webView, body)
         }
     }
 }
