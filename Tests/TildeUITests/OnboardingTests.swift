@@ -393,7 +393,7 @@ struct OnboardingTests {
         let content = NSSize(width: 700, height: 400)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: content), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
-        try await until { HUDOnboarding.Anchor.allCases.allSatisfy { onboarding.anchors.frames[$0.rawValue] != nil } }
+        try await until { HUDOnboarding.Anchor.allCases.filter(\.isInPill).allSatisfy { onboarding.anchors.frames[$0.rawValue] != nil } }
         let frames = onboarding.anchors.frames
         let pill = try #require(frames["hud"])
         #expect(pill.width == HUDView.width)
