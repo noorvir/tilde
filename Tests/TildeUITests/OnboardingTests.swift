@@ -200,7 +200,7 @@ struct OnboardingTests {
         onboarding.takeTour()
         #expect(controller.browser.window?.isVisible == true)
         #expect(controller.pauses.isEmpty)
-        #expect(onboarding.model.flow.step?.count == 8)
+        #expect(onboarding.model.flow.step?.count == 9)
         let steps = try #require(OnboardingContent.bundled?.welcome).steps
         #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "recordStart", "draw", "drawBar", "hud", "hud", "hud"])
         // Each step has Next.
@@ -278,7 +278,7 @@ struct OnboardingTests {
         #expect(onboarding.hidesTourForInactiveSession)
 
         show(.open(root))
-        for _ in 3..<8 {
+        for _ in 3..<9 {
             onboarding.model.send(.next)
         }
         #expect(onboarding.model.flow.step?.step.advance == HUDOnboarding.Action.sessionActive.rawValue)
