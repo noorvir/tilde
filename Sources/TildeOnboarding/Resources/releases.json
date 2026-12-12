@@ -20,6 +20,12 @@
         "waits": true
       },
       {
+        "anchor": "noteField",
+        "title": "Write a note and press Return",
+        "advance": "noteSaved",
+        "waits": true
+      },
+      {
         "anchor": "record",
         "title": "Click Record or press {recordShortcut}",
         "advance": "recordOpened"

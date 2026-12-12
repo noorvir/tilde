@@ -438,7 +438,10 @@ final class HUDOnboarding {
         }
 
         let size = NSHostingView(rootView: view(CoachMarkShape.Arrow(edge: .top, x: 0))).fittingSize
-        let placement = CoachMarkPlacement(size: size, pointingAt: target, in: bounds)
+        // Over a note's field, so the coach mark is clear of what the user types and of the
+        // field's keys under it.
+        let isOverField = shown.anchor == BrowserAnchor.noteField.rawValue
+        let placement = CoachMarkPlacement(size: size, pointingAt: target, in: bounds, prefersAbove: isOverField)
         // The shadow has room on every side but the arrow's, where the panel would cover the
         // HUD and take its clicks.
         let shadow = Self.shadowRoom
@@ -674,13 +677,13 @@ private struct PulseDot: View {
     var body: some View {
         Circle()
             .fill(.green)
-            .frame(width: 10, height: 10)
-            .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5))
+            .frame(width: 14, height: 14)
+            .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 2))
             .background {
                 if !reduceMotion {
                     Circle()
-                        .stroke(.green, lineWidth: 2)
-                        .scaleEffect(isPulsing ? 3 : 1)
+                        .stroke(.green, lineWidth: 3)
+                        .scaleEffect(isPulsing ? 1.9 : 1)
                         .opacity(isPulsing ? 0 : 0.9)
                         .animation(.easeOut(duration: 1.4).repeatForever(autoreverses: false), value: isPulsing)
                 }
