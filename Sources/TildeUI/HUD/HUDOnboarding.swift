@@ -350,7 +350,10 @@ final class HUDOnboarding {
         placedStackHeight = stackHeight
         let isNote = model.flow.step?.step.anchor == BrowserAnchor.noteField.rawValue
         let reference = isNote ? controller?.commentBox.window : hud
-        panel.show(coachMark.view, frame: coachMark.frame, below: reference)
+        panel.show(coachMark.view, frame: coachMark.frame, cardFrame: coachMark.placement.frame, below: reference)
+        if panel.containsChrome(NSEvent.mouseLocation) {
+            controller?.mouseMoved(to: NSEvent.mouseLocation.flipped)
+        }
         if let point = clickPoint(hudFrame: hud.frame) {
             pulse.show(at: point)
         } else {
@@ -901,8 +904,9 @@ extension View {
 /// The panel of a tour's coach mark.
 /// No `FloatingPanel`, as the HUD is none: a step that is about the inactive session stays
 /// on screen, and in use, while the session is inactive.
-private final class TourPanel: NSPanel {
+private final class TourPanel: NSPanel, TildeChromeWindow {
     private let hosting = FirstMouseHostingView(rootView: AnyView(EmptyView()))
+    private var cardFrame: NSRect = .zero
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -918,7 +922,12 @@ private final class TourPanel: NSPanel {
         contentView = hosting
     }
 
-    func show(_ view: AnyView, frame: NSRect, below reference: NSWindow? = nil) {
+    func containsChrome(_ point: NSPoint) -> Bool {
+        cardFrame.contains(point)
+    }
+
+    func show(_ view: AnyView, frame: NSRect, cardFrame: NSRect, below reference: NSWindow? = nil) {
+        self.cardFrame = cardFrame
         hosting.rootView = view
         setFrame(frame, display: true)
         if let reference, reference.isVisible, reference.windowNumber > 0 {
@@ -926,6 +935,11 @@ private final class TourPanel: NSPanel {
         } else {
             orderFrontRegardless()
         }
+    }
+
+    override func orderOut(_ sender: Any?) {
+        cardFrame = .zero
+        super.orderOut(sender)
     }
 }
 

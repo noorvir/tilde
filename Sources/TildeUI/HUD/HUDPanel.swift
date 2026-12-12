@@ -41,7 +41,8 @@ final class HUDPanel {
         hosting = FirstMouseHostingView(rootView: HUDView(controller: controller))
         hosting.sizingOptions = []
         // Not key: clicks on the HUD leave keyboard focus with the overlay for Esc and ⌘↩.
-        window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let panel = HUDChromePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        window = panel
         window.level = .screenSaver
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.backgroundColor = .clear
@@ -89,6 +90,7 @@ final class HUDPanel {
         snapDrag.moved = { [weak self] ended in
             self?.pillMoved(ended: ended)
         }
+        panel.containsPoint = { [weak self] point in self?.contains(point) ?? false }
         controller.onboarding.showTours(beside: window)
     }
 
@@ -277,5 +279,13 @@ final class HUDPanel {
     /// coordinates.
     static func screenRect(ofContent content: CGRect, inWindow frame: NSRect) -> NSRect {
         NSRect(x: frame.minX + content.minX, y: frame.maxY - content.maxY, width: content.width, height: content.height)
+    }
+}
+
+private final class HUDChromePanel: NSPanel, TildeChromeWindow {
+    var containsPoint: (NSPoint) -> Bool = { _ in false }
+
+    func containsChrome(_ point: NSPoint) -> Bool {
+        containsPoint(point)
     }
 }

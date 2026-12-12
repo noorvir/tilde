@@ -5,6 +5,14 @@ import Carbon.HIToolbox
 /// only closes the notes list starts no note or drawing.
 protocol AnnotationSurface: NSWindow {}
 
+/// A Tilde UI window whose interactive chrome is smaller than its full window frame (due to
+/// transparent shadow or layout room). Every other visible, mouse-interactive Tilde window
+/// except `AnnotationSurface` and Tilde Browser blocks annotation across its entire frame.
+@MainActor
+protocol TildeChromeWindow: NSWindow {
+    func containsChrome(_ point: NSPoint) -> Bool
+}
+
 /// Borderless panel that can take keyboard focus without activating other windows.
 ///
 /// While one of its text views has the keyboard, Tilde is the app in front, as with any text

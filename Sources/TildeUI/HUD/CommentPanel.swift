@@ -10,7 +10,7 @@ final class CommentPanel {
 
     init(controller: AnnotationController) {
         self.controller = controller
-        window = FloatingPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        window = CommentCardPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         window.level = .screenSaver
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         window.backgroundColor = .clear
@@ -84,6 +84,12 @@ final class CommentPanel {
     func close() {
         window.orderOut(nil)
         window.contentView = nil
+    }
+}
+
+private final class CommentCardPanel: FloatingPanel, TildeChromeWindow {
+    func containsChrome(_ point: NSPoint) -> Bool {
+        frame.insetBy(dx: CommentView.shadowRoom, dy: CommentView.shadowRoom).contains(point)
     }
 }
 
