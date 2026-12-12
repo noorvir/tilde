@@ -6,15 +6,11 @@ import TildeInstaller
 enum Permission {
     case screenRecording, accessibility
 
-    var reading: PermissionStep.Reading {
+    /// Tilde has it. macOS gives Screen Recording to a process from its start only.
+    var isAllowed: Bool {
         switch self {
-        case .accessibility:
-            return AXIsProcessTrusted() ? .allowed : .off
-        case .screenRecording:
-            if ScreenCapture.isAllowed {
-                return .allowed
-            }
-            return ScreenCapture.isSwitchedOn ? .on : .off
+        case .screenRecording: ScreenCapture.isAllowed
+        case .accessibility: AXIsProcessTrusted()
         }
     }
 
@@ -151,7 +147,9 @@ final class SetupModel: ObservableObject {
     let setup: AgentSetup
     /// The start shortcut as key caps, such as "⌃⌃".
     let startShortcut: () -> String
-    private let read: (Permission) -> PermissionStep.Reading
+    private let read: (Permission) -> Bool
+    /// Whether Screen Recording is on in System Settings now: `ScreenCapture.isSwitchedOn`.
+    private let isSwitchedOn: () async -> Bool
     /// Shows the question of macOS or the list in System Settings: `Permission.show`.
     private let request: (Permission, _ again: Bool) -> Void
     private let defaults: UserDefaults
@@ -163,25 +161,43 @@ final class SetupModel: ObservableObject {
 
     init(
         setup: AgentSetup, startShortcut: @escaping () -> String,
-        defaults: UserDefaults, read: @escaping (Permission) -> PermissionStep.Reading = \.reading,
+        defaults: UserDefaults, read: @escaping (Permission) -> Bool = \.isAllowed,
+        isSwitchedOn: @escaping () async -> Bool = ScreenCapture.isSwitchedOn,
         request: @escaping (Permission, Bool) -> Void = { permission, again in permission.show(again: again) },
         onResult: @escaping (InstallResult) -> Void = { _ in }, onRestart: @escaping () -> Void = {}, onStart: @escaping () -> Void = {}
     ) {
         self.setup = setup
         self.startShortcut = startShortcut
         self.read = read
+        self.isSwitchedOn = isSwitchedOn
         self.request = request
         self.defaults = defaults
         self.onResult = onResult
         self.onRestart = onRestart
         self.onStart = onStart
-        refresh()
+        // The rows of the permissions that Tilde has are done from the first frame.
+        for permission in [Permission.accessibility, .screenRecording] where read(permission) {
+            send(.read(.allowed), to: permission)
+        }
     }
 
     /// Reads the permissions again: macOS does not say when the user changes one.
-    func refresh() {
-        send(.read(read(.accessibility)), to: .accessibility)
-        send(.read(read(.screenRecording)), to: .screenRecording)
+    func refresh() async {
+        send(.read(read(.accessibility) ? .allowed : .off), to: .accessibility)
+        send(.read(await screenRecordingReading()), to: .screenRecording)
+    }
+
+    private func screenRecordingReading() async -> PermissionStep.Reading {
+        if read(.screenRecording) {
+            return .allowed
+        }
+        // ScreenCaptureKit only after the question of macOS: before it, the call can show
+        // the question itself.
+        let hasAsked = defaults.stringArray(forKey: Self.askedKey)?.contains(String(describing: Permission.screenRecording)) == true
+        guard hasAsked, await isSwitchedOn() else {
+            return .off
+        }
+        return .on
     }
 
     var accessibility: SetupState {
@@ -301,7 +317,7 @@ struct SetupView: View {
         .task {
             await setup.load()
             while !Task.isCancelled {
-                model.refresh()
+                await model.refresh()
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -356,7 +372,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     func show() {
         let window = self.window ?? makeWindow()
         self.window = window
-        model.refresh()
+        Task { await model.refresh() }
         NSApp.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()

@@ -60,13 +60,16 @@ enum Surfaces {
 
         case .setup:
             let setup = state.setup!
-            let model = SetupModel(setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, defaults: MemoryDefaults(), read: { permission in
-                switch permission {
-                case .accessibility: setup.accessibility ? .allowed : .off
-                // On in System Settings, so the row offers the restart.
-                case .screenRecording: setup.asked ? .on : .off
-                }
-            })
+            let defaults = MemoryDefaults()
+            if setup.asked {
+                defaults.set([String(describing: Permission.screenRecording)], forKey: SetupModel.askedKey)
+            }
+            // Asked for and on in System Settings: the row offers the restart.
+            let model = SetupModel(
+                setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, defaults: defaults,
+                read: { $0 == .accessibility && setup.accessibility }, isSwitchedOn: { setup.asked }
+            )
+            await model.refresh()
             return try await hosted(SetupView(model: model, icon: Fixtures.appIcon), size: size)
 
         case .canvas:

@@ -17,7 +17,8 @@ struct SetupTests {
     private func model(_ calls: Calls) throws -> SetupModel {
         SetupModel(
             setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, defaults: calls.defaults,
-            read: { calls.readings[$0] ?? .off },
+            read: { calls.readings[$0] == .allowed },
+            isSwitchedOn: { calls.readings[.screenRecording] == .on },
             request: { permission, again in
                 calls.requested.append(permission)
                 calls.again.append(again)
@@ -27,7 +28,7 @@ struct SetupTests {
     }
 
     /// Nothing is asked of macOS until the user presses a row's button.
-    @Test func eachPermissionIsAskedForByItsButtonOnly() throws {
+    @Test func eachPermissionIsAskedForByItsButtonOnly() async throws {
         let calls = Calls()
         let model = try model(calls)
         #expect(model.accessibility == .action("Grant"))
@@ -42,13 +43,13 @@ struct SetupTests {
         try self.model(calls).grantAccessibility()
         #expect(calls.again == [false, true])
         calls.readings = [.accessibility: .allowed]
-        model.refresh()
+        await model.refresh()
         #expect(model.accessibility == .ok)
     }
 
     /// macOS gives Screen Recording from the app's next start. The row waits with a spinner
     /// until the user turns it on in System Settings; only then its button restarts Tilde.
-    @Test func screenRecordingOffersTheRestartWhenItIsOn() throws {
+    @Test func screenRecordingOffersTheRestartWhenItIsOn() async throws {
         let calls = Calls()
         let model = try model(calls)
         model.grantScreenRecording()
@@ -62,13 +63,13 @@ struct SetupTests {
         #expect(calls.restarts == 0)
 
         calls.readings = [.screenRecording: .on]
-        model.refresh()
+        await model.refresh()
         #expect(model.screenRecording == .action("Restart"))
         model.grantScreenRecording()
         #expect(calls.restarts == 1)
 
         calls.readings = [.screenRecording: .allowed]
-        model.refresh()
+        await model.refresh()
         #expect(model.screenRecording == .ok)
     }
 

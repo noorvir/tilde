@@ -10,19 +10,10 @@ enum ScreenCapture {
     }
 
     /// Whether Screen Recording is on for Tilde in System Settings now. `isAllowed` stays
-    /// false until the next start of Tilde; this changes with the switch. macOS gives the
-    /// names of other apps' windows only with the permission. Shows no question.
-    static var isSwitchedOn: Bool {
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        let own = ProcessInfo.processInfo.processIdentifier
-        return windows.contains { window in
-            let owner = window[kCGWindowOwnerPID as String] as? Int32
-            let layer = window[kCGWindowLayer as String] as? Int
-            let name = window[kCGWindowName as String] as? String ?? ""
-            // Only apps' normal windows: the Dock, the window server and Stage Manager name
-            // their windows for every app.
-            return owner != own && layer == 0 && !name.isEmpty
-        }
+    /// false until the next start of Tilde; ScreenCaptureKit follows the switch. Can show
+    /// the question of macOS when Tilde has not asked for the permission yet.
+    static func isSwitchedOn() async -> Bool {
+        (try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)) != nil
     }
 
     /// A filter of the display that `frame`, a window's frame in Quartz coordinates, is most
