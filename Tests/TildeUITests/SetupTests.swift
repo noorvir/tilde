@@ -9,7 +9,7 @@ struct SetupTests {
         var requested: [Permission] = []
         var again: [Bool] = []
         let defaults = MemoryDefaults()
-        var allowed: Set<Permission> = []
+        var readings: [Permission: PermissionStep.Reading] = [:]
         var restarts = 0
         var starts = 0
     }
@@ -17,7 +17,7 @@ struct SetupTests {
     private func model(_ calls: Calls) throws -> SetupModel {
         SetupModel(
             setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, defaults: calls.defaults,
-            read: { calls.allowed.contains($0) },
+            read: { calls.readings[$0] ?? .off },
             request: { permission, again in
                 calls.requested.append(permission)
                 calls.again.append(again)
@@ -41,32 +41,39 @@ struct SetupTests {
         #expect(calls.again == [false])
         try self.model(calls).grantAccessibility()
         #expect(calls.again == [false, true])
-        calls.allowed = [.accessibility]
+        calls.readings = [.accessibility: .allowed]
         model.refresh()
         #expect(model.accessibility == .ok)
     }
 
-    /// macOS gives Screen Recording from the app's next start: after the question, the
-    /// row's button restarts Tilde.
-    @Test func screenRecordingOffersTheRestartAfterItsQuestion() throws {
+    /// macOS gives Screen Recording from the app's next start. The row waits with a spinner
+    /// until the user turns it on in System Settings; only then its button restarts Tilde.
+    @Test func screenRecordingOffersTheRestartWhenItIsOn() throws {
         let calls = Calls()
         let model = try model(calls)
         model.grantScreenRecording()
         #expect(calls.requested == [.screenRecording])
-        #expect(model.screenRecording == .action("Restart"))
+        #expect(model.screenRecording == .working("Grant"))
+
+        // A press while it waits shows the list again, for a user who closed it.
+        model.grantScreenRecording()
+        #expect(calls.requested == [.screenRecording, .screenRecording])
+        #expect(calls.again == [false, true])
         #expect(calls.restarts == 0)
 
+        calls.readings = [.screenRecording: .on]
+        model.refresh()
+        #expect(model.screenRecording == .action("Restart"))
         model.grantScreenRecording()
-        #expect(calls.requested == [.screenRecording])
         #expect(calls.restarts == 1)
 
-        calls.allowed = [.screenRecording]
+        calls.readings = [.screenRecording: .allowed]
         model.refresh()
         #expect(model.screenRecording == .ok)
     }
 
     /// A restart under the question of macOS leaves the row at its start, and the button
-    /// asks macOS again: the row never offers a restart for a permission nobody asked for.
+    /// asks macOS again: the row never offers a restart for a permission that is off.
     @Test func aRestartBeforeTheAnswerStartsTheRowAgain() throws {
         let calls = Calls()
         try model(calls).grantScreenRecording()
@@ -81,25 +88,30 @@ struct SetupTests {
 
     /// Every state has a result for every event.
     @Test func aPermissionStepHasNoDeadEnd() {
-        var step = PermissionStep(needsRestart: true)
-        #expect(step.handle(.read(isAllowed: false)) == nil)
+        var step = PermissionStep()
+        #expect(step.handle(.read(.off)) == nil)
         #expect(step.state == .missing)
         #expect(step.handle(.press) == .request)
         #expect(step.state == .asked)
-        #expect(step.handle(.read(isAllowed: false)) == nil)
-        #expect(step.handle(.press) == .restart)
+        #expect(step.handle(.read(.off)) == nil)
+        #expect(step.handle(.press) == .request)
         #expect(step.state == .asked)
-        #expect(step.handle(.read(isAllowed: true)) == nil)
-        #expect(step.state == .allowed)
-        #expect(step.handle(.press) == nil)
-        // The user turned it off in System Settings.
-        #expect(step.handle(.read(isAllowed: false)) == nil)
+
+        #expect(step.handle(.read(.on)) == nil)
+        #expect(step.state == .waitingForRestart)
+        #expect(step.handle(.press) == .restart)
+        // The user turned it off again.
+        #expect(step.handle(.read(.off)) == nil)
         #expect(step.row == .action("Grant"))
 
-        var plain = PermissionStep(needsRestart: false)
-        #expect(plain.handle(.press) == .request)
-        #expect(plain.handle(.press) == .request)
-        #expect(plain.row == .action("Grant"))
+        // On in System Settings with no press, such as from the list's own switch.
+        #expect(step.handle(.read(.on)) == nil)
+        #expect(step.row == .action("Restart"))
+        #expect(step.handle(.read(.allowed)) == nil)
+        #expect(step.state == .allowed)
+        #expect(step.handle(.press) == nil)
+        #expect(step.handle(.read(.off)) == nil)
+        #expect(step.state == .missing)
     }
 
     @Test func theAgentsRowIsDoneWhenOneAppHasTilde() throws {

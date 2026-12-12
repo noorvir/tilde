@@ -189,6 +189,8 @@ enum SetupState: Equatable {
     case ok
     /// A button that sets it up, such as "Set Up" or "Grant".
     case action(String)
+    /// The button of that name at work: a spinner in its label's place.
+    case working(String)
     /// It failed; the reason goes in the tooltip, and a button tries again.
     case error(reason: String, action: String)
     /// It does not apply here, such as an app that the machine does not have.
@@ -230,6 +232,15 @@ struct SetupStatus: View {
         case .action(let title):
             Button(title, action: action)
                 .controlSize(.small)
+        case .working(let title):
+            Button(action: action) {
+                ZStack {
+                    Text(title).opacity(0)
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .controlSize(.small)
+            .accessibilityLabel(title)
         case .error(let reason, let title):
             HStack(spacing: 8) {
                 Image(systemName: "xmark.circle.fill")

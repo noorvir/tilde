@@ -9,6 +9,21 @@ enum ScreenCapture {
         CGPreflightScreenCaptureAccess()
     }
 
+    /// Whether Screen Recording is on for Tilde in System Settings now. `isAllowed` stays
+    /// false until the next start of Tilde; this changes with the switch. macOS gives the
+    /// names of other apps' windows only with the permission. Shows no question.
+    static var isSwitchedOn: Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        let own = ProcessInfo.processInfo.processIdentifier
+        return windows.contains { window in
+            let owner = window[kCGWindowOwnerPID as String] as? Int32
+            let app = window[kCGWindowOwnerName as String] as? String
+            let name = window[kCGWindowName as String] as? String ?? ""
+            // The Dock and the window server name their windows for every app.
+            return owner != own && app != "Dock" && app != "Window Server" && !name.isEmpty
+        }
+    }
+
     /// A filter of the display that `frame`, a window's frame in Quartz coordinates, is most
     /// on, which shows only the windows of that window's app; and the display's frame, which a
     /// capture's `sourceRect` is relative to. Nil when the window is on no display.

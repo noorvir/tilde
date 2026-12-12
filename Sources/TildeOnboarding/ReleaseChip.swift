@@ -67,20 +67,29 @@ public struct TourEndChip: View {
 
 /// A dot with a ring that grows out of it and fades, again and again; the dot alone when the
 /// user asked for less motion.
-struct SonarDot: View {
+public struct SonarDot: View {
     let color: Color
+    let size: CGFloat
     @State private var isPulsing = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
+    /// The room that the ring takes at its widest, as a multiple of `size`.
+    public static let reach: CGFloat = 2.6
+
+    public init(color: Color, size: CGFloat = 6) {
+        self.color = color
+        self.size = size
+    }
+
+    public var body: some View {
         Circle()
             .fill(color)
-            .frame(width: 6, height: 6)
+            .frame(width: size, height: size)
             .background {
                 if !reduceMotion {
                     Circle()
-                        .stroke(color, lineWidth: 1.5)
-                        .scaleEffect(isPulsing ? 2.6 : 1)
+                        .stroke(color, lineWidth: size / 4)
+                        .scaleEffect(isPulsing ? Self.reach : 1)
                         .opacity(isPulsing ? 0 : 0.9)
                         .animation(.easeOut(duration: 1.6).repeatForever(autoreverses: false), value: isPulsing)
                 }

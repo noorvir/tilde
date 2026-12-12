@@ -175,11 +175,12 @@ enum Transitions {
         }
     }
 
-    /// "ok", the button's title, "error: <button>", or the grey text.
+    /// "ok", the button's title, "working: <button>", "error: <button>", or the grey text.
     private static func name(_ state: SetupState) -> String {
         switch state {
         case .ok: "ok"
         case .action(let title): title
+        case .working(let title): "working: \(title)"
         case .error(_, let title): "error: \(title)"
         case .notApplicable(let text): text
         }

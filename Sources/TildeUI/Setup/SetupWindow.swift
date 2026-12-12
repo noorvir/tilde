@@ -6,10 +6,15 @@ import TildeInstaller
 enum Permission {
     case screenRecording, accessibility
 
-    var isAllowed: Bool {
+    var reading: PermissionStep.Reading {
         switch self {
-        case .screenRecording: ScreenCapture.isAllowed
-        case .accessibility: AXIsProcessTrusted()
+        case .accessibility:
+            return AXIsProcessTrusted() ? .allowed : .off
+        case .screenRecording:
+            if ScreenCapture.isAllowed {
+                return .allowed
+            }
+            return ScreenCapture.isSwitchedOn ? .on : .off
         }
     }
 
@@ -59,19 +64,28 @@ enum Permission {
 /// the row without a next step.
 struct PermissionStep: Equatable {
     enum State: Equatable {
-        /// Not allowed, and not asked for in this launch.
+        /// Off, and not asked for in this launch.
         case missing
-        /// Asked for in this launch. macOS does not say what the user answered.
+        /// Asked for in this launch, and still off.
         case asked
-        /// Allowed in this process.
+        /// On in System Settings; macOS gives it to Tilde from its next start.
+        case waitingForRestart
+        /// Tilde has it.
+        case allowed
+    }
+
+    /// What macOS says of the permission.
+    enum Reading: Equatable {
+        case off
+        /// On in System Settings, but this process does not have it.
+        case on
         case allowed
     }
 
     enum Event: Equatable {
         /// The user pressed the row's button.
         case press
-        /// What macOS says now.
-        case read(isAllowed: Bool)
+        case read(Reading)
     }
 
     enum Effect: Equatable {
@@ -80,29 +94,27 @@ struct PermissionStep: Equatable {
         case restart
     }
 
-    /// macOS gives the permission to an app from its next start only.
-    let needsRestart: Bool
     private(set) var state = State.missing
-
-    init(needsRestart: Bool) {
-        self.needsRestart = needsRestart
-    }
 
     mutating func handle(_ event: Event) -> Effect? {
         switch (state, event) {
-        case (_, .read(isAllowed: true)):
+        case (_, .read(.allowed)):
             state = .allowed
             return nil
-        case (.allowed, .read(isAllowed: false)):
+        case (_, .read(.on)):
+            state = .waitingForRestart
+            return nil
+        case (.allowed, .read(.off)), (.waitingForRestart, .read(.off)):
+            // The user turned it off again.
             state = .missing
             return nil
-        case (.missing, .read(isAllowed: false)), (.asked, .read(isAllowed: false)), (.allowed, .press):
+        case (.missing, .read(.off)), (.asked, .read(.off)), (.allowed, .press):
             return nil
-        case (.missing, .press):
+        case (.missing, .press), (.asked, .press):
             state = .asked
             return .request
-        case (.asked, .press):
-            return needsRestart ? .restart : .request
+        case (.waitingForRestart, .press):
+            return .restart
         }
     }
 
@@ -110,7 +122,8 @@ struct PermissionStep: Equatable {
         switch state {
         case .allowed: .ok
         case .missing: .action("Grant")
-        case .asked: .action(needsRestart ? "Restart" : "Grant")
+        case .asked: .working("Grant")
+        case .waitingForRestart: .action("Restart")
         }
     }
 }
@@ -132,13 +145,13 @@ final class SetupModel: ObservableObject {
     }
 
     @Published private(set) var steps: [Permission: PermissionStep] = [
-        .accessibility: PermissionStep(needsRestart: false),
-        .screenRecording: PermissionStep(needsRestart: true),
+        .accessibility: PermissionStep(),
+        .screenRecording: PermissionStep(),
     ]
     let setup: AgentSetup
     /// The start shortcut as key caps, such as "⌃⌃".
     let startShortcut: () -> String
-    private let read: (Permission) -> Bool
+    private let read: (Permission) -> PermissionStep.Reading
     /// Shows the question of macOS or the list in System Settings: `Permission.show`.
     private let request: (Permission, _ again: Bool) -> Void
     private let defaults: UserDefaults
@@ -150,7 +163,7 @@ final class SetupModel: ObservableObject {
 
     init(
         setup: AgentSetup, startShortcut: @escaping () -> String,
-        defaults: UserDefaults, read: @escaping (Permission) -> Bool = \.isAllowed,
+        defaults: UserDefaults, read: @escaping (Permission) -> PermissionStep.Reading = \.reading,
         request: @escaping (Permission, Bool) -> Void = { permission, again in permission.show(again: again) },
         onResult: @escaping (InstallResult) -> Void = { _ in }, onRestart: @escaping () -> Void = {}, onStart: @escaping () -> Void = {}
     ) {
@@ -167,8 +180,8 @@ final class SetupModel: ObservableObject {
 
     /// Reads the permissions again: macOS does not say when the user changes one.
     func refresh() {
-        send(.read(isAllowed: read(.accessibility)), to: .accessibility)
-        send(.read(isAllowed: read(.screenRecording)), to: .screenRecording)
+        send(.read(read(.accessibility)), to: .accessibility)
+        send(.read(read(.screenRecording)), to: .screenRecording)
     }
 
     var accessibility: SetupState {
@@ -179,9 +192,11 @@ final class SetupModel: ObservableObject {
         steps[.screenRecording]!.row
     }
 
-    /// The user asked for Screen Recording in this launch, and it waits for a restart.
-    var askedForScreenRecording: Bool {
-        steps[.screenRecording]!.state == .asked
+    /// The user asked for Screen Recording or turned it on in this launch: a quit now is
+    /// the restart that gives it to Tilde.
+    var awaitsScreenRecording: Bool {
+        let state = steps[.screenRecording]!.state
+        return state == .asked || state == .waitingForRestart
     }
 
     /// Done when one agent app has Tilde; the user can go on without.
@@ -307,6 +322,16 @@ struct SetupView: View {
                 Text(title)
                     .frame(maxWidth: .infinity)
             }
+        case .working(let title):
+            // A press shows the question or the list again, for a user who closed it.
+            Button(action: action) {
+                ZStack {
+                    Text(title).opacity(0)
+                    ProgressView().controlSize(.small)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .accessibilityLabel(title)
         case .ok, .error, .notApplicable:
             SetupStatus(state: state, action: action)
         }
@@ -365,7 +390,7 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     /// quit now is the restart that macOS asks for, from Tilde's button or from the
     /// "Quit & Reopen" of System Settings, which does not always open the app again.
     var reopensAfterQuit: Bool {
-        model.askedForScreenRecording && !wasDismissed && defaults.bool(forKey: SetupModel.pendingKey)
+        model.awaitsScreenRecording && !wasDismissed && defaults.bool(forKey: SetupModel.pendingKey)
     }
 
     /// Opens Tilde again when this process has ended. An app that macOS has opened again by

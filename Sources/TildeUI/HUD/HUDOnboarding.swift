@@ -691,7 +691,9 @@ private final class TourPanel: NSPanel {
 
 /// A green dot that pulses where a step asks the user to click. Clicks go through it.
 private final class PulsePanel: NSPanel {
-    private static let side: CGFloat = 36
+    private static let dot: CGFloat = 10
+    /// The room of the dot's ring at its widest.
+    private static let side = (dot * SonarDot.reach).rounded(.up) + 4
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -702,7 +704,8 @@ private final class PulsePanel: NSPanel {
         hasShadow = false
         isReleasedWhenClosed = false
         ignoresMouseEvents = true
-        contentView = NSHostingView(rootView: PulseDot())
+        // The dot of the tour's offer, in the colour of a click.
+        contentView = NSHostingView(rootView: SonarDot(color: .green, size: Self.dot).frame(maxWidth: .infinity, maxHeight: .infinity))
     }
 
     func show(at point: NSPoint) {
@@ -711,31 +714,5 @@ private final class PulsePanel: NSPanel {
             setFrame(frame, display: true)
         }
         orderFrontRegardless()
-    }
-}
-
-/// The dot, with a ring that grows out of it and fades, again and again; the dot alone for a
-/// user who asked for less motion.
-private struct PulseDot: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isPulsing = false
-
-    var body: some View {
-        Circle()
-            .fill(.green)
-            .frame(width: 14, height: 14)
-            .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 2))
-            .background {
-                if !reduceMotion {
-                    Circle()
-                        .stroke(.green, lineWidth: 3)
-                        .scaleEffect(isPulsing ? 1.9 : 1)
-                        .opacity(isPulsing ? 0 : 0.9)
-                        .animation(.easeOut(duration: 1.4).repeatForever(autoreverses: false), value: isPulsing)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityHidden(true)
-            .onAppear { isPulsing = true }
     }
 }
