@@ -248,6 +248,9 @@ private final class FocusedTextView: NSTextView {
 }
 
 struct CommentView: View {
+    /// The clear room around the card, in which its shadow shows.
+    static let shadowRoom: CGFloat = 18
+
     /// The flow, for the question on the box and whether notes can change.
     @ObservedObject var controller: AnnotationController
     @ObservedObject private var commentBox: CommentBox
@@ -333,7 +336,7 @@ struct CommentView: View {
         .padding(.vertical, 11)
         .frame(width: 320)
         .hudCard()
-        .padding(18)
+        .padding(Self.shadowRoom)
         .environment(\.colorScheme, .dark)
         .onExitCommand { controller.escapePressed() }
     }

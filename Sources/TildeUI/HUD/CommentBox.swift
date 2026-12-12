@@ -31,9 +31,9 @@ final class CommentBox: ObservableObject {
         set { draft.text = newValue }
     }
 
-    /// Where the open box is on screen; nil while it is closed.
+    /// Where the open box's card is on screen; nil while it is closed.
     var frame: NSRect? {
-        pending == nil ? nil : panel.window.frame
+        pending == nil ? nil : panel.window.frame.insetBy(dx: CommentView.shadowRoom, dy: CommentView.shadowRoom)
     }
 
     var hasText: Bool {
