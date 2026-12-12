@@ -52,51 +52,25 @@
   "releases": [
     {
       "version": "0.3.12",
-      "date": "2026-12-11",
+      "date": "2026-12-13",
       "changes": [
         {
-          "title": "Tilde Browser",
-          "text": "A browser in Tilde, where you pick exact page elements. It opens below the HUD and keeps your tabs. Press {startShortcut} to hide it, and again to show it."
+          "title": "First-run setup and walkthrough",
+          "text": "New installs open a setup checklist for permissions and agents, followed by a short tour of Annotate, Record, Draw, Inactive mode, and Copy."
         },
         {
-          "title": "Import your logins",
-          "text": "Import the logins of your browser, so pages open signed in. You choose the browser's folder one time."
+          "title": "Standalone HUD over Tilde Browser",
+          "text": "The HUD floats above a lighter Tilde Browser window that keeps your tabs and hides with {startShortcut}. Login import now asks for your browser's folder instead of Full Disk Access."
         }
       ],
       "improvements": [
-        "The browser opens on the display and the Space of the HUD.",
-        "The browser remembers where you put its window.",
-        "A tour opens a page in the browser and shows how to add a note."
+        "Recording mode starts ready on the current display with a blue screen border instead of opening the source dropdown.",
+        "The browser opens on the display and Space of the HUD and remembers its window position."
       ],
       "fixes": [
-        "The browser stays in front when it opens while a comment is open.",
-        "The browser closes with its session."
-      ],
-      "page": "https://example.com",
-      "steps": [
-        {
-          "anchor": "pageHeading",
-          "title": "Click the marked text",
-          "text": "Annotate is on. Tilde marks the element under the pointer.",
-          "advance": "commentOpened"
-        },
-        {
-          "anchor": "noteField",
-          "title": "Write a note",
-          "text": "Type what must change. Then press Return.",
-          "advance": "noteSaved"
-        },
-        {
-          "anchor": "loginImport",
-          "title": "Import your logins",
-          "text": "Pages open signed in. Click Import and choose your browser."
-        },
-        {
-          "anchor": "hud",
-          "title": "Hide the browser",
-          "text": "Press {startShortcut} to hide the browser. Press it again to show it.",
-          "advance": "sessionActive"
-        }
+        "Hover highlights and annotation clicks no longer pass through Tilde's own windows and panels.",
+        "Panels hide when another app is in front of Tilde Browser.",
+        "The browser stays in front when opened while a comment is open and closes with its session."
       ]
     },
     {

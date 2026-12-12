@@ -159,13 +159,29 @@ struct OnboardingTests {
         #expect(listed.sorted() == HUDOnboarding.Anchor.allCases.map(\.rawValue).sorted())
     }
 
+    /// A synthetic browser-page tour for testing browser anchors independently of `releases.json`.
+    private static func browserTourContent() throws -> OnboardingContent {
+        let labels = try #require(OnboardingContent.bundled?.labels)
+        let release = Release(
+            version: try #require(ReleaseVersion("0.9.0")),
+            steps: [
+                TourStep(anchor: "pageHeading", title: "Click the text", text: "Annotate is on.", advance: "commentOpened"),
+                TourStep(anchor: "noteField", title: "Write a note", text: "Press Return.", advance: "noteSaved"),
+                TourStep(anchor: "loginImport", title: "Import logins", text: "Click Import."),
+                TourStep(anchor: "hud", title: "Hide the browser", text: "Press {startShortcut}.", advance: "sessionActive"),
+            ],
+            page: URL(string: "https://example.com")
+        )
+        return OnboardingContent(labels: labels, releases: [release])
+    }
+
     /// "Take the tour" of a release with a page opens the page in Tilde's browser with
     /// Annotate on. The tour goes on through the comment and the note, which a tour on the
     /// HUD does not, and each of its actions takes it one step on.
     @Test func aTourWithAPageOpensItWithAnnotateOnAndGoesOnThroughANote() throws {
         let defaults = MemoryDefaults()
         defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
-        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.9.0", content: try Self.browserTourContent(), defaults: defaults)
         let onboarding = controller.onboarding
         show(.open(root))
         defer { controller.browser.close() }
@@ -187,12 +203,12 @@ struct OnboardingTests {
         #expect(onboarding.model.flow.step?.number == 4)
         onboarding.did(.sessionActive)
         #expect(onboarding.model.flow.step == nil)
-        #expect(onboarding.model.seen.hasSeen(try #require(ReleaseVersion("0.3.12"))))
+        #expect(onboarding.model.seen.hasSeen(try #require(ReleaseVersion("0.9.0"))))
     }
 
     /// A new install's first session offers the walkthrough under the HUD, as a release's
     /// tour is offered. "Take the tour" stays in the frontmost app (no browser opens) and
-    /// walks through Annotate, Record, Draw, and the session inactive and active again.
+    /// walks through Annotate, Record, Draw, Use your apps, and Copy.
     @Test func aNewInstallsFirstSessionOffersTheWalkthrough() throws {
         let defaults = MemoryDefaults()
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
@@ -203,28 +219,26 @@ struct OnboardingTests {
 
         onboarding.takeTour()
         #expect(controller.browser.window?.isVisible != true)
-        #expect(controller.pauses == [.user])
         #expect(onboarding.model.flow.step?.count == 5)
         let steps = try #require(OnboardingContent.bundled?.welcome).steps
-        #expect(steps.map(\.anchor) == ["annotate", "record", "draw", "hud", "hud", "hud"])
+        #expect(steps.map(\.anchor) == ["annotate", "record", "draw", "hud", "send", "hud"])
         // Each step has Next.
         #expect(steps.allSatisfy { !$0.waits })
 
-        onboarding.did(.annotateOpened)
+        onboarding.did(.noteSaved)
         #expect(onboarding.model.flow.step?.number == 2)
-        onboarding.did(.recordOpened)
+        onboarding.did(.clipSaved)
         #expect(onboarding.model.flow.step?.number == 3)
         onboarding.model.send(.back)
         #expect(onboarding.model.flow.step?.number == 2)
         onboarding.model.send(.next)
-        onboarding.did(.drawOpened)
-        #expect(onboarding.model.flow.step?.number == 4)
-        // Active again does nothing before the session was inactive.
-        onboarding.did(.sessionActive)
+        onboarding.did(.noteSaved)
         #expect(onboarding.model.flow.step?.number == 4)
         onboarding.did(.sessionInactive)
-        #expect(onboarding.model.flow.step?.number == 5)
+        #expect(onboarding.model.flow.step?.number == 4)
         onboarding.did(.sessionActive)
+        #expect(onboarding.model.flow.step?.number == 5)
+        onboarding.did(.reportSent)
         // The end: a line under the HUD and no coach mark.
         #expect(onboarding.endTitle == "You're all set")
         #expect(onboarding.coachMark(hudFrame: NSRect(x: 0, y: 0, width: 400, height: 80), bounds: NSRect(x: 0, y: 0, width: 1000, height: 800)) == nil)
@@ -235,6 +249,20 @@ struct OnboardingTests {
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
         show(.open(root))
         #expect(!controller.onboarding.showsOffer)
+    }
+
+    /// Updating from 0.3.11 to 0.3.12 offers no tour to existing users (0.3.12 has no new-feature tour).
+    @Test func updatingTo0312OffersNoTourToExistingUsers() throws {
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        let prior = HUDOnboarding(controller: controller, version: "0.3.11", defaults: defaults)
+        prior.model.send(.dismiss)
+
+        let updated = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
+        controller.onboarding = updated
+        show(.open(root))
+        #expect(updated.model.flow.phase == .idle)
+        #expect(!updated.showsOffer)
     }
 
     /// A session that closes in the walkthrough puts its offer back for the next one, and a
@@ -277,7 +305,7 @@ struct OnboardingTests {
         #expect(onboarding.hidesTourForInactiveSession)
 
         show(.open(root))
-        for _ in 2..<5 {
+        for _ in 2..<4 {
             onboarding.model.send(.next)
         }
         #expect(onboarding.model.flow.step?.step.advance == HUDOnboarding.Action.sessionActive.rawValue)
@@ -310,7 +338,7 @@ struct OnboardingTests {
 
     @Test func theBundledReleaseIsOfferedAndItsTourHasItsSteps() throws {
         let content = try #require(OnboardingContent.bundled)
-        let newest = try #require(content.releases.max { $0.version < $1.version })
+        let newest = try #require(content.releases.filter { !$0.steps.isEmpty }.max { $0.version < $1.version })
         let defaults = MemoryDefaults()
         defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
         let onboarding = HUDOnboarding(controller: controller, version: newest.version.description, defaults: defaults)
@@ -356,26 +384,76 @@ struct OnboardingTests {
         #expect(abs(onPill.frame.maxY - (pill.minY - 4)) < 0.01)
     }
 
-    /// The tour follows the modes: Annotate and Draw turning on advance their steps and stay on.
-    @Test func theTourFollowsAModeOn() async throws {
-        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
-        let onboarding = controller.onboarding
-        show(.open(root))
-        onboarding.model.send(.takeTour)
-        #expect(onboarding.model.flow.step?.step.anchor == "annotate")
+    /// The explicit tour state machine syncs HUD modes, ignores its own requested mode
+    /// transitions, waits while preview is open, and hides when paused or inactive.
+    @Test func theTourStateMachineHandlesModesPreviewAndPausesExplicitly() throws {
+        let welcome = try #require(OnboardingContent.bundled?.welcome)
+        let release = Release(version: try #require(ReleaseVersion("0")), steps: welcome.steps)
+        var flow = OnboardingFlow(offering: release, isWelcome: true)
+        _ = flow.handle(.takeTour)
 
-        show(.open(SessionFlow.Open()))
-        try await until { onboarding.model.flow.step?.number == 2 }
-        #expect(controller.isAnnotating)
+        var machine = HUDTourMachine()
+        func snap(
+            mode: HUDTourMachine.Mode = .noMode, isInactive: Bool = false, isPausedForOtherApp: Bool = false,
+            hasOpenPreview: Bool = false, sessionOpen: Bool = true
+        ) -> HUDTourMachine.Snapshot {
+            HUDTourMachine.Snapshot(
+                sessionOpen: sessionOpen, mode: mode, isInactive: isInactive, isPausedForOtherApp: isPausedForOtherApp,
+                hasOpenComment: false, commentHasText: false, hasOpenPreview: hasOpenPreview,
+                hasRoomForOnboarding: true, hasBrowserSheet: false, browserTarget: .none
+            )
+        }
 
-        onboarding.model.send(.next)
-        #expect(onboarding.model.flow.step?.step.anchor == "draw")
+        // Entering Step 1 (annotate) dispatches .toggleAnnotating.
+        let enter1 = machine.reconcile(flow: flow, snapshot: snap(mode: .noMode))
+        #expect(enter1 == [.dispatchSession(.toggleAnnotating)])
+        #expect(machine.phase == .coachMark(step: 1, anchor: "annotate"))
 
-        var drawing = root
-        drawing.canvas = .draw
-        show(.open(drawing))
-        try await until { onboarding.model.flow.step?.number == 4 }
-        #expect(controller.flow.session?.canvas == .draw)
+        // Observing the requested .annotate mode does not advance the step.
+        let afterAnnotate = machine.reconcile(flow: flow, snapshot: snap(mode: .annotate))
+        #expect(afterAnnotate.isEmpty)
+
+        // User switching to Record on Step 1 advances to Step 2.
+        let userRecord = machine.reconcile(flow: flow, snapshot: snap(mode: .record))
+        #expect(userRecord == [.sendOnboarding(.next)])
+        _ = flow.handle(.next)
+        #expect(machine.reconcile(flow: flow, snapshot: snap(mode: .record)).isEmpty)
+        #expect(machine.phase == .coachMark(step: 2, anchor: "record"))
+
+        // Saving a clip while Preview is open waits to activate Draw until Preview closes.
+        _ = flow.handle(.did("clipSaved"))
+        let whilePreview = machine.reconcile(flow: flow, snapshot: snap(mode: .record, hasOpenPreview: true))
+        #expect(whilePreview.isEmpty)
+        #expect(machine.phase == .waiting(step: 3, anchor: "draw"))
+
+        let afterPreview = machine.reconcile(flow: flow, snapshot: snap(mode: .record, hasOpenPreview: false))
+        #expect(afterPreview == [.dispatchSession(.startDrawing)])
+        #expect(machine.phase == .coachMark(step: 3, anchor: "draw"))
+        #expect(machine.reconcile(flow: flow, snapshot: snap(mode: .draw)).isEmpty)
+
+        // Closing Draw advances to Step 4 (Use your apps), which stays visible while inactive.
+        let drawClosed = machine.reconcile(flow: flow, snapshot: snap(mode: .noMode))
+        #expect(drawClosed == [.sendOnboarding(.next)])
+        _ = flow.handle(.next)
+        #expect(machine.reconcile(flow: flow, snapshot: snap(mode: .noMode)).isEmpty)
+        #expect(machine.phase == .coachMark(step: 4, anchor: "hud"))
+
+        // Going inactive on Step 4 keeps Step 4 visible.
+        let wentInactive = machine.reconcile(flow: flow, snapshot: snap(mode: .noMode, isInactive: true))
+        #expect(wentInactive == [.sendOnboarding(.did("sessionInactive"))])
+        #expect(machine.phase == .coachMark(step: 4, anchor: "hud"))
+
+        // Clicking Next while inactive reactivates the session for Step 5 (Copy).
+        _ = flow.handle(.next)
+        let nextWhileInactive = machine.reconcile(flow: flow, snapshot: snap(mode: .noMode, isInactive: true))
+        #expect(nextWhileInactive == [.dispatchSession(.activate)])
+        #expect(machine.reconcile(flow: flow, snapshot: snap(mode: .noMode, isInactive: false)) == [.sendOnboarding(.did("sessionActive"))])
+        #expect(machine.phase == .coachMark(step: 5, anchor: "send"))
+
+        // Closing the session interrupts and resets to idle.
+        let closed = machine.reconcile(flow: flow, snapshot: snap(sessionOpen: false))
+        #expect(closed == [.sendOnboarding(.interrupt)])
+        #expect(machine.phase == .idle)
     }
 
     /// When a browser anchor is missing (such as when the browser is closed or on another
@@ -383,7 +461,7 @@ struct OnboardingTests {
     @Test func aMissingBrowserTargetFallsBackToTheHUD() async throws {
         let defaults = MemoryDefaults()
         defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
-        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.9.0", content: try Self.browserTourContent(), defaults: defaults)
         let onboarding = controller.onboarding
         show(.open(root))
         let content = NSSize(width: 700, height: 400)
@@ -406,7 +484,7 @@ struct OnboardingTests {
     @Test func leavingTheNoteStepClosesAnEmptyCommentBox() async throws {
         let defaults = MemoryDefaults()
         defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
-        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.9.0", content: try Self.browserTourContent(), defaults: defaults)
         let onboarding = controller.onboarding
         let hud = NSWindow(contentRect: NSRect(x: 400, y: 800, width: 520, height: 60), styleMask: .borderless, backing: .buffered, defer: true)
         onboarding.showTours(beside: hud)

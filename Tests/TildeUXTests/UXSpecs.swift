@@ -395,11 +395,8 @@ struct UXSpecs {
             try await app.waitToSee("For the remote", timeout: 3)
             try await app.key(.enter)
             try await app.waitToSeeText(containing: "1 note")
-            // A clip goes to the machine with the images. Recording mode starts by choosing;
-            // Esc keeps the screen and stays in recording mode.
+            // A clip goes to the machine with the images. Recording mode starts ready on the screen.
             try await app.press("Record screen")
-            try await app.waitToSee("Choose a window")
-            try await app.key(.escape)
             try await app.waitToSeeText(containing: "Ready to record")
             try await app.press("Record")
             try await app.waitToSeeText(containing: "Recording 0:0")
@@ -630,10 +627,8 @@ struct UXSpecs {
             let session = try #require(reply.text.components(separatedBy: "session_id: ").last?.prefix(while: { $0 != "." && $0 != " " && $0 != "\n" }))
             try await app.waitToSee("Annotating")
 
-            // The R key goes to recording mode, which starts by choosing; Esc keeps the screen.
+            // The R key goes to recording mode ready on the current screen.
             try await app.key(.r)
-            try await app.waitToSee("Choose a window")
-            try await app.key(.escape)
             try await app.waitToSeeText(containing: "Ready to record")
             let started = Date()
             try await app.press("Record")
@@ -668,9 +663,11 @@ struct UXSpecs {
             try await app.key(.escape)
             try await app.waitToSee("Paused")
 
-            // The record toggle chooses at once: a click on the fixture's window chooses it for
-            // the next clip, and the source button names it.
+            // Record starts ready; clicking the source button chooses a window for the next clip.
             try await app.press("Record screen")
+            try await app.waitToSeeText(containing: "Ready to record")
+            let source = try await app.waitToSeeText(containing: "Display")
+            try await app.click(at: CGPoint(x: source.frame.midX, y: source.frame.midY))
             try await app.waitToSee("Choose a window")
             // The source dropdown under the source button opens the window picker in its
             // place, and Esc goes back to clicking on screen with the dropdown.
@@ -859,10 +856,9 @@ struct UXSpecs {
     /// inactive: the app has the keys, also Esc, which does not end the session. Double Ctrl
     /// then resumes no mode: the HUD's keys choose it.
     /// A new install opens its checklist, whose Start begins the first session with no mode
-    /// on. The HUD offers the walkthrough, which stays in the frontmost app and walks through
-    /// Annotate, Record, Draw, and the session inactive and active again. A mode that the user
-    /// opens stays on while the tour goes on. The end is one line that goes by itself. A later
-    /// launch shows neither.
+    /// on. The HUD offers the walkthrough, which stays in the frontmost app and activates each
+    /// mode as you step through Annotate, Record, Draw, Use your apps, and Copy. The end is one
+    /// line that goes by itself. A later launch shows neither.
     @Test func aNewInstallsFirstSessionWalksThroughTheCore() async throws {
         try await withApp(showsWelcome: true) { app in
             try await app.waitToSee("Set up Tilde")
@@ -877,41 +873,43 @@ struct UXSpecs {
 
             try await app.waitToSee("Welcome to Tilde", timeout: 5)
             #expect(try await !app.seen().contains { $0.name == "1 of 5" })
-            // The tour stays in the frontmost app (no browser opens) and starts on Annotate.
+            // The tour stays in the frontmost app (no browser opens) and activates Annotate.
             try await app.press("Take the tour")
             try await app.waitToSee("1 of 5", timeout: 5)
-            try await app.waitToSeeText(containing: "Click Annotate")
-            try await app.waitToSee("Paused")
+            try await app.waitToSee("Annotating", timeout: 5)
             #expect(try await !app.seen().contains { $0.name == "New Tab" && $0.role == "AXButton" })
-            try await app.accessibilityPress("Annotate", role: "AXButton")
-            try await app.waitToSee("2 of 5", timeout: 5)
-            try await app.waitToSee("Annotating")
             step("Annotate")
 
-            // Record: the user's click takes the tour on to Draw, and Record stays on.
-            try await app.accessibilityPress("Record screen", role: "AXButton")
-            try await app.waitToSee("3 of 5", timeout: 5)
-            try await app.waitToSee("Stop recording")
+            // Next activates Record ready on the current display (no dropdown).
+            try await app.press("Next")
+            try await app.waitToSee("2 of 5", timeout: 5)
+            try await app.waitToSeeText(containing: "Ready to record")
             step("Record")
 
-            // Draw: the user's click takes the tour on.
-            try await app.accessibilityPress("Draw", role: "AXButton")
-            try await app.waitToSee("4 of 5", timeout: 5)
+            // Next activates Draw.
+            try await app.press("Next")
+            try await app.waitToSee("3 of 5", timeout: 5)
+            try await app.waitToSee("Done, ⌘↩", timeout: 5)
             step("Draw")
 
-            // Inactive takes the tour one step on, to the step that asks to come back.
-            try await app.waitToSee("Use your apps")
+            // Next closes Draw for Use your apps; Double Ctrl pauses (step stays visible) and
+            // comes back to advance to Copy.
+            try await app.press("Next")
+            try await app.waitToSee("4 of 5", timeout: 5)
+            try await app.waitNotToSee("Done, ⌘↩", timeout: 5)
             try await app.doubleTap("control")
-            try await app.waitToSee("5 of 5", timeout: 5)
-            try await app.waitToSee("Come back", timeout: 5)
+            try await app.waitToSee("4 of 5", timeout: 5)
             try await app.waitToSee("Press ⌃⌃", timeout: 5)
             try await app.doubleTap("control")
-            try await app.waitNotToSee("Come back", timeout: 5)
+            try await app.waitToSee("5 of 5", timeout: 5)
+            step("Use your apps and Copy")
+
+            // Done ends the tour with "You're all set", which goes by itself.
+            try await app.press("Done")
             try await app.waitToSee("You're all set", timeout: 5)
-            // The end has no controls and goes by itself.
             #expect(try await !app.seen().contains { ["Skip", "5 of 5", "Done"].contains($0.name) })
             try await app.waitNotToSee("You're all set", timeout: 8)
-            step("inactive and active again")
+            step("ended")
 
             app.quit()
             let later = try await TildeApp.relaunched(after: app)

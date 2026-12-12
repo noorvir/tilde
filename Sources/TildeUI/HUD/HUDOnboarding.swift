@@ -147,13 +147,13 @@ final class HUDOnboarding {
     private var endTask: Task<Void, Never>?
 
     /// `version`: the running app's; the bundle's when nil.
-    init(controller: AnnotationController, version: String? = nil, defaults: UserDefaults) {
+    init(controller: AnnotationController, version: String? = nil, content: OnboardingContent? = .bundled, defaults: UserDefaults) {
         self.controller = controller
         let bundleVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         // A user who has had a session on screen has a mode saved.
         let isNewInstall = defaults.object(forKey: "LastMode") == nil
         let anchors = Set(Anchor.allCases.map(\.rawValue) + BrowserAnchor.allCases.map(\.rawValue))
-        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, defaults: defaults)
+        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, content: content, defaults: defaults)
 
         let parts = [
             controller.objectWillChange, controller.hud.objectWillChange, controller.notices.objectWillChange,

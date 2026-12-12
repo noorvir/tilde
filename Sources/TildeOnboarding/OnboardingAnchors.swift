@@ -23,10 +23,8 @@ public final class OnboardingAnchors {
 
 extension View {
     /// Names the view as a control that a tour's step can point at.
-    /// `isTransient`: the view comes and goes, such as a tooltip, and has no frame while
-    /// it is gone. Any other keeps its last frame, also while its window is off screen.
-    public func onboardingAnchor(_ name: String, isTransient: Bool = false) -> some View {
-        modifier(OnboardingAnchor(name: name, isTransient: isTransient))
+    public func onboardingAnchor(_ name: String) -> some View {
+        modifier(OnboardingAnchor(name: name))
     }
 
     /// Where the anchors under this view record their frames.
@@ -37,18 +35,12 @@ extension View {
 
 private struct OnboardingAnchor: ViewModifier {
     let name: String
-    let isTransient: Bool
     @Environment(\.onboardingAnchors) private var anchors
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
                 anchors?.set(frame, for: name)
-            }
-            .onDisappear {
-                if isTransient {
-                    anchors?.set(nil, for: name)
-                }
             }
     }
 }
