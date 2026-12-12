@@ -420,17 +420,23 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             return
         }
         let offset = time - buffer.presentationTimeStamp
-        var count: CMItemCount = 0
-        CMSampleBufferGetSampleTimingInfoArray(buffer, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
-        var timings = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: count)
-        CMSampleBufferGetSampleTimingInfoArray(buffer, entryCount: count, arrayToFill: &timings, entriesNeededOut: &count)
-        for index in timings.indices {
-            timings[index].presentationTimeStamp = timings[index].presentationTimeStamp + offset
-            timings[index].decodeTimeStamp = .invalid
+        let toWrite: CMSampleBuffer?
+        if offset == .zero {
+            toWrite = buffer
+        } else {
+            var count: CMItemCount = 0
+            CMSampleBufferGetSampleTimingInfoArray(buffer, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
+            var timings = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: count)
+            CMSampleBufferGetSampleTimingInfoArray(buffer, entryCount: count, arrayToFill: &timings, entriesNeededOut: &count)
+            for index in timings.indices {
+                timings[index].presentationTimeStamp = timings[index].presentationTimeStamp + offset
+                timings[index].decodeTimeStamp = .invalid
+            }
+            var moved: CMSampleBuffer?
+            CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: buffer, sampleTimingEntryCount: count, sampleTimingArray: &timings, sampleBufferOut: &moved)
+            toWrite = moved
         }
-        var moved: CMSampleBuffer?
-        CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: buffer, sampleTimingEntryCount: count, sampleTimingArray: &timings, sampleBufferOut: &moved)
-        if let moved, !audioInput.append(moved) {
+        if let toWrite, !audioInput.append(toWrite) {
             log.error("could not write sound: \(self.writer.error?.localizedDescription ?? "", privacy: .public)")
         }
     }
@@ -492,10 +498,16 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             return false
         }
 
-        var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: time, decodeTimeStamp: .invalid)
-        var moved: CMSampleBuffer?
-        CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: buffer, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &moved)
-        guard let moved, input.append(moved) else {
+        let toWrite: CMSampleBuffer?
+        if time == buffer.presentationTimeStamp {
+            toWrite = buffer
+        } else {
+            var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+            var moved: CMSampleBuffer?
+            CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: buffer, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &moved)
+            toWrite = moved
+        }
+        guard let toWrite, input.append(toWrite) else {
             log.error("could not write a frame: \(self.writer.error?.localizedDescription ?? "", privacy: .public)")
             // A writer that failed takes no more frames: the clip ends, and Stop reports it.
             if writer.status == .failed {

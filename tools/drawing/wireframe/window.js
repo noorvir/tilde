@@ -2,7 +2,7 @@
 
 import { taken, live, changeElements } from "../scene.js";
 import { showHandles } from "./chip.js";
-import { wireframeHistory } from "./history.js";
+import { shiftHistory } from "./history.js";
 import { moveLabel } from "./labels.js";
 import { adjusting } from "./pointer.js";
 import { snapRects } from "./snap.js";
@@ -42,7 +42,7 @@ export function setWireframeWindow(rect) {
   keepFrames();
   changeElements(live().filter((element) => !taken.has(element.id)).map((element) => element.id), (element) => ({ x: element.x + dx, y: element.y + dy }));
   const shift = (scene) => scene.map((element) => (taken.has(element.id) ? element : { ...element, x: element.x + dx, y: element.y + dy }));
-  for (const stack of [wireframeHistory.undo, wireframeHistory.redo]) stack.forEach((scene, index) => { stack[index] = shift(scene); });
+  shiftHistory(dx, dy);
   if (adjusting) adjusting.before = shift(adjusting.before);
   // The lines seen near the pointer were where the window was.
   snapRects.clear();
