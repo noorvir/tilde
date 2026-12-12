@@ -363,7 +363,7 @@ final class HUDOnboarding {
             return nil
         }
         let clicks: [Action] = [.commentOpened, .recordOpened, .drawOpened]
-        let asksForClick = step.advance.flatMap(Action.init).map(clicks.contains) == true || step.anchor == Anchor.recordSource.rawValue
+        let asksForClick = step.advance.flatMap(Action.init).map(clicks.contains) == true || Anchor(rawValue: step.anchor)?.isInRecordBar == true
         guard asksForClick else {
             return nil
         }
