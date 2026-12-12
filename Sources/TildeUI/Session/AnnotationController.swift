@@ -16,8 +16,10 @@ final class AnnotationController: ObservableObject {
     /// What the session on screen does; every change goes through `dispatch(_:)`.
     @Published private(set) var flow = SessionFlow(mode: .idle) {
         didSet {
-            // First: the panels follow it before any effect of the change runs.
-            FloatingPanel.isSessionActive = !isInactive
+            // First: the panels follow it before any effect of the change runs. In Tilde's
+            // browser a session is not inactive while another app is in front, only paused:
+            // its panels leave the screen then too, so none shows over the other app.
+            FloatingPanel.isSessionActive = !isInactive && !pauses.contains(.otherApp)
             updateOverlayInput()
             tracker.isPaused = !pauses.isEmpty
             camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)

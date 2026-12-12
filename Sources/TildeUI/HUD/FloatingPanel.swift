@@ -27,7 +27,8 @@ class FloatingPanel: NSPanel {
     /// window of Tilde, and the app that was in front before does not come over it.
     static var staysInFront: (() -> Bool)?
 
-    /// False while the session is inactive: the user's app has the screen and the keyboard.
+    /// False while the session is inactive, or paused for another app in front: the user's
+    /// app has the screen and the keyboard.
     /// Each panel obeys this itself, so that nothing of the session, also nothing added
     /// later, can show, take the keyboard or take the mouse then. Only the HUD, which is no
     /// `FloatingPanel`, stays in use, to make the session active again.
