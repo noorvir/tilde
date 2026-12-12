@@ -31,6 +31,7 @@
 | `releases[].steps[].title` | string | yes | Bold first line. |
 | `releases[].steps[].text` | string | yes | Body. One or two short sentences. |
 | `releases[].steps[].advance` | string | no | Action that takes the tour to the next step when the user does it. One of the names below. "Next" works too. |
+| `releases[].steps[].end` | boolean | no | `true`: the tour's end card, with a green check and only Done. No number; the other steps do not count it. Last step only. |
 | `releases[].steps[].waits` | boolean | no | `true`: no Next button; the step goes on only by `advance`. |
 
 No other keys. No ellipsis (`…` or `...`) in any text.

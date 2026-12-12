@@ -79,17 +79,20 @@ public struct TourStep: Equatable, Decodable, Sendable {
     public let advance: String?
     /// The step has no Next: it goes on only when the user does `advance`.
     public let waits: Bool
+    /// The tour's end card: a green check, no number, and only Done. The last step only.
+    public let isEnd: Bool
 
-    public init(anchor: String, title: String, text: String, advance: String? = nil, waits: Bool = false) {
+    public init(anchor: String, title: String, text: String, advance: String? = nil, waits: Bool = false, isEnd: Bool = false) {
         self.anchor = anchor
         self.title = title
         self.text = text
         self.advance = advance
         self.waits = waits && advance != nil
+        self.isEnd = isEnd
     }
 
     private enum CodingKeys: String, CodingKey {
-        case anchor, title, text, advance, waits
+        case anchor, title, text, advance, waits, end
     }
 
     public init(from decoder: Decoder) throws {
@@ -97,7 +100,8 @@ public struct TourStep: Equatable, Decodable, Sendable {
         self.init(
             anchor: try values.decode(String.self, forKey: .anchor), title: try values.decode(String.self, forKey: .title),
             text: try values.decode(String.self, forKey: .text), advance: try values.decodeIfPresent(String.self, forKey: .advance),
-            waits: try values.decodeIfPresent(Bool.self, forKey: .waits) ?? false
+            waits: try values.decodeIfPresent(Bool.self, forKey: .waits) ?? false,
+            isEnd: try values.decodeIfPresent(Bool.self, forKey: .end) ?? false
         )
     }
 
@@ -110,7 +114,7 @@ public struct TourStep: Equatable, Decodable, Sendable {
             title = title.replacingOccurrences(of: "{\(name)}", with: value)
             text = text.replacingOccurrences(of: "{\(name)}", with: value)
         }
-        return TourStep(anchor: anchor, title: title, text: text, advance: advance, waits: waits)
+        return TourStep(anchor: anchor, title: title, text: text, advance: advance, waits: waits, isEnd: isEnd)
     }
 
     /// The names of the values that the title and text ask for.

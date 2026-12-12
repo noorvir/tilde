@@ -369,7 +369,7 @@ final class HUDOnboarding {
         let step = shown.filled(with: values)
         let model = self.model
         func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
-            CoachMark(step: step, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
+            CoachMark(step: step, number: number, count: count, isLast: model.flow.isAtLastStep, arrow: arrow, labels: labels, chrome: Self.chrome) {
                 model.send(.skip)
             } onBack: {
                 model.send(.back)

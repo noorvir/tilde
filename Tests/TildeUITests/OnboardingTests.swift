@@ -202,9 +202,9 @@ struct OnboardingTests {
         #expect(controller.pauses.isEmpty)
         #expect(onboarding.model.flow.step?.count == 8)
         let steps = try #require(OnboardingContent.bundled?.welcome).steps
-        #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "draw", "drawBar", "hud", "hud"])
+        #expect(steps.map(\.anchor) == ["pageHeading", "noteField", "record", "recordSource", "draw", "drawBar", "hud", "hud", "hud"])
         // The steps that only the user's action takes on have no Next.
-        #expect(steps.map(\.waits) == [true, true, false, false, false, false, true, true])
+        #expect(steps.map(\.waits) == [true, true, false, false, false, false, true, true, false])
 
         onboarding.did(.commentOpened)
         onboarding.did(.noteSaved)
@@ -224,6 +224,9 @@ struct OnboardingTests {
         onboarding.did(.sessionInactive)
         #expect(onboarding.model.flow.step?.number == 8)
         onboarding.did(.sessionActive)
+        // The end card, which Done closes.
+        #expect(onboarding.model.flow.step?.step.isEnd == true)
+        onboarding.model.send(.next)
         #expect(onboarding.model.flow.step == nil)
 
         // A later launch: no walkthrough, and no tour of the release the install began at.

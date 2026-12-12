@@ -51,7 +51,17 @@ public struct OnboardingFlow: Equatable, Sendable {
         guard case .touring(let release, let index) = phase else {
             return nil
         }
-        return (release.steps[index], index + 1, release.steps.count)
+        // An end card has no number, and the steps before it do not count it.
+        let count = release.steps.count - (release.steps.last?.isEnd == true ? 1 : 0)
+        return (release.steps[index], index + 1, count)
+    }
+
+    /// The step on show is the tour's last.
+    public var isAtLastStep: Bool {
+        guard case .touring(let release, let index) = phase else {
+            return false
+        }
+        return index == release.steps.count - 1
     }
 
     /// The release whose tour is on show.

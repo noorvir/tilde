@@ -163,6 +163,20 @@ struct OnboardingTests {
         #expect(steps[0].filled(with: [:]).waits)
     }
 
+    /// An end card has no number, and the steps before it do not count it.
+    @Test func anEndCardIsNotCounted() {
+        let steps = [TourStep(anchor: "a", title: "b", text: "c"), TourStep(anchor: "a", title: "b", text: "c", isEnd: true)]
+        var flow = OnboardingFlow(offering: Release(version: ReleaseVersion("1.0")!, steps: steps))
+        _ = flow.handle(.takeTour)
+        #expect(flow.step?.count == 1)
+        #expect(!flow.isAtLastStep)
+        _ = flow.handle(.next)
+        #expect(flow.step?.step.isEnd == true)
+        #expect(flow.isAtLastStep)
+        _ = flow.handle(.next)
+        #expect(flow.step == nil)
+    }
+
     @Test func skipEndsTheTourAtAnyStep() {
         for stepsTaken in 0..<3 {
             let defaults = MemoryDefaults()
@@ -321,7 +335,7 @@ struct OnboardingTests {
             texts += release.steps.flatMap { [$0.anchor, $0.title, $0.text] }
         }
         let welcome = try #require(content.welcome)
-        #expect((1...8).contains(welcome.steps.count))
+        #expect((1...9).contains(welcome.steps.count))
         texts += welcome.steps.flatMap { [$0.anchor, $0.title, $0.text] }
         for text in texts {
             #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -338,7 +352,7 @@ struct OnboardingTests {
         let welcome = try #require(json["welcome"] as? [String: Any])
         #expect(Set(welcome.keys) == ["steps", "page"])
         for step in try #require(welcome["steps"] as? [[String: Any]]) {
-            #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits"]), "\(step.keys)")
+            #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits", "end"]), "\(step.keys)")
         }
         let labels = try #require(json["labels"] as? [String: Any])
         #expect(Set(labels.keys) == ["offer", "welcome", "takeTour", "dismiss", "progress", "skip", "back", "next", "done"])
@@ -347,7 +361,7 @@ struct OnboardingTests {
             // A changelog that is no URL would decode as none.
             #expect(release["changelog"] == nil || (release["changelog"] as? String).flatMap(URL.init(string:)) != nil)
             for step in release["steps"] as? [[String: Any]] ?? [] {
-                #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits"]), "\(step.keys)")
+                #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits", "end"]), "\(step.keys)")
             }
             for change in release["changes"] as? [[String: Any]] ?? [] {
                 #expect(Set(change.keys) == ["title", "text"], "\(change.keys)")

@@ -10,6 +10,7 @@ public struct CoachMark: View {
     let step: TourStep
     let number: Int
     let count: Int
+    let isLast: Bool
     let arrow: CoachMarkShape.Arrow
     let labels: OnboardingContent.Labels
     let chrome: OnboardingChrome
@@ -18,12 +19,13 @@ public struct CoachMark: View {
     let onNext: () -> Void
 
     public init(
-        step: TourStep, number: Int, count: Int, arrow: CoachMarkShape.Arrow, labels: OnboardingContent.Labels, chrome: OnboardingChrome,
+        step: TourStep, number: Int, count: Int, isLast: Bool? = nil, arrow: CoachMarkShape.Arrow, labels: OnboardingContent.Labels, chrome: OnboardingChrome,
         onSkip: @escaping () -> Void, onBack: @escaping () -> Void = {}, onNext: @escaping () -> Void
     ) {
         self.step = step
         self.number = number
         self.count = count
+        self.isLast = isLast ?? (number >= count)
         self.arrow = arrow
         self.labels = labels
         self.chrome = chrome
@@ -33,27 +35,34 @@ public struct CoachMark: View {
     }
 
     public var body: some View {
-        let isLast = number == count
         let content = VStack(alignment: .leading, spacing: 5) {
-            Text(step.title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
+            HStack(spacing: 6) {
+                if step.isEnd {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.green)
+                        .accessibilityHidden(true)
+                }
+                Text(step.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
             Text(step.text)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 4) {
-                // A tour of one step has nothing to count and nothing to skip.
-                if count > 1 {
+                // A tour of one step has nothing to count and nothing to skip. Nor has its end.
+                if count > 1, !step.isEnd {
                     Text(labels.progress(number: number, count: count))
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.5))
                 }
                 Spacer(minLength: 8)
-                if count > 1 {
+                if count > 1, !step.isEnd {
                     chrome.button(labels.skip, help: "End the tour", action: onSkip)
                 }
-                if number > 1 {
+                if number > 1, !step.isEnd {
                     chrome.button(labels.back, help: "Show the step before", action: onBack)
                 }
                 if !step.waits {
@@ -71,7 +80,7 @@ public struct CoachMark: View {
 
         chrome.card(CoachMarkShape(arrow: arrow), AnyView(content))
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("What is new, step \(number) of \(count)")
+            .accessibilityLabel(step.isEnd ? "What is new, done" : "What is new, step \(number) of \(count)")
     }
 }
 

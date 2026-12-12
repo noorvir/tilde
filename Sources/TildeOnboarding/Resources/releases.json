@@ -62,6 +62,12 @@
         "text": "Press {startShortcut} again.",
         "advance": "sessionActive",
         "waits": true
+      },
+      {
+        "anchor": "hud",
+        "title": "You're all set",
+        "text": "Press {startShortcut} in any app to start.",
+        "end": true
       }
     ]
   },

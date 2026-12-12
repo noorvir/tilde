@@ -925,6 +925,11 @@ struct UXSpecs {
             try await app.waitToSee("Press ⌃⌃", timeout: 5)
             try await app.doubleTap("control")
             try await app.waitNotToSee("Come back", timeout: 5)
+            try await app.waitToSee("You're all set", timeout: 5)
+            #expect(try await !app.seen().contains { ["Skip", "Back", "8 of 8"].contains($0.name) })
+            await app.saveFailure(named: "walk-end")
+            try await app.press("Done")
+            try await app.waitNotToSee("You're all set", timeout: 5)
             step("inactive and active again")
 
             app.quit()
