@@ -51,7 +51,7 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
         makeFirstResponder(view)
 
         passThrough.window = self
-        passThrough.takesPointer = { [weak controller] point in
+        passThrough.takesPointerSync = { [weak controller] point in
             controller?.picker.windows.isOverTildeWindow(point) != true
         }
         passThrough.onWentThrough = { [weak controller] _ in
@@ -102,6 +102,14 @@ final class OverlayView: NSView {
     private var handCursorTimer: Timer?
     /// Where the comment cards of the browser's page notes are, in view coordinates, for clicks.
     private var noteCards: [(id: Draft.ID, rect: CGRect)] = []
+    private struct HighlightCache {
+        let rect: CGRect
+        let lines: [String]
+        let isDrag: Bool
+        let bounds: CGRect
+        let region: CGRect
+    }
+    private var cachedHighlight: HighlightCache?
 
     init(controller: AnnotationController) {
         self.controller = controller
@@ -145,19 +153,20 @@ final class OverlayView: NSView {
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        updateCursor(at: NSEvent.mouseLocation.flipped, source: "cursorUpdate")
+        let point = NSEvent.mouseLocation.flipped
+        updateCursor(at: point, marker: controller.tracker.label(at: point), source: "cursorUpdate")
     }
 
     /// The only place that sets the cursor while annotating: an arrow over the HUD and
     /// outside a scoped window, a crosshair elsewhere. Over the comment box and the preview it sets nothing,
     /// so their text fields keep the text cursor.
-    private func updateCursor(at point: CGPoint, source: String) {
+    private func updateCursor(at point: CGPoint, marker: Draft.ID?, source: String) {
         let cursor: NSCursor?
         if controller.isOverTextPanel(point) {
             cursor = nil
         } else if controller.isOverPanel(point) || controller.previewCard.id != nil || !controller.allows(point) {
             cursor = .arrow
-        } else if controller.tracker.label(at: point) != nil {
+        } else if marker != nil {
             cursor = .pointingHand
         } else {
             cursor = .crosshair
@@ -225,8 +234,8 @@ final class OverlayView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         let point = screenPoint(event)
-        updateCursor(at: point, source: "mouseMoved")
         let marker = controller.tracker.label(at: point)
+        updateCursor(at: point, marker: marker, source: "mouseMoved")
         if marker != hoveredMarker {
             hoveredMarker = marker
             needsDisplay = true
@@ -305,7 +314,7 @@ final class OverlayView: NSView {
 
         // Notes on a web page in Tilde's browser are drawn by the browser, attached to their
         // elements, so they scroll with the page; the overlay's marks would stay behind.
-        drawNotes()
+        drawNotes(in: dirtyRect)
 
         // An inactive session shows only its saved notes.
         let isActive = FloatingPanel.isSessionActive
@@ -325,10 +334,15 @@ final class OverlayView: NSView {
         }
 
         if isActive, let highlight {
-            drawRect(highlight.rect, fill: blue.withAlphaComponent(highlight.isDrag ? 0.1 : 0.08), stroke: blue, dashed: highlight.isDrag)
-            drawLabel(highlight.lines, near: highlight.rect)
+            let region = highlightRegion
+            if region?.intersects(dirtyRect) != false {
+                drawRect(highlight.rect, fill: blue.withAlphaComponent(highlight.isDrag ? 0.1 : 0.08), stroke: blue, dashed: highlight.isDrag)
+                drawLabel(highlight.lines, near: highlight.rect)
+            }
+            drawnHighlight = region
+        } else {
+            drawnHighlight = nil
         }
-        drawnHighlight = highlightRegion
 
         // Page notes show their comment already.
         if isActive, let id = hoveredMarker, let draft = controller.drafts.first(where: { $0.id == id }), controller.commentBox.pending == nil,
@@ -356,18 +370,26 @@ final class OverlayView: NSView {
     /// points with 1 pt around them for the smoothing of the edges.
     var highlightRegion: CGRect? {
         guard let highlight else {
+            cachedHighlight = nil
             return nil
+        }
+        if let cached = cachedHighlight, cached.rect == highlight.rect, cached.lines == highlight.lines,
+           cached.isDrag == highlight.isDrag, cached.bounds == bounds
+        {
+            return cached.region
         }
         // The outline is 1 pt outside the rectangle, and half of its 1.5 pt line is outside that.
         let outline = highlight.rect.insetBy(dx: -2, dy: -2)
         let label = labelBox(of: Self.labelText(highlight.lines), near: highlight.rect)
-        return outline.union(label).insetBy(dx: -1, dy: -1).integral
+        let region = outline.union(label).insetBy(dx: -1, dy: -1).integral
+        cachedHighlight = HighlightCache(rect: highlight.rect, lines: highlight.lines, isDrag: highlight.isDrag, bounds: bounds, region: region)
+        return region
     }
 
     /// The highlight is another one: only where it was and where it is now is drawn again.
     private func highlightChanged() {
         for region in [drawnHighlight, highlightRegion] {
-            if let region {
+            if let region, region.intersects(bounds) {
                 setNeedsDisplay(region)
             }
         }
@@ -380,7 +402,7 @@ final class OverlayView: NSView {
     /// Every note not on a web page in Tilde's browser (those the browser draws, unless its
     /// notes panel is hidden), back window first: a note is drawn, then cleared where windows
     /// in front of its window cover it, so a window in front hides the notes behind it.
-    private func drawNotes() {
+    private func drawNotes(in dirtyRect: NSRect) {
         struct Note {
             let number: Int
             let draft: Draft
@@ -398,28 +420,44 @@ final class OverlayView: NSView {
             notes.append(Note(number: index + 1, draft: draft, frame: frame, marker: marker, window: draft.sourceWindow, isOnPage: false))
         }
         let browserWindow = controller.browser.windowNumber
-        for note in controller.tracker.pageNotes {
+        let pageNotes = controller.tracker.pageNotes
+        for note in pageNotes {
             notes.append(Note(number: note.number, draft: note.draft, frame: note.frame, marker: note.marker, window: browserWindow, isOnPage: true))
         }
         notes = notes.filter { note in note.window.map { !controller.tracker.hiddenWindows.contains($0) } ?? true }
         notes.sort { (controller.tracker.windowDepth[$0.window ?? -1] ?? 0) > (controller.tracker.windowDepth[$1.window ?? -1] ?? 0) }
 
-        noteCards = []
+        if !pageNotes.isEmpty {
+            noteCards = []
+        } else if !noteCards.isEmpty {
+            noteCards = []
+        }
         for note in notes {
-            // Once made, a note is only its number; its box shows on hover or selection.
-            if hoveredMarker == note.draft.id || controller.browser.selectedNote == note.draft.id {
-                drawNote(note.draft, frame: note.frame.offsetBy(dx: -origin.x, dy: -origin.y))
+            let localFrame = note.frame.offsetBy(dx: -origin.x, dy: -origin.y)
+            let localMarker = CGRect(x: note.marker.x - origin.x - 24, y: note.marker.y - origin.y - 24, width: 48, height: 48)
+            let showsBox = hoveredMarker == note.draft.id || controller.browser.selectedNote == note.draft.id
+            let noteArea = showsBox ? localFrame.insetBy(dx: -4, dy: -4).union(localMarker) : localMarker
+            if !note.isOnPage, !noteArea.intersects(dirtyRect) {
+                continue
             }
-            drawMarker(note.number, at: note.marker)
+            // Once made, a note is only its number; its box shows on hover or selection.
+            if showsBox {
+                drawNote(note.draft, frame: localFrame)
+            }
+            if localMarker.intersects(dirtyRect) {
+                drawMarker(note.number, at: note.marker)
+            }
             if note.isOnPage {
                 let anchor = CGPoint(x: note.marker.x - origin.x, y: note.marker.y - origin.y)
-                let element = note.frame.offsetBy(dx: -origin.x, dy: -origin.y)
-                let card = drawCommentCard(Self.commentText(note.draft), beside: anchor, element: element, avoiding: noteCards.map(\.rect), maxLines: 3)
+                let card = drawCommentCard(Self.commentText(note.draft), beside: anchor, element: localFrame, avoiding: noteCards.map(\.rect), maxLines: 3)
                 noteCards.append((note.draft.id, card))
             }
             for cover in note.window.flatMap({ controller.tracker.windowCovers[$0] }) ?? [] {
-                NSColor.clear.setFill()
-                cover.offsetBy(dx: -origin.x, dy: -origin.y).fill(using: .copy)
+                let localCover = cover.offsetBy(dx: -origin.x, dy: -origin.y)
+                if localCover.intersects(dirtyRect) {
+                    NSColor.clear.setFill()
+                    localCover.fill(using: .copy)
+                }
             }
         }
     }

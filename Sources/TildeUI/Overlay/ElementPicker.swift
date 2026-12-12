@@ -18,6 +18,9 @@ struct Picked {
     var anchor: PageAnchor?
     /// The Accessibility element, for elements in other apps, so a note can follow it.
     var tracked: TrackedElement?
+    struct HoverRef: @unchecked Sendable { let element: AXUIElement }
+    /// Raw AX element retained from a fast hover pick so a click can enrich it without re-hit-testing.
+    var hoverElement: HoverRef? = nil
 
     /// The answer of a window that shows no elements, such as the iOS Simulator: a note stays
     /// where it was made, and only what is around that point tells whether it is still on
@@ -33,7 +36,7 @@ struct Picked {
 
     /// The same element after its window moved by `delta`.
     func moved(by delta: CGVector) -> Picked {
-        Picked(frame: frame.offsetBy(dx: delta.dx, dy: delta.dy), element: element, chip: chip, details: details, window: window, anchor: anchor, tracked: tracked)
+        Picked(frame: frame.offsetBy(dx: delta.dx, dy: delta.dy), element: element, chip: chip, details: details, window: window, anchor: anchor, tracked: tracked, hoverElement: hoverElement)
     }
 }
 
@@ -100,6 +103,19 @@ final class ElementPicker {
         var result = picked ?? windowPick(window)
         result.window = window
         return result
+    }
+
+    /// Fills full ancestor path, DOM identifier, bundle ID and TrackedElement on a fast hover pick.
+    func complete(_ picked: Picked) async -> Picked {
+        guard let ref = picked.hoverElement, let window = picked.window, case .native(let base) = picked.element else {
+            return picked
+        }
+        return await withCheckedContinuation { continuation in
+            accessibilityQueue.async {
+                let completed = Self.completeHoverPick(picked, element: ref.element, base: base, window: window)
+                continuation.resume(returning: completed)
+            }
+        }
     }
 
     // MARK: - Windows
@@ -219,6 +235,12 @@ final class ElementPicker {
 
     // MARK: - Accessibility
 
+    nonisolated private static let pickAttributes = [
+        kAXPositionAttribute, kAXSizeAttribute, kAXRoleAttribute, kAXRoleDescriptionAttribute,
+        kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, "AXIdentifier",
+    ]
+    nonisolated private static let bundleIDs = OSAllocatedUnfairLock(initialState: [pid_t: String]())
+
     nonisolated private static func accessibilityPick(at point: CGPoint, in window: WindowInfo, isMoving: Bool) -> Picked? {
         let app = AXUIElementCreateApplication(window.pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
@@ -236,21 +258,40 @@ final class ElementPicker {
             Thread.sleep(forTimeInterval: 0.06)
             AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit)
         }
-        guard let element = hit,
-              let frame = element.frame,
-              frame.width >= 1, frame.height >= 1
-        else {
+        guard let element = hit else {
+            return nil
+        }
+        let attrs = element.attributes(pickAttributes)
+        guard let frame = AXUIElement.frame(from: attrs), frame.width >= 1, frame.height >= 1 else {
             return nil
         }
 
-        let role: String = element.attribute(kAXRoleAttribute) ?? "AXUnknown"
-        let roleDescription = text(element, kAXRoleDescriptionAttribute)
-        let title = text(element, kAXTitleAttribute)
-        let label = text(element, kAXDescriptionAttribute)
-        let value = text(element, kAXValueAttribute)
-        let identifier = text(element, "AXIdentifier") ?? domIdentifier(element)
-        let ancestors = ancestors(of: element)
+        let role: String = attrs[kAXRoleAttribute].flatMap(AXUIElement.cast) ?? "AXUnknown"
+        let roleDescription = clipped(attrs[kAXRoleDescriptionAttribute].flatMap(AXUIElement.cast), to: 200)
+        let title = clipped(attrs[kAXTitleAttribute].flatMap(AXUIElement.cast), to: 200)
+        let label = clipped(attrs[kAXDescriptionAttribute].flatMap(AXUIElement.cast), to: 200)
+        let value = clipped(attrs[kAXValueAttribute].flatMap(AXUIElement.cast), to: 200)
+        let axIdentifier = clipped(attrs["AXIdentifier"].flatMap(AXUIElement.cast), to: 200)
 
+        // The plain role name, capitalised like the role description ("text" from AXStaticText).
+        let chip = roleDescription.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? friendlyRoleName(role)
+        var details = ["\(chip)  \(Int(frame.width))×\(Int(frame.height))"]
+        if let name = title ?? label ?? value {
+            details.append("\"\(name.prefix(40))\"")
+        }
+        details.append(window.app)
+
+        if isMoving {
+            // Hover only renders frame, chip and details; defer ancestor/DOM/tracking IPCs until click.
+            let light = NativeElement(
+                app: window.app, bundleID: nil, window: window.title, role: role,
+                title: title, value: value, label: label, identifier: axIdentifier, url: nil, path: []
+            )
+            return Picked(frame: frame, element: .native(light), chip: chip, details: details, tracked: nil, hoverElement: Picked.HoverRef(element: element))
+        }
+
+        let identifier = axIdentifier ?? domIdentifier(element)
+        let ancestors = ancestors(of: element)
         let native = NativeElement(
             app: window.app,
             bundleID: bundleID(of: window.pid),
@@ -263,17 +304,29 @@ final class ElementPicker {
             url: ancestors.url,
             path: compactPath(ancestors.nodes)
         )
-
-        // The plain role name, capitalised like the role description ("text" from AXStaticText).
-        let chip = roleDescription.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? friendlyRoleName(role)
-        var details = ["\(chip)  \(Int(frame.width))×\(Int(frame.height))"]
-        if let name = title ?? label ?? value {
-            details.append("\"\(name.prefix(40))\"")
-        }
-        details.append(window.app)
-
-        let tracked = TrackedElement(element: element, pid: window.pid, identity: ElementTracker.identity(of: element))
+        let identityName = (title ?? label ?? value ?? axIdentifier).map { String($0.prefix(120)) }
+        let tracked = TrackedElement(element: element, pid: window.pid, identity: ElementTracker.identity(of: element, role: role, name: identityName))
         return Picked(frame: frame, element: .native(native), chip: chip, details: details, tracked: tracked)
+    }
+
+    nonisolated private static func completeHoverPick(_ picked: Picked, element: AXUIElement, base: NativeElement, window: WindowInfo) -> Picked {
+        let identifier = base.identifier ?? domIdentifier(element)
+        let ancestors = ancestors(of: element)
+        let native = NativeElement(
+            app: base.app,
+            bundleID: bundleID(of: window.pid),
+            window: base.window,
+            role: base.role,
+            title: base.title,
+            value: base.value,
+            label: base.label,
+            identifier: identifier,
+            url: ancestors.url,
+            path: compactPath(ancestors.nodes)
+        )
+        let identityName = (base.title ?? base.label ?? base.value ?? base.identifier).map { String($0.prefix(120)) }
+        let tracked = TrackedElement(element: element, pid: window.pid, identity: ElementTracker.identity(of: element, role: base.role, name: identityName))
+        return Picked(frame: picked.frame, element: .native(native), chip: picked.chip, details: picked.details, window: picked.window, anchor: picked.anchor, tracked: tracked)
     }
 
     nonisolated private static func text(_ element: AXUIElement, _ name: String) -> String? {
@@ -292,7 +345,17 @@ final class ElementPicker {
     }
 
     nonisolated private static func bundleID(of pid: pid_t) -> String? {
-        NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+        if let cached = bundleIDs.withLock({ $0[pid] }) {
+            return cached.isEmpty ? nil : cached
+        }
+        let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+        bundleIDs.withLock { cache in
+            if cache.count > 128 {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[pid] = id
+        }
+        return id.isEmpty ? nil : id
     }
 
     /// Browsers expose the DOM id and classes of web content as Accessibility attributes.

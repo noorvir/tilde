@@ -17,6 +17,8 @@ final class PointerPassThrough {
     }
     /// Whether the window takes a press at a Quartz point.
     var takesPointer: (CGPoint) async -> Bool = { _ in true }
+    /// Optional synchronous fast path to avoid allocating a Task on every mouse move.
+    var takesPointerSync: ((CGPoint) -> Bool)?
     /// The pointer went through the window to the one behind. `isPress`: it pressed there.
     var onWentThrough: (_ isPress: Bool) -> Void = { _ in }
     /// The window takes the pointer again, at a Quartz point. The move that brought the pointer
@@ -33,7 +35,9 @@ final class PointerPassThrough {
     func update() {
         guard isActive else {
             stopWatching()
-            window?.ignoresMouseEvents = true
+            if window?.ignoresMouseEvents != true {
+                window?.ignoresMouseEvents = true
+            }
             return
         }
         startWatching()
@@ -79,6 +83,10 @@ final class PointerPassThrough {
 
     /// One answer at a time; of the places that come meanwhile, the newest is checked next.
     private func pointerMoved(to point: CGPoint) {
+        if let sync = takesPointerSync {
+            apply(takes: sync(point))
+            return
+        }
         guard check == nil else {
             nextPoint = point
             return
@@ -90,18 +98,25 @@ final class PointerPassThrough {
                 return
             }
             check = nil
-            let wasTaking = window?.ignoresMouseEvents == false
-            window?.ignoresMouseEvents = !takes
-            if wasTaking, !takes {
-                onWentThrough(false)
-            }
-            if !wasTaking, takes {
-                onCameBack(NSEvent.mouseLocation.flipped)
-            }
+            apply(takes: takes)
             if let next = nextPoint {
                 nextPoint = nil
                 pointerMoved(to: next)
             }
+        }
+    }
+
+    private func apply(takes: Bool) {
+        let wasTaking = window?.ignoresMouseEvents == false
+        let wantsIgnore = !takes
+        if window?.ignoresMouseEvents != wantsIgnore {
+            window?.ignoresMouseEvents = wantsIgnore
+        }
+        if wasTaking, !takes {
+            onWentThrough(false)
+        }
+        if !wasTaking, takes {
+            onCameBack(NSEvent.mouseLocation.flipped)
         }
     }
 }

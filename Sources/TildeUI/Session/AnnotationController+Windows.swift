@@ -243,7 +243,7 @@ extension AnnotationController {
         if let delta {
             hover = hover?.moved(by: delta)
         }
-        overlays.follow(window)
+        overlays.follow(window, reorder: delta == nil)
         if delta != nil {
             tracker.windowMoved()
             clips.follow(windowFrame: window.frame)

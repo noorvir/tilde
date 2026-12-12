@@ -95,12 +95,14 @@ final class OverlayStack {
 
     /// The window of the overlay moved, or may have come forward over it, such as on a click
     /// in it: the overlay goes where the window is, above it.
-    func follow(_ window: ElementPicker.WindowInfo) {
+    func follow(_ window: ElementPicker.WindowInfo, reorder: Bool = true) {
         let frame = frame(on: window)
         if let overlay = overlays.first, overlay.isWindowSized, overlay.frame != frame {
             overlay.setFrame(frame, display: true)
         }
-        orderAbove(window.number)
+        if reorder {
+            orderAbove(window.number)
+        }
     }
 
     /// Gives the keyboard to the overlay under the pointer. A window's overlay on a Space that

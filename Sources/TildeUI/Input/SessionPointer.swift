@@ -96,7 +96,9 @@ extension AnnotationController {
 
         Task {
             var picked = hover
-            if picked?.frame.contains(point) != true {
+            if let existing = picked, existing.frame.contains(point) {
+                picked = await picker.complete(existing)
+            } else {
                 picked = await picker.pick(at: point, in: scope.window)
             }
             if let picked {

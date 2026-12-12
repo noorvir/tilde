@@ -74,7 +74,7 @@ final class SessionScope: ObservableObject {
             return
         }
 
-        follower.onCheck = { [weak self] frame in self?.check(frame: frame) }
+        follower.onCheck = { [weak self] frame in self?.check(frame: frame, verifyExists: frame == nil) }
         follower.onAppQuit = { [weak self] in
             if self?.window?.pid == window.pid {
                 self?.onGone()
@@ -105,7 +105,7 @@ final class SessionScope: ObservableObject {
     /// Takes the window's new frame, or says that the window is gone, hidden or minimised.
     /// `frame`: the window's frame as the window itself reported it, which can be ahead of the
     /// window list.
-    func check(frame: CGRect? = nil) {
+    func check(frame: CGRect? = nil, verifyExists: Bool = true) {
         guard let window else {
             return
         }
@@ -113,12 +113,18 @@ final class SessionScope: ObservableObject {
         if browser.isHidden, window.number == browser.windowNumber {
             return
         }
-        guard var current = picker.currentWindow(number: window.number) else {
+        var current: ElementPicker.WindowInfo
+        if let frame, !verifyExists {
+            // Fast path for live move frames: avoid synchronous CGWindowListCopyWindowInfo on MainActor.
+            current = ElementPicker.WindowInfo(number: window.number, pid: window.pid, app: window.app, title: window.title, frame: frame)
+        } else if let found = picker.windows.windows.first(where: { $0.number == window.number }) ?? picker.currentWindow(number: window.number) {
+            current = found
+            if let frame {
+                current = ElementPicker.WindowInfo(number: current.number, pid: current.pid, app: current.app, title: current.title, frame: frame)
+            }
+        } else {
             onGone()
             return
-        }
-        if let frame {
-            current = ElementPicker.WindowInfo(number: current.number, pid: current.pid, app: current.app, title: current.title, frame: frame)
         }
 
         var delta: CGVector?
@@ -132,7 +138,7 @@ final class SessionScope: ObservableObject {
     /// The window list was read: also for windows that send no move notifications, and for a
     /// window that came forward over its overlay.
     func windowsRead() {
-        check(frame: follower.frame)
+        check(frame: follower.frame, verifyExists: true)
         if waitsForBrowser {
             takeBrowser()
         }

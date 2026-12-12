@@ -70,7 +70,10 @@ final class HoverPicker {
                     log.notice("first highlight \(picked?.chip ?? "", privacy: .public)")
                 }
                 if !isOverPanel, shows() {
-                    self.picked = picked
+                    let sameVisual = self.picked?.frame == picked?.frame && self.picked?.details == picked?.details && self.picked?.chip == picked?.chip
+                    if !sameVisual || (self.picked == nil) != (picked == nil) {
+                        self.picked = picked
+                    }
                 }
             }
             task = nil

@@ -16,6 +16,7 @@ final class ScopeFollower {
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     private var followTimer: Timer?
     private var followsUntil = Date.distantPast
+    private var lastFrame: CGRect?
 
     /// The window's frame now, from the window itself, where it says so: the window list can be
     /// some frames behind while the window moves, and a check with it would move what follows
@@ -55,6 +56,7 @@ final class ScopeFollower {
         windowObserver = nil
         followTimer?.invalidate()
         followTimer = nil
+        lastFrame = nil
         for (center, token) in observers {
             center.removeObserver(token)
         }
@@ -65,7 +67,16 @@ final class ScopeFollower {
     /// notifications can come in bursts and end before the last frame. The checks read the
     /// window's own frame.
     private func windowMoved(to frame: CGRect?) {
-        onCheck(frame)
+        if let frame {
+            guard frame != lastFrame else {
+                return
+            }
+            lastFrame = frame
+            // WindowObserver already pushes changed frames at 120 Hz on its own reader thread.
+            onCheck(frame)
+            return
+        }
+        onCheck(nil)
         followsUntil = Date().addingTimeInterval(0.3)
         guard followTimer == nil else {
             return
@@ -77,7 +88,11 @@ final class ScopeFollower {
                     self?.followTimer = nil
                     return
                 }
-                self.onCheck(self.frame)
+                let next = self.frame
+                if next == nil || next != self.lastFrame {
+                    self.lastFrame = next
+                    self.onCheck(next)
+                }
             }
         }
     }
