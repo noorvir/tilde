@@ -442,8 +442,8 @@ final class NoteTracker: ObservableObject {
         return sinceLastRound >= quietInterval - 0.05
     }
 
-    /// Safety-net interval for screenshot-checking AX-confirmed native notes when completely idle.
-    nonisolated static let quietScreenshotInterval: TimeInterval = 5
+    /// Safety-net interval for screenshot-checking settled notes when completely idle (no input or window changes).
+    nonisolated static let quietScreenshotInterval: TimeInterval = 4
 
     private func startContentChecks() {
         guard contentTimer == nil else {
@@ -485,24 +485,24 @@ final class NoteTracker: ObservableObject {
         guard !checks.isEmpty, runs else {
             return
         }
-        let allowConfirmedScreenshots = wasChanged || isSettling || now.timeIntervalSince(lastQuietScreenshot) >= Self.quietScreenshotInterval
+        let allowScreenshots = wasChanged || isSettling || now.timeIntervalSince(lastQuietScreenshot) >= Self.quietScreenshotInterval
         isChanged = false
         lastRound = now
-        if allowConfirmedScreenshots {
+        if allowScreenshots {
             lastQuietScreenshot = now
         }
         isCheckingContent = true
         let runGen = generation
         Task { [weak self] in
-            let similarities = await Self.similarities(of: checks, allowConfirmedScreenshots: allowConfirmedScreenshots)
+            let similarities = await Self.similarities(of: checks, allowScreenshots: allowScreenshots)
             self?.applyContentChecks(similarities, generation: runGen)
         }
     }
 
     /// One round: for each window, one read of its page and one screenshot of the notes that
-    /// the page cannot decide. During idle ticks with no input or window change, windows whose
-    /// notes are all AX-confirmed skip redundant ScreenCaptureKit screenshots until the safety-net interval.
-    nonisolated private static func similarities(of checks: [ContentCheck], allowConfirmedScreenshots: Bool) async -> [Draft.ID: Double] {
+    /// the page cannot decide. When completely idle with no input, window, or AX changes,
+    /// redundant ScreenCaptureKit screenshots back off to `quietScreenshotInterval`.
+    nonisolated private static func similarities(of checks: [ContentCheck], allowScreenshots: Bool) async -> [Draft.ID: Double] {
         var similarities: [Draft.ID: Double] = [:]
         for (window, checks) in Dictionary(grouping: checks, by: \.window) {
             var page: PageIdentity?
@@ -517,10 +517,7 @@ final class NoteTracker: ObservableObject {
                     byPicture.append((check, fingerprint))
                 }
             }
-            guard !byPicture.isEmpty else {
-                continue
-            }
-            if !allowConfirmedScreenshots, byPicture.allSatisfy(\.check.isElementConfirmed) {
+            guard !byPicture.isEmpty, allowScreenshots else {
                 continue
             }
             let current = await NoteFingerprint.capture(window: CGWindowID(window), areas: byPicture.map(\.check.frame), windowFrame: checks[0].windowFrame)

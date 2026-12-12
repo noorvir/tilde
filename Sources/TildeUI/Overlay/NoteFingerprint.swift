@@ -75,6 +75,10 @@ struct NoteFingerprint: Equatable, Sendable {
         guard width > 0, height > 0 else {
             return nil
         }
+        if image.width == width, image.height == height, let fast = Self.fastGrayLevels(of: image, width: width, height: height) {
+            self.levels = fast
+            return
+        }
         var levels = [UInt8](repeating: 0, count: width * height)
         let drawn: Bool = levels.withUnsafeMutableBytes { bytes in
             guard let context = CGContext(
@@ -91,6 +95,42 @@ struct NoteFingerprint: Equatable, Sendable {
             return nil
         }
         self.levels = levels
+    }
+
+    /// SIMD RGBA/BGRA-to-luma conversion when the image is already at target pixel dimensions,
+    /// avoiding CoreGraphics ColorSync overhead on ScreenCaptureKit frames.
+    private static func fastGrayLevels(of image: CGImage, width: Int, height: Int) -> [UInt8]? {
+        guard image.bitsPerComponent == 8, image.bitsPerPixel == 32,
+              let cfData = image.dataProvider?.data,
+              let srcPtr = CFDataGetBytePtr(cfData)
+        else {
+            return nil
+        }
+        let srcRowBytes = image.bytesPerRow
+        guard CFDataGetLength(cfData) >= srcRowBytes * height else {
+            return nil
+        }
+        let info = image.bitmapInfo
+        let alpha = image.alphaInfo
+        let isLittle = info.contains(.byteOrder32Little)
+        let isBig = info.contains(.byteOrder32Big) || !isLittle
+        let matrix: [Int16]
+        if isLittle, alpha == .premultipliedFirst || alpha == .noneSkipFirst || alpha == .first {
+            // Memory layout: B, G, R, A
+            matrix = [29, 150, 77, 0]
+        } else if isBig, alpha == .premultipliedLast || alpha == .noneSkipLast || alpha == .last {
+            // Memory layout: R, G, B, A
+            matrix = [77, 150, 29, 0]
+        } else {
+            return nil
+        }
+        var levels = [UInt8](repeating: 0, count: width * height)
+        let err: vImage_Error = levels.withUnsafeMutableBufferPointer { dstBuf in
+            var src = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: srcPtr), height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: srcRowBytes)
+            var dst = vImage_Buffer(data: dstBuf.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width)
+            return vImageMatrixMultiply_ARGB8888ToPlanar8(&src, &dst, matrix, 256, nil, 0, vImage_Flags(kvImageNoFlags))
+        }
+        return err == kvImageNoError ? levels : nil
     }
 
     init(levels: [UInt8]) {
