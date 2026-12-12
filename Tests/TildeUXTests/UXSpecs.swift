@@ -931,7 +931,7 @@ struct UXSpecs {
             try await app.waitNotToSee("Come back", timeout: 5)
             try await app.waitToSee("You're all set", timeout: 5)
             // The end has no controls and goes by itself.
-            #expect(try await !app.seen().contains { ["Skip", "8 of 9", "Done"].contains($0.name) })
+            #expect(try await !app.seen().contains { ["Skip", "9 of 9", "Done"].contains($0.name) })
             try await app.waitNotToSee("You're all set", timeout: 8)
             step("inactive and active again")
 
