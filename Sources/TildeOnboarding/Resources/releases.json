@@ -57,21 +57,20 @@
       "changes": [
         {
           "title": "Faster, lighter sessions",
-          "text": "Annotation sessions use up to 95% less memory and 90% less CPU at rest. The drawing canvas loads only when you open Draw or Wireframe and frees memory when idle."
+          "text": "Tilde uses up to 95% less memory and 90% less CPU during annotation sessions, and frees drawing memory when you are not using it."
         },
         {
           "title": "Smoother highlighting and typing",
-          "text": "Hover highlights glide smoothly between elements, opening a comment box is up to 3× faster, and typing responds without lag."
+          "text": "Hover highlights glide smoothly between elements, comment boxes open up to 3× faster, and typing responds immediately."
         }
       ],
       "improvements": [
-        "Tilde Browser uses 70% less memory, releases closed and parked tabs, and scrolls smoothly with notes attached.",
-        "The Draw bundle is 82% smaller and blurs backgrounds off the main thread.",
-        "After an update, a compact chip under the HUD links directly to this changelog."
+        "Tilde Browser uses 70% less memory and scrolls smoothly with notes attached.",
+        "Draw opens faster with a much smaller footprint.",
+        "After an update, a chip under the HUD links straight to this changelog."
       ],
       "fixes": [
-        "Idle note tracking and capture checks back off so Tilde stays quiet when you are not interacting.",
-        "Reused comment boxes reliably return keyboard focus to the previous app."
+        "Closing a comment box reliably returns keyboard focus to your app."
       ]
     },
     {
