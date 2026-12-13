@@ -11,6 +11,7 @@ import os
 final class WindowObserver {
     nonisolated(unsafe) private var tokens: [NSObjectProtocol] = []
     nonisolated(unsafe) private var observer: AXObserver?
+    nonisolated(unsafe) private var callbackBox: WindowObserverCallbackBox?
     nonisolated(unsafe) private var reader: FrameReader?
     private weak var own: NSWindow?
     private let onChange: (CGRect?) -> Void
@@ -48,11 +49,10 @@ final class WindowObserver {
             return nil
         }
         var observer: AXObserver?
-        let callback: AXObserverCallback = { _, element, notification, context in
-            guard let context else {
+        let callback: AXObserverCallback = { _, _, notification, context in
+            guard let context, let observer = Unmanaged<WindowObserverCallbackBox>.fromOpaque(context).takeUnretainedValue().owner else {
                 return
             }
-            let observer = Unmanaged<WindowObserver>.fromOpaque(context).takeUnretainedValue()
             let moved = [kAXMovedNotification, kAXResizedNotification].contains(notification as String)
             MainActor.assumeIsolated {
                 if moved {
@@ -65,12 +65,14 @@ final class WindowObserver {
         guard AXObserverCreate(window.pid, callback, &observer) == .success, let observer else {
             return nil
         }
-        let context = Unmanaged.passUnretained(self).toOpaque()
+        let box = WindowObserverCallbackBox(self)
+        let context = Unmanaged.passRetained(box).toOpaque()
         for name in [kAXMovedNotification, kAXResizedNotification, kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification] {
             AXObserverAddNotification(observer, element, name as CFString, context)
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
         self.observer = observer
+        self.callbackBox = box
         reader = FrameReader(element: element, frame: window.frame) { frame in
             onChange(frame)
         }
@@ -85,6 +87,10 @@ final class WindowObserver {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
         }
         observer = nil
+        if let box = callbackBox {
+            callbackBox = nil
+            Unmanaged.passUnretained(box).release()
+        }
         reader?.stop()
         reader = nil
     }
@@ -93,10 +99,25 @@ final class WindowObserver {
         for token in tokens {
             NotificationCenter.default.removeObserver(token)
         }
-        if let observer {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
-        }
+        let axObserver = observer
+        let retainedBox = callbackBox
         reader?.stop()
+        guard axObserver != nil || retainedBox != nil else {
+            return
+        }
+        let cleanup: @Sendable () -> Void = { [box = AXCleanupBox(observer: axObserver, callbackBox: retainedBox)] in
+            if let axObserver = box.observer {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(axObserver), .defaultMode)
+            }
+            if let retained = box.callbackBox {
+                Unmanaged.passUnretained(retained).release()
+            }
+        }
+        if Thread.isMainThread {
+            cleanup()
+        } else {
+            DispatchQueue.main.async(execute: cleanup)
+        }
     }
 
     /// The app's Accessibility window with the same frame as the Quartz window.
@@ -208,4 +229,16 @@ private final class FrameReader: @unchecked Sendable {
         }
         MainActor.assumeIsolated { onFrame(frame) }
     }
+}
+
+private final class WindowObserverCallbackBox {
+    weak var owner: WindowObserver?
+    init(_ owner: WindowObserver) {
+        self.owner = owner
+    }
+}
+
+private struct AXCleanupBox: @unchecked Sendable {
+    let observer: AXObserver?
+    let callbackBox: WindowObserverCallbackBox?
 }

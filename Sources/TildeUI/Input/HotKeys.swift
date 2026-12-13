@@ -13,6 +13,7 @@ final class HotKeys {
     private let shortcuts: ShortcutStore
     nonisolated(unsafe) private var references: [EventHotKeyRef] = []
     nonisolated(unsafe) private var handler: EventHandlerRef?
+    nonisolated(unsafe) private var callbackBox: HotKeyCallbackBox?
     private var subscription: AnyCancellable?
     private var holdsKeyboard = false
     /// Menus of Tilde that are open: a submenu opens inside its menu.
@@ -28,19 +29,27 @@ final class HotKeys {
         ]
 
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let context = Unmanaged.passUnretained(self).toOpaque()
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+        let box = HotKeyCallbackBox(self)
+        let context = Unmanaged.passRetained(box).toOpaque()
+        let installStatus = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
             guard let event, let context else {
                 return OSStatus(eventNotHandledErr)
             }
             var hotKey = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKey)
-            let keys = Unmanaged<HotKeys>.fromOpaque(context).takeUnretainedValue()
+            guard let keys = Unmanaged<HotKeyCallbackBox>.fromOpaque(context).takeUnretainedValue().owner else {
+                return OSStatus(eventNotHandledErr)
+            }
             MainActor.assumeIsolated {
                 keys.actions[hotKey.id]?()
             }
             return noErr
         }, 1, &event, context, &handler)
+        if installStatus == noErr, handler != nil {
+            callbackBox = box
+        } else {
+            Unmanaged.passUnretained(box).release()
+        }
 
         subscription = shortcuts.$shortcuts.combineLatest(shortcuts.$isRecording, controller.$holdsKeyboard.removeDuplicates())
             .receive(on: RunLoop.main)
@@ -65,27 +74,26 @@ final class HotKeys {
     deinit {
         let refs = references
         let eventHandler = handler
+        let retainedBox = callbackBox
         menuObservers.forEach(NotificationCenter.default.removeObserver)
-        guard !refs.isEmpty || eventHandler != nil else {
+        guard !refs.isEmpty || eventHandler != nil || retainedBox != nil else {
             return
         }
-        if Thread.isMainThread {
-            for reference in refs {
+        let cleanup: @Sendable () -> Void = { [box = CarbonHotKeyBox(references: refs, handler: eventHandler, callbackBox: retainedBox)] in
+            for reference in box.references {
                 UnregisterEventHotKey(reference)
             }
-            if let eventHandler {
+            if let eventHandler = box.handler {
                 RemoveEventHandler(eventHandler)
             }
-        } else {
-            let box = CarbonHotKeyBox(references: refs, handler: eventHandler)
-            DispatchQueue.main.async {
-                for reference in box.references {
-                    UnregisterEventHotKey(reference)
-                }
-                if let eventHandler = box.handler {
-                    RemoveEventHandler(eventHandler)
-                }
+            if let retained = box.callbackBox {
+                Unmanaged.passUnretained(retained).release()
             }
+        }
+        if Thread.isMainThread {
+            cleanup()
+        } else {
+            DispatchQueue.main.async(execute: cleanup)
         }
     }
 
@@ -121,7 +129,15 @@ final class HotKeys {
     }
 }
 
+private final class HotKeyCallbackBox {
+    weak var owner: HotKeys?
+    init(_ owner: HotKeys) {
+        self.owner = owner
+    }
+}
+
 private struct CarbonHotKeyBox: @unchecked Sendable {
     let references: [EventHotKeyRef]
     let handler: EventHandlerRef?
+    let callbackBox: HotKeyCallbackBox?
 }

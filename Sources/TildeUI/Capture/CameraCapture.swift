@@ -20,7 +20,7 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
         case stopped
         case starting(attempt: Int, retried: Bool)
         /// Timed out waiting for the first frame; a late frame from the same attempt can still recover.
-        case timedOut(attempt: Int)
+        case timedOut(attempt: Int, retried: Bool)
         case running(retried: Bool)
         /// Terminal failure (no camera, input error, or runtime error after retry).
         case failed
@@ -205,9 +205,9 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
         }
         report(.starting)
         queue.asyncAfter(deadline: .now() + 10) { [self] in
-            if case .starting(let current, _) = sessionState, current == attempt {
+            if case .starting(let current, let currentRetried) = sessionState, current == attempt {
                 CameraLog.error("failed: no frame after 10 s")
-                sessionState = .timedOut(attempt: attempt)
+                sessionState = .timedOut(attempt: attempt, retried: currentRetried)
                 report(.failed)
             }
         }
@@ -225,9 +225,9 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
     private func runtimeError(_ error: Error?) {
         CameraLog.error("runtime error: \(error.map { String(describing: $0) } ?? "unknown")")
         switch sessionState {
-        case .stopped, .timedOut, .failed:
+        case .stopped, .failed:
             return
-        case .starting(_, let retried), .running(let retried):
+        case .starting(_, let retried), .timedOut(_, let retried), .running(let retried):
             if retried {
                 fail("runtime error after retry")
             } else {
@@ -291,9 +291,9 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
             case .starting(let current, let retried) where current == attempt:
                 sessionState = .running(retried: retried)
                 report(.running)
-            case .timedOut(let current) where current == attempt:
+            case .timedOut(let current, let retried) where current == attempt:
                 // Slow cameras (e.g. Continuity Camera) can deliver their first frame after 10 s.
-                sessionState = .running(retried: true)
+                sessionState = .running(retried: retried)
                 report(.running)
             default:
                 break
@@ -422,13 +422,12 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
                         continuation.resume(returning: nil)
                         return
                     }
-                    guard output.isRecording else {
-                        recordingState = .idle
-                        continuation.resume(returning: nil)
-                        return
-                    }
+                    // Keep the file and waiter until `didFinishRecordingTo` arrives, even if
+                    // `output.isRecording` has already flipped false while finalizing.
                     recordingState = .stopping(file: file, start: start, waiters: [continuation], nextFile: nil)
-                    output.stopRecording()
+                    if output.isRecording {
+                        output.stopRecording()
+                    }
                 case .idle:
                     if output.isRecording, let activeFile = output.outputFileURL {
                         let activeKey = Self.canonical(activeFile)

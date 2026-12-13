@@ -39,18 +39,18 @@ final class SessionSaver {
     private var savedImageNames: Set<String> = []
     /// Increments on every `start`/`stop`, scoping `savedImageNames` to the active run.
     private var sessionRun = 0
+    private struct SessionState {
+        var revision = 0
+        var latestNoteIDs: Set<UUID> = []
+        var imageRevisions: [UUID: Int] = [:]
+        var needsPrune = false
+        var pendingCount = 0
+    }
+
     /// Active session ID, used to prune completed session metadata once pending saves drain.
     private var activeSessionID: String?
-    /// Per-session monotonic save revision; only the latest revision prunes removed PNGs.
-    private var revisions: [String: Int] = [:]
-    /// Latest saved note IDs per session so slow captures for deleted notes are discarded.
-    private var latestNoteIDs: [String: Set<UUID>] = [:]
-    /// Per-note monotonic forget revision (kept per session until its pending saves finish).
-    private var imageRevisions: [String: [UUID: Int]] = [:]
-    /// Sessions with record changes whose removed PNGs still need pruning by the latest save.
-    private var needsPrune: Set<String> = []
-    /// Number of in-flight image-save tasks per session, for pruning metadata on drain.
-    private var pendingCounts: [String: Int] = [:]
+    /// Per-session save state, pruned once a session is no longer active and its saves finish.
+    private var sessions: [String: SessionState] = [:]
     /// Active image-save tasks tracked for flush-on-quit without blocking independent saves.
     private var pendingImageSaves: [UUID: Task<Void, Never>] = [:]
 
@@ -65,10 +65,14 @@ final class SessionSaver {
     /// Saves a session that started at `created` from now on, until `stop()`.
     func start(created: Date) {
         self.created = created
-        sessionRun += 1
+        let previous = activeSessionID
         activeSessionID = nil
+        sessionRun += 1
         lastSavedRecord = nil
         savedImageNames = []
+        if let previous {
+            pruneSessionStateIfDrained(previous)
+        }
         checkpointTimer?.invalidate()
         checkpointTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -102,20 +106,16 @@ final class SessionSaver {
     }
 
     private func pruneSessionStateIfDrained(_ id: String) {
-        guard id != activeSessionID, (pendingCounts[id] ?? 0) == 0 else {
+        guard id != activeSessionID, (sessions[id]?.pendingCount ?? 0) == 0 else {
             return
         }
-        revisions.removeValue(forKey: id)
-        latestNoteIDs.removeValue(forKey: id)
-        imageRevisions.removeValue(forKey: id)
-        needsPrune.remove(id)
-        pendingCounts.removeValue(forKey: id)
+        sessions.removeValue(forKey: id)
     }
 
     /// Removes a note's saved images from disk and from the in-memory cache so the next save
     /// writes the replacement pictures.
     func forgetImages(of note: UUID, in id: String) {
-        imageRevisions[id, default: [:]][note, default: 0] += 1
+        sessions[id, default: SessionState()].imageRevisions[note, default: 0] += 1
         savedImageNames.remove(SessionArchive.imageName(note))
         savedImageNames.remove(SessionArchive.contextImageName(note))
         archive.forgetImages(of: note, in: id)
@@ -177,25 +177,31 @@ final class SessionSaver {
         }
         lastSavedRecord = record
         archive.save(record)
+        let previousActive = activeSessionID
         activeSessionID = record.id
-        if !isSameAsLast {
-            needsPrune.insert(record.id)
+        if let previousActive, previousActive != record.id {
+            pruneSessionStateIfDrained(previousActive)
         }
+        var state = sessions[record.id, default: SessionState()]
+        if !isSameAsLast {
+            state.needsPrune = true
+        }
+        state.revision += 1
+        let revision = state.revision
+        let noteIDs = record.notes.map(\.id)
+        state.latestNoteIDs = Set(noteIDs)
+        let capturedImageRevisions = Dictionary(noteIDs.map { ($0, state.imageRevisions[$0] ?? 0) }, uniquingKeysWith: { first, _ in first })
+        state.pendingCount += 1
+        sessions[record.id] = state
+
         let archive = self.archive
         let run = sessionRun
-        let revision = (revisions[record.id] ?? 0) + 1
-        revisions[record.id] = revision
-        let noteIDs = record.notes.map(\.id)
-        latestNoteIDs[record.id] = Set(noteIDs)
-        let sessionRevs = imageRevisions[record.id] ?? [:]
-        let capturedImageRevisions = Dictionary(noteIDs.map { ($0, sessionRevs[$0] ?? 0) }, uniquingKeysWith: { first, _ in first })
         let token = UUID()
-        pendingCounts[record.id, default: 0] += 1
         let task = Task { [weak self] in
             defer {
                 if let self {
                     self.pendingImageSaves.removeValue(forKey: token)
-                    self.pendingCounts[record.id, default: 1] -= 1
+                    self.sessions[record.id]?.pendingCount -= 1
                     self.pruneSessionStateIfDrained(record.id)
                 }
             }
@@ -230,27 +236,27 @@ final class SessionSaver {
             // Re-validate every staged image after all `await`s against per-session revisions
             // (even after `stop()`), deleted notes, and the live saved-name cache.
             let liveSaved = (self?.sessionRun == run) ? (self?.savedImageNames ?? []) : []
-            let liveNotes = self?.latestNoteIDs[record.id]
-            let liveRevs = self?.imageRevisions[record.id] ?? [:]
+            let liveState = self?.sessions[record.id]
             var images: [String: Data] = [:]
             for item in staged {
-                if let self, (liveRevs[item.noteID] ?? 0) != capturedImageRevisions[item.noteID] {
-                    _ = self
-                    continue
-                }
-                if let liveNotes, !liveNotes.contains(item.noteID) {
-                    continue
+                if let liveState {
+                    if (liveState.imageRevisions[item.noteID] ?? 0) != capturedImageRevisions[item.noteID] {
+                        continue
+                    }
+                    if !liveState.latestNoteIDs.contains(item.noteID) {
+                        continue
+                    }
                 }
                 if !liveSaved.contains(item.key) {
                     images[item.key] = item.data
                 }
             }
-            let isLatest = self?.revisions[record.id] == revision
-            let shouldPrune = isLatest && (self?.needsPrune.contains(record.id) ?? !isSameAsLast)
+            let isLatest = liveState?.revision == revision
+            let shouldPrune = isLatest && (liveState?.needsPrune ?? false)
             if !images.isEmpty || shouldPrune {
                 archive.saveImages(images, of: record.id, notes: shouldPrune ? noteIDs : nil)
                 if shouldPrune {
-                    self?.needsPrune.remove(record.id)
+                    self?.sessions[record.id]?.needsPrune = false
                 }
                 if let self, self.sessionRun == run, !images.isEmpty {
                     self.savedImageNames.formUnion(images.keys)

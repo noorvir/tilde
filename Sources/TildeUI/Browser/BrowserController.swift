@@ -645,13 +645,10 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     private var resolveNumber = 0
     /// Highest resolve number whose result (or empty-clear/cancel) was applied; drops older late answers.
     private var appliedResolveNumber = 0
-    /// Incremented only on explicit teardown/close so slow (>500 ms) page answers still apply.
-    private var resolveCancelGeneration = 0
 
     private func cancelAnchorResolution() {
         resolveNumber += 1
         appliedResolveNumber = resolveNumber
-        resolveCancelGeneration += 1
         resolveWatchdog?.cancel()
         resolveWatchdog = nil
         isResolving = false
@@ -685,7 +682,6 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         // A page coming back from memory can leave the question unanswered: ask again.
         resolveNumber += 1
         let number = resolveNumber
-        let cancelGen = resolveCancelGeneration
         let expectedPage = pageURL
         resolveWatchdog?.cancel()
         resolveWatchdog = Task { [weak self] in
@@ -723,7 +719,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
                 contentWorld: .page
             )
             // Drop responses after explicit cancel/close, tab switch, navigation, or a newer applied result.
-            guard resolveCancelGeneration == cancelGen, number >= appliedResolveNumber,
+            guard number >= appliedResolveNumber,
                   activeWebView === self.observed, pageURL == expectedPage, let json = result as? String
             else {
                 return

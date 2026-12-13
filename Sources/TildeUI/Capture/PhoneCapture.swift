@@ -93,6 +93,7 @@ final class FirstFrame: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         case idle
         case buffered(CGImage)
         case waiting(CheckedContinuation<CGImage, Error>)
+        case cancelled
         case finished
     }
 
@@ -114,6 +115,8 @@ final class FirstFrame: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
                     case .buffered(let image):
                         state = .finished
                         continuation.resume(returning: image)
+                    case .cancelled:
+                        continuation.resume(throwing: CancellationError())
                     case .waiting, .finished:
                         continuation.resume(throwing: ScreenRecorder.Failure.noFrames)
                     }
@@ -143,12 +146,15 @@ final class FirstFrame: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             state = .finished
             continuation.resume(with: result)
         case .idle:
-            if case .success(let image) = result {
+            switch result {
+            case .success(let image):
                 state = .buffered(image)
-            } else {
+            case .failure(is CancellationError):
+                state = .cancelled
+            case .failure:
                 state = .finished
             }
-        case .buffered, .finished:
+        case .buffered, .cancelled, .finished:
             break
         }
     }

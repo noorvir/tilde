@@ -239,7 +239,7 @@ final class HUDOnboarding {
                     if let controller, controller.accepts(event) {
                         controller.dispatch(event)
                         stateChanged = true
-                    } else {
+                    } else if Self.isModeSwitch(event) {
                         machine.clearRequestedMode()
                     }
                 case .startEndTimer:
@@ -254,6 +254,13 @@ final class HUDOnboarding {
         }
         if let hud = tourHUD {
             placeTour(beside: hud)
+        }
+    }
+
+    private static func isModeSwitch(_ event: SessionFlow.Event) -> Bool {
+        switch event {
+        case .toggleAnnotating, .toggleRecordingMode, .startDrawing, .finishDrawing: true
+        default: false
         }
     }
 

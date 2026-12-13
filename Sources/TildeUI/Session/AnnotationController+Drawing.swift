@@ -150,6 +150,7 @@ extension AnnotationController {
     // MARK: - Wireframe
 
     func showWireframe() {
+        wireframeActivation = UUID()
         hover = nil
         wireframe.start()
         updateOverlayInput()
@@ -167,7 +168,7 @@ extension AnnotationController {
     /// Nothing drawn: the mode only ends.
     func takeWireframe() async {
         let sessionID = session?.id
-        let generation = flowGeneration
+        let activation = wireframeActivation
         let replaces = wireframe.shownNote
         wireframeSaveTime.cancel()
         let taken = await wireframe.take(replacing: replaces)
@@ -180,7 +181,7 @@ extension AnnotationController {
         if let taken {
             keepWireframe(taken.note, replacing: taken.replaces, isUnfinished: false)
         }
-        if isWireframe, flowGeneration == generation {
+        if isWireframe, wireframeActivation == activation {
             dispatch(.wireframeTaken)
         }
     }

@@ -115,7 +115,7 @@ final class NoteTracker: ObservableObject {
     /// view again.
     func scrolled() {
         markActive(clearSearches: true)
-        guard isFollowing else {
+        guard isFollowing, !scrollTimer.isPending else {
             return
         }
         scrollTimer.start(0.03) { [weak self] in

@@ -132,6 +132,10 @@ final class ClipPlayers: ObservableObject {
             }
         }
         let ready = players.filter { $0.status == .readyToPlay && $0.currentItem?.status == .readyToPlay }
+        guard !ready.isEmpty else {
+            playback = .paused
+            return
+        }
         let time = screen.currentTime()
         for player in ready {
             _ = await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
