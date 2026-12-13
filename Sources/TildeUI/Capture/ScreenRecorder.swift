@@ -57,6 +57,26 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     private let log = Logger(subsystem: "dev.tilde.app", category: "recording")
 
     // Read and written on `queue` only.
+    private enum State {
+        case recording(interval: Int)
+        case paused(interval: Int)
+        case finishing
+        case stopped
+
+        var activeInterval: Int? {
+            if case .recording(let interval) = self { return interval }
+            return nil
+        }
+
+        var isActive: Bool {
+            switch self {
+            case .recording, .paused: true
+            case .finishing, .stopped: false
+            }
+        }
+    }
+
+    private var state = State.recording(interval: 0)
     private var startTime: CMTime?
     /// The time of the last frame written, in the video's time.
     private var lastTime: CMTime?
@@ -65,11 +85,6 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     /// a pause is never written.
     private var pauses: [(start: CMTime, end: CMTime?)] = []
     private var hasSourceEnded = false
-    /// Counts each pause and resume: a Resume still belongs to the stretch of recording it
-    /// was taken for, and is dropped once that stretch is over.
-    private var interval = 0
-    /// Set by Stop and Discard: from then on nothing is written.
-    private var isStopped = false
 
     /// Starts recording a source into `video`. Of Tilde's windows, only `browserWindow`, the
     /// number of Tilde's browser window, shows in a display's clip; a window's clip shows that
@@ -290,21 +305,23 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
 
     func pause() {
         queue.async { [self] in
-            if pauses.last.map({ $0.end != nil }) ?? true {
-                pauses.append((now, nil))
-                interval += 1
+            guard case .recording(let interval) = state else {
+                return
             }
+            pauses.append((now, nil))
+            state = .paused(interval: interval + 1)
         }
     }
 
     func resume() {
         queue.async { [self] in
-            guard let open = pauses.last, open.end == nil else {
+            guard case .paused(let interval) = state, !pauses.isEmpty, pauses[pauses.count - 1].end == nil else {
                 return
             }
             pauses[pauses.count - 1].end = now
-            interval += 1
-            writeStill(for: interval)
+            let next = interval + 1
+            state = .recording(interval: next)
+            writeStill(for: next)
         }
     }
 
@@ -332,15 +349,15 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         let buffer: CMSampleBuffer
     }
 
-    /// A busy encoder can refuse the picture; it is offered again until it is written, a newer
-    /// frame is, or its stretch of recording ended (a pause, Stop or Discard).
-    private func writeUntilAccepted(_ still: Still, interval: Int) {
-        guard interval == self.interval, !isStopped, let time = videoTime(of: still.buffer.presentationTimeStamp), lastTime.map({ time > $0 }) ?? true else {
+    /// A busy encoder can refuse the picture; it is offered again up to 60 times (3 s) until
+    /// it is written, a newer frame is, or its stretch of recording ended.
+    private func writeUntilAccepted(_ still: Still, interval: Int, attempt: Int = 0) {
+        guard attempt < 60, state.activeInterval == interval, let time = videoTime(of: still.buffer.presentationTimeStamp), lastTime.map({ time > $0 }) ?? true else {
             return
         }
         guard write(still.buffer, at: time) else {
             queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                self?.writeUntilAccepted(still, interval: interval)
+                self?.writeUntilAccepted(still, interval: interval, attempt: attempt + 1)
             }
             return
         }
@@ -354,14 +371,26 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     func stop() async throws -> Clip {
         // The clip ends now: frames and Resume pictures that come while the capture shuts down
         // can show what the user put on screen after Stop.
-        let (start, end, lastFrame) = await withCheckedContinuation { continuation in
+        let snapshot: (start: CMTime?, end: CMTime, lastFrame: CVPixelBuffer?)? = await withCheckedContinuation { continuation in
             queue.async { [self] in
-                isStopped = true
+                guard state.isActive else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                state = .finishing
                 continuation.resume(returning: (startTime, endTime, self.lastFrame))
             }
         }
+        guard let snapshot else {
+            throw Failure.noFrames
+        }
         await stopCapture()
-        guard let start, end > start else {
+        defer {
+            queue.async { [self] in
+                state = .stopped
+            }
+        }
+        guard let start = snapshot.start, snapshot.end > start else {
             writer.cancelWriting()
             try? FileManager.default.removeItem(at: writer.outputURL)
             throw Failure.noFrames
@@ -369,7 +398,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
 
         input.markAsFinished()
         audioInput?.markAsFinished()
-        writer.endSession(atSourceTime: end)
+        writer.endSession(atSourceTime: snapshot.end)
         await writer.finishWriting()
         if let error = writer.error {
             throw error
@@ -377,20 +406,30 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: writer.outputURL.path)
 
         var poster: Data?
-        if let lastFrame {
+        if let lastFrame = snapshot.lastFrame {
             var image: CGImage?
             VTCreateCGImageFromCVPixelBuffer(lastFrame, options: nil, imageOut: &image)
             poster = image.flatMap { ScreenCapture.png(from: $0, outline: nil, scale: 1, maxSide: 1600) }
         }
-        return Clip(video: writer.outputURL, seconds: (end - start).seconds, poster: poster, start: start)
+        return Clip(video: writer.outputURL, seconds: (snapshot.end - start).seconds, poster: poster, start: start)
     }
 
     /// Ends the recording and deletes its file.
     func discard() {
-        queue.async { [self] in
-            isStopped = true
-        }
         Task {
+            let claimed = await withCheckedContinuation { continuation in
+                queue.async { [self] in
+                    guard state.isActive else {
+                        continuation.resume(returning: false)
+                        return
+                    }
+                    state = .stopped
+                    continuation.resume(returning: true)
+                }
+            }
+            guard claimed else {
+                return
+            }
             await stopCapture()
             queue.async { [self] in
                 writer.cancelWriting()
@@ -414,7 +453,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     /// Writes sound moved back by the time spent paused, from the clip's first frame on; sound
     /// during a pause, or that the encoder cannot take now, is dropped.
     private func appendAudio(_ buffer: CMSampleBuffer) {
-        guard let audioInput, !isStopped, writer.status == .writing, let startTime, buffer.isValid,
+        guard let audioInput, state.isActive, writer.status == .writing, let startTime, buffer.isValid,
               let time = videoTime(of: buffer.presentationTimeStamp), time >= startTime, audioInput.isReadyForMoreMediaData
         else {
             return
@@ -453,7 +492,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     }
 
     private func sourceEnded() {
-        guard !hasSourceEnded else {
+        guard state.isActive, !hasSourceEnded else {
             return
         }
         hasSourceEnded = true
@@ -487,7 +526,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     @discardableResult
     private func write(_ buffer: CMSampleBuffer, at time: CMTime) -> Bool {
         // A stopped, cancelled or failed writer throws on any call: nothing goes to it.
-        guard !isStopped, writer.status == .writing, lastTime.map({ time > $0 }) ?? true, let frame = buffer.imageBuffer else {
+        guard state.isActive, writer.status == .writing, lastTime.map({ time > $0 }) ?? true, let frame = buffer.imageBuffer else {
             return true
         }
         if startTime == nil {

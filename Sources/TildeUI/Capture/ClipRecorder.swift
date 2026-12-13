@@ -7,6 +7,21 @@ import TildeCore
 /// result that arrives when the flow no longer waits for it is thrown away.
 @MainActor
 final class ClipRecorder {
+    private struct ActiveClip {
+        let recorder: ScreenRecorder
+        let name: String
+        let frame: CGRect
+        let cameraFile: URL?
+        var isPaused: Bool
+    }
+
+    private enum State {
+        case idle
+        case starting(op: Int, video: URL, cameraFile: URL?, name: String, frame: CGRect, endedEarly: Bool)
+        case active(ActiveClip)
+        case finishing(op: Int)
+    }
+
     /// How long the clip in progress has recorded: `before` seconds until `since`, and on
     /// since then while it records. It changes only with the flow's clip, which redraws the HUD.
     var clock = (since: Date(), before: TimeInterval(0))
@@ -16,14 +31,8 @@ final class ClipRecorder {
     var keep: (Draft) -> Void = { _ in }
     /// Records the camera beside a clip, while its bubble shows.
     weak var camera: CameraBubble?
-    /// The camera file of the clip in progress.
-    private var cameraFile: URL?
 
-    private var recorder: ScreenRecorder?
-    /// What the clip in progress shows: its name, such as "Safari window", and its frame.
-    private var recorded = (name: "", frame: CGRect.zero)
-    /// Clips whose source went away before their start was taken; they end once it is.
-    private var endedEarly: Set<URL> = []
+    private var state = State.idle
     private let log = Logger(subsystem: "dev.tilde.app", category: "recording")
 
     /// Starts recording `source` into `video` for the flow's start `operation`. `windowName`:
@@ -54,11 +63,13 @@ final class ClipRecorder {
         }
         // The camera file takes about a second to start: it starts before the screen does,
         // and Stop cuts off what came before the clip's first frame.
+        var startedCamera: URL?
         if recordsCamera, let camera {
             let file = Self.cameraFile(of: video)
-            cameraFile = file
+            startedCamera = file
             camera.startRecording(to: file)
         }
+        state = .starting(op: operation, video: video, cameraFile: startedCamera, name: name, frame: frame, endedEarly: false)
         Task {
             do {
                 let started = try await ScreenRecorder.start(
@@ -66,23 +77,27 @@ final class ClipRecorder {
                 )
                 dispatch(.clipStarted(operation), [
                     .adoptClip: { [self] in
-                        recorder = started
-                        recorded = (name, frame)
+                        let endedEarly: Bool
+                        if case .starting(let op, let startingVideo, _, _, _, let ended) = state, op == operation, startingVideo == video {
+                            endedEarly = ended
+                        } else {
+                            endedEarly = false
+                        }
+                        state = .active(ActiveClip(recorder: started, name: name, frame: frame, cameraFile: startedCamera, isPaused: false))
                         clock = (Date(), 0)
                         log.notice("recording \(name, privacy: .public)")
+                        if endedEarly {
+                            dispatch(.captureStopped, [:])
+                        }
                     },
                     .dropClip: { [self] in
                         started.discard()
-                        dropCameraFile()
+                        dropCameraIfStarting(op: operation, file: startedCamera)
                     },
                 ])
-                // A source that went away meanwhile ends the clip now that it is taken.
-                if endedEarly.remove(video) != nil, recorder?.video == video {
-                    dispatch(.captureStopped, [:])
-                }
             } catch {
                 log.error("could not start recording: \(String(describing: error), privacy: .public)")
-                dropCameraFile()
+                dropCameraIfStarting(op: operation, file: startedCamera)
                 dispatch(.clipStartFailed(operation), [:])
             }
         }
@@ -90,20 +105,32 @@ final class ClipRecorder {
 
     /// The recorded window moved to `frame`, in Quartz coordinates.
     func follow(windowFrame frame: CGRect) {
-        recorder?.follow(windowFrame: frame)
+        if case .active(let clip) = state {
+            clip.recorder.follow(windowFrame: frame)
+        }
     }
 
     func pause() {
-        recorder?.pause()
-        if cameraFile != nil {
+        guard case .active(var clip) = state, !clip.isPaused else {
+            return
+        }
+        clip.isPaused = true
+        state = .active(clip)
+        clip.recorder.pause()
+        if clip.cameraFile != nil {
             camera?.pauseRecording()
         }
         clock = (Date(), clock.before + Date().timeIntervalSince(clock.since))
     }
 
     func resume() {
-        recorder?.resume()
-        if cameraFile != nil {
+        guard case .active(var clip) = state, clip.isPaused else {
+            return
+        }
+        clip.isPaused = false
+        state = .active(clip)
+        clip.recorder.resume()
+        if clip.cameraFile != nil {
             camera?.resumeRecording()
         }
         clock = (Date(), clock.before)
@@ -111,32 +138,38 @@ final class ClipRecorder {
 
     /// Saves the clip in progress for the flow's stop `operation`.
     func finish(operation: Int) {
-        guard let recorder else {
+        guard case .active(let clip) = state else {
             return
         }
-        self.recorder = nil
-        let recorded = self.recorded
-        let recordsCamera = cameraFile != nil
-        cameraFile = nil
+        state = .finishing(op: operation)
+        let recordsCamera = clip.cameraFile != nil
         Task {
+            defer {
+                if case .finishing(let op) = state, op == operation {
+                    state = .idle
+                }
+            }
             do {
-                let clip = try await recorder.stop()
+                let finished = try await clip.recorder.stop()
                 // The camera file is finished, also one cut short by the camera going off, and
                 // put on the clip's time.
                 if recordsCamera, let recording = await camera?.stopRecording() {
-                    await CameraAlignment.align(recording, toClipStartingAt: clip.start)
+                    await CameraAlignment.align(recording, toClipStartingAt: finished.start)
                 }
-                let target = Target.recording(video: clip.video, seconds: clip.seconds, source: recorded.name)
-                let annotation = Annotation(comment: "", target: target, frame: recorded.frame, image: clip.poster, contextImage: nil)
-                let captures = Captures(image: clip.poster, contextImage: nil)
-                let draft = Draft(annotation: annotation, marker: .zero, chip: "Recording \(clipLength(clip.seconds))", capture: Task { captures })
+                let target = Target.recording(video: finished.video, seconds: finished.seconds, source: clip.name)
+                let annotation = Annotation(comment: "", target: target, frame: clip.frame, image: finished.poster, contextImage: nil)
+                let captures = Captures(image: finished.poster, contextImage: nil)
+                let draft = Draft(annotation: annotation, marker: .zero, chip: "Recording \(clipLength(finished.seconds))", capture: Task { captures })
                 dispatch(.clipFinished(operation), [
                     .keepClip: { [self] in keep(draft) },
                     .dropClip: { Self.deleteVideo(of: draft) },
                 ])
-                log.notice("recorded \(Int(clip.seconds), privacy: .public) s")
+                log.notice("recorded \(Int(finished.seconds), privacy: .public) s")
             } catch {
                 log.error("could not finish recording: \(String(describing: error), privacy: .public)")
+                if recordsCamera {
+                    await stopAndDeleteCamera(expectedFile: clip.cameraFile)
+                }
                 dispatch(.clipFailed(operation), [:])
             }
         }
@@ -144,32 +177,53 @@ final class ClipRecorder {
 
     /// Throws away the clip in progress.
     func discard() {
-        recorder?.discard()
-        recorder = nil
-        dropCameraFile()
+        switch state {
+        case .idle, .finishing:
+            return
+        case .starting(_, _, let cameraFile, _, _, _):
+            state = .idle
+            if let cameraFile {
+                Task { await stopAndDeleteCamera(expectedFile: cameraFile) }
+            }
+        case .active(let clip):
+            state = .idle
+            clip.recorder.discard()
+            if let cameraFile = clip.cameraFile {
+                Task { await stopAndDeleteCamera(expectedFile: cameraFile) }
+            }
+        }
     }
 
-    /// Ends the camera file in progress, if any, and deletes it.
-    private func dropCameraFile() {
-        guard cameraFile != nil else {
+    /// Stops and deletes the camera file only when `operation` still owns the starting state.
+    private func dropCameraIfStarting(op operation: Int, file: URL?) {
+        guard case .starting(let currentOp, _, let currentFile, _, _, _) = state, currentOp == operation else {
             return
         }
-        cameraFile = nil
-        Task {
-            if let recording = await camera?.stopRecording() {
-                try? FileManager.default.removeItem(at: recording.file)
-            }
+        state = .idle
+        if let file = file ?? currentFile {
+            Task { await stopAndDeleteCamera(expectedFile: file) }
+        }
+    }
+
+    private func stopAndDeleteCamera(expectedFile: URL?) async {
+        if let recording = await camera?.stopRecording() {
+            try? FileManager.default.removeItem(at: recording.file)
+        } else if let expectedFile {
+            try? FileManager.default.removeItem(at: expectedFile)
         }
     }
 
     /// The recorded window, display or phone went away: the clip ends at its last frame. Before
     /// its start is taken, it ends right after.
     private func sourceEnded(_ video: URL) {
-        guard recorder?.video == video else {
-            endedEarly.insert(video)
-            return
+        switch state {
+        case .starting(let op, let startingVideo, let cameraFile, let name, let frame, _) where startingVideo == video:
+            state = .starting(op: op, video: startingVideo, cameraFile: cameraFile, name: name, frame: frame, endedEarly: true)
+        case .active(let clip) where clip.recorder.video == video:
+            dispatch(.captureStopped, [:])
+        default:
+            break
         }
-        dispatch(.captureStopped, [:])
     }
 
     /// Deletes the video of a recording's draft, and its camera file; other drafts have no file.

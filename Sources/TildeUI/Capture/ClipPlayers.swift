@@ -16,13 +16,41 @@ final class ClipPlayers: ObservableObject {
     /// The camera's first frame: it shows until the camera's player has a frame of its own,
     /// at once and where the camera started after the clip.
     @Published private(set) var cameraPoster: CGImage?
+    private enum Playback {
+        case paused
+        case starting(Task<Void, Never>)
+        case playing(log: Task<Void, Never>?)
+        case scrubbing(resume: Bool)
+        case stopped
+
+        var isPlaying: Bool {
+            switch self {
+            case .starting, .playing: true
+            case .paused, .scrubbing, .stopped: false
+            }
+        }
+
+        func cancelTasks() {
+            switch self {
+            case .starting(let task): task.cancel()
+            case .playing(let log): log?.cancel()
+            case .paused, .scrubbing, .stopped: break
+            }
+        }
+    }
+
     @Published private(set) var isPlaying = false
+    private var playback = Playback.paused {
+        didSet {
+            let playing = playback.isPlaying
+            if isPlaying != playing {
+                isPlaying = playing
+            }
+        }
+    }
+    private var loadTasks: [Task<Void, Never>] = []
     private var endObserver: NSObjectProtocol?
     private var timeObserver: Any?
-    /// Playing when the scrubber was taken, to go on after it.
-    private var wasPlaying = false
-    /// Counts Play and Pause, so a start that waited for loading does nothing once paused.
-    private var playCount = 0
 
     init(video: URL, camera cameraFile: URL?, seconds: Double) {
         clock.duration = seconds
@@ -42,34 +70,45 @@ final class ClipPlayers: ObservableObject {
                 self?.clock.played(to: time.seconds)
             }
         }
-        Task {
-            await load(video)
-        }
+        loadTasks.append(Task<Void, Never> { [weak self] in
+            await self?.load(video)
+        })
         if let cameraFile {
-            Task {
-                cameraPoster = await VideoFramer.firstFrame(of: cameraFile)
-            }
+            loadTasks.append(Task { [weak self] in
+                let poster = await VideoFramer.firstFrame(of: cameraFile)
+                guard !Task.isCancelled else {
+                    return
+                }
+                self?.cameraPoster = poster
+            })
         }
     }
 
     private func load(_ video: URL) async {
         let asset = AVURLAsset(url: video)
-        if let duration = try? await asset.load(.duration), duration.isNumeric {
+        if let duration = try? await asset.load(.duration), duration.isNumeric, !Task.isCancelled {
             clock.duration = duration.seconds
         }
         let tracks = try? await asset.loadTracks(withMediaType: .video)
-        guard let track = tracks?.first, let size = try? await track.load(.naturalSize), size.width > 0, size.height > 0 else {
+        guard !Task.isCancelled, let track = tracks?.first, let size = try? await track.load(.naturalSize), size.width > 0, size.height > 0 else {
             return
         }
         clipSize = size
-        corner = await VideoFramer.corner(of: video)
+        let corner = await VideoFramer.corner(of: video)
+        guard !Task.isCancelled else {
+            return
+        }
+        self.corner = corner
     }
 
     func toggle() {
-        if isPlaying {
-            pauseBoth()
-        } else {
+        switch playback {
+        case .paused:
             playBoth()
+        case .starting, .playing:
+            pauseBoth()
+        case .scrubbing, .stopped:
+            break
         }
     }
 
@@ -77,19 +116,18 @@ final class ClipPlayers: ObservableObject {
     /// loaded, on that frame and prerolled. A synchronized start before a player is ready to
     /// play raises an exception.
     private func playBoth() {
-        playCount += 1
-        let count = playCount
-        isPlaying = true
-        Task {
-            await startBoth(count)
+        playback.cancelTasks()
+        let task = Task<Void, Never> { [weak self] in
+            await self?.startBoth()
         }
+        playback = .starting(task)
     }
 
-    private func startBoth(_ count: Int) async {
+    private func startBoth() async {
         let players = [screen] + (camera.map { [$0] } ?? [])
         while players.contains(where: { $0.status == .unknown || $0.currentItem?.status == .unknown }) {
             try? await Task.sleep(for: .milliseconds(10))
-            guard count == playCount else {
+            guard !Task.isCancelled, case .starting = playback else {
                 return
             }
         }
@@ -101,52 +139,61 @@ final class ClipPlayers: ObservableObject {
         for player in ready {
             _ = await player.preroll(atRate: 1)
         }
-        guard count == playCount, isPlaying else {
+        guard !Task.isCancelled, case .starting = playback else {
             return
         }
         let host = CMClockGetTime(CMClockGetHostTimeClock()) + CMTime(value: 1, timescale: 20)
         for player in ready {
             player.setRate(1, time: .invalid, atHostTime: host)
         }
-        logOffset(count)
+        playback = .playing(log: makeOffsetLogTask())
     }
 
     /// The camera's lead over the clip a second after Play, in milliseconds.
-    private func logOffset(_ count: Int) {
+    private func makeOffsetLogTask() -> Task<Void, Never>? {
         guard CameraLog.isDebug, let camera else {
-            return
+            return nil
         }
-        Task {
+        return Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            guard count == playCount, isPlaying else {
+            guard !Task.isCancelled, let self, case .playing = self.playback else {
                 return
             }
-            let offset = (camera.currentTime() - screen.currentTime()).seconds * 1000
+            let offset = (camera.currentTime() - self.screen.currentTime()).seconds * 1000
             CameraLog.note("preview: camera \(String(format: "%.1f", offset)) ms ahead of the clip")
         }
     }
 
     private func pauseBoth() {
-        playCount += 1
+        playback.cancelTasks()
         screen.cancelPendingPrerolls()
         camera?.cancelPendingPrerolls()
         screen.pause()
         camera?.pause()
         // The camera stops where the clip does.
         camera?.seek(to: screen.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
-        isPlaying = false
+        playback = .paused
     }
 
     /// The scrubber is taken: playing waits until it is let go.
     func beginScrubbing() {
-        wasPlaying = isPlaying
-        if isPlaying {
+        switch playback {
+        case .scrubbing, .stopped:
+            return
+        case .paused:
+            clock.isScrubbing = true
+            playback = .scrubbing(resume: false)
+        case .starting, .playing:
             pauseBoth()
+            clock.isScrubbing = true
+            playback = .scrubbing(resume: true)
         }
-        clock.isScrubbing = true
     }
 
     func scrub(to seconds: Double) {
+        guard case .scrubbing = playback else {
+            return
+        }
         let time = CMTime(seconds: seconds, preferredTimescale: 600)
         screen.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
         camera?.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -154,16 +201,26 @@ final class ClipPlayers: ObservableObject {
     }
 
     func endScrubbing() {
+        guard case .scrubbing(let shouldResume) = playback else {
+            return
+        }
         clock.isScrubbing = false
-        if wasPlaying {
+        playback = .paused
+        if shouldResume {
             playBoth()
         }
     }
 
     func stop() {
+        playback.cancelTasks()
+        playback = .stopped
+        loadTasks.forEach { $0.cancel() }
+        loadTasks = []
+        screen.cancelPendingPrerolls()
+        camera?.cancelPendingPrerolls()
         screen.pause()
         camera?.pause()
-        isPlaying = false
+        clock.isScrubbing = false
         if let endObserver {
             NotificationCenter.default.removeObserver(endObserver)
         }
@@ -175,7 +232,11 @@ final class ClipPlayers: ObservableObject {
     }
 
     private func ended() {
-        isPlaying = false
+        guard case .playing = playback else {
+            return
+        }
+        playback.cancelTasks()
+        playback = .paused
         screen.seek(to: .zero)
         camera?.pause()
         camera?.seek(to: .zero)

@@ -89,18 +89,39 @@ enum PhoneCapture {
 /// Waits for a capture session's first frame: a phone's format says 0 × 0 until it streams,
 /// so the first frame gives its size, and its picture.
 final class FirstFrame: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    private enum State {
+        case idle
+        case buffered(CGImage)
+        case waiting(CheckedContinuation<CGImage, Error>)
+        case finished
+    }
+
     let queue = DispatchQueue(label: "dev.tilde.first-frame")
     // Read and written on `queue` only.
-    private var waiting: CheckedContinuation<CGImage, Error>?
+    private var state = State.idle
 
     /// The first frame; `Failure.noFrames` when none comes in time.
     func image(timeout seconds: TimeInterval) async throws -> CGImage {
-        try await withCheckedThrowingContinuation { continuation in
-            queue.async { [self] in
-                waiting = continuation
-                queue.asyncAfter(deadline: .now() + seconds) { [self] in
-                    finish(with: .failure(ScreenRecorder.Failure.noFrames))
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                queue.async { [self] in
+                    switch state {
+                    case .idle:
+                        state = .waiting(continuation)
+                        queue.asyncAfter(deadline: .now() + seconds) { [self] in
+                            finish(with: .failure(ScreenRecorder.Failure.noFrames))
+                        }
+                    case .buffered(let image):
+                        state = .finished
+                        continuation.resume(returning: image)
+                    case .waiting, .finished:
+                        continuation.resume(throwing: ScreenRecorder.Failure.noFrames)
+                    }
                 }
+            }
+        } onCancel: {
+            queue.async { [self] in
+                finish(with: .failure(CancellationError()))
             }
         }
     }
@@ -117,7 +138,18 @@ final class FirstFrame: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
 
     /// Runs on `queue`; only the first result counts.
     private func finish(with result: Result<CGImage, Error>) {
-        waiting?.resume(with: result)
-        waiting = nil
+        switch state {
+        case .waiting(let continuation):
+            state = .finished
+            continuation.resume(with: result)
+        case .idle:
+            if case .success(let image) = result {
+                state = .buffered(image)
+            } else {
+                state = .finished
+            }
+        case .buffered, .finished:
+            break
+        }
     }
 }
