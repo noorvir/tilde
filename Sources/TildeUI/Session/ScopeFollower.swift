@@ -13,10 +13,14 @@ final class ScopeFollower {
     var onFrontApp: (pid_t?) -> Void = { _ in }
 
     private var windowObserver: WindowObserver?
-    private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
-    private var followTimer: Timer?
-    private var followsUntil = Date.distantPast
+    nonisolated(unsafe) private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     private var lastFrame: CGRect?
+
+    deinit {
+        for (center, token) in observers {
+            center.removeObserver(token)
+        }
+    }
 
     /// The window's frame now, from the window itself, where it says so: the window list can be
     /// some frames behind while the window moves, and a check with it would move what follows
@@ -54,8 +58,6 @@ final class ScopeFollower {
     func stop() {
         windowObserver?.invalidate()
         windowObserver = nil
-        followTimer?.invalidate()
-        followTimer = nil
         lastFrame = nil
         for (center, token) in observers {
             center.removeObserver(token)
@@ -63,38 +65,19 @@ final class ScopeFollower {
         observers = []
     }
 
-    /// The window moved or resized: check it at once, then at display rate for 300 ms, as move
-    /// notifications can come in bursts and end before the last frame. The checks read the
-    /// window's own frame.
+    /// The window moved, resized, or closed: `WindowObserver` pushes changed frames at 120 Hz on
+    /// its own thread; nil signals close/miniaturize so the caller re-checks via the window list.
     private func windowMoved(to frame: CGRect?) {
         if let frame {
             guard frame != lastFrame else {
                 return
             }
             lastFrame = frame
-            // WindowObserver already pushes changed frames at 120 Hz on its own reader thread.
             onCheck(frame)
             return
         }
+        lastFrame = nil
         onCheck(nil)
-        followsUntil = Date().addingTimeInterval(0.3)
-        guard followTimer == nil else {
-            return
-        }
-        followTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, Date() < self.followsUntil else {
-                    timer.invalidate()
-                    self?.followTimer = nil
-                    return
-                }
-                let next = self.frame
-                if next == nil || next != self.lastFrame {
-                    self.lastFrame = next
-                    self.onCheck(next)
-                }
-            }
-        }
     }
 
     private func observe(_ name: Notification.Name, in center: NotificationCenter, object: Any? = nil, _ handle: @escaping @MainActor (Notification) -> Void) {

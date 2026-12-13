@@ -17,6 +17,7 @@ final class WireframePreviews: ObservableObject {
     private var drawn: WireframeLook?
     private var wanted: WireframeLook?
     private var drawing: Task<Void, Never>?
+    private var generation = 0
 
     /// Whether pictures are being drawn.
     var isDrawing: Bool {
@@ -37,17 +38,21 @@ final class WireframePreviews: ObservableObject {
         guard drawing == nil else {
             return
         }
+        let gen = generation
         drawing = Task {
-            while let look = wanted {
+            while !Task.isCancelled, gen == generation, let look = wanted {
                 wanted = nil
                 try? await draw(look)
             }
-            drawing = nil
+            if gen == generation {
+                drawing = nil
+            }
         }
     }
 
     /// Lets the page go: Settings no longer shows the pictures.
     func stop() {
+        generation += 1
         drawing?.cancel()
         drawing = nil
         wanted = nil
@@ -57,11 +62,16 @@ final class WireframePreviews: ObservableObject {
 
     /// Draws all the pictures for `look`, and returns when they show.
     func draw(_ look: WireframeLook) async throws {
+        let gen = generation
         if page == nil {
             guard let html = html() else {
                 return
             }
-            page = try await WireframePicturePage.load(html: html)
+            let loaded = try await WireframePicturePage.load(html: html)
+            guard !Task.isCancelled, gen == generation else {
+                return
+            }
+            page = loaded
         }
         guard let page else {
             return
@@ -73,7 +83,7 @@ final class WireframePreviews: ObservableObject {
             let picture = try await page.picture(of: [Self.card], look: tileLook, state: "normal", over: Self.background, size: Self.tileSize)
             tiles[style] = NSImage(cgImage: picture, size: Self.tileSize)
         }
-        if Task.isCancelled {
+        guard !Task.isCancelled, gen == generation else {
             return
         }
         self.tiles = tiles

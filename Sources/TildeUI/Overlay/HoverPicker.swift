@@ -30,6 +30,7 @@ final class HoverPicker {
     private let picker: ElementPicker
     private var latestPoint: CGPoint?
     private var task: Task<Void, Never>?
+    private var clearGeneration = 0
     private let scrollTime = Countdown()
     /// Logs the first pointer move and the first highlight after each resume, to measure how
     /// soon hover works.
@@ -60,10 +61,14 @@ final class HoverPicker {
         task = Task {
             while let next = latestPoint {
                 latestPoint = nil
+                let gen = clearGeneration
                 let picked = await picker.pick(at: next, isMoving: true, in: scope())
-                // The overlay stopped taking input meanwhile.
+                // The overlay stopped taking input or cleared meanwhile.
                 if Task.isCancelled {
                     return
+                }
+                guard gen == clearGeneration else {
+                    continue
                 }
                 if picked != nil, !hasLoggedHighlight {
                     hasLoggedHighlight = true
@@ -82,6 +87,7 @@ final class HoverPicker {
 
     /// Nothing is highlighted, and no point waits for its pick.
     func clear() {
+        clearGeneration += 1
         latestPoint = nil
         picked = nil
     }

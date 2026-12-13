@@ -13,10 +13,12 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     private var webView: WKWebView?
     private var underBlur: UnderBlurView?
     private var underCapture: Task<Void, Never>?
+    private enum PageState {
+        case unloaded, loading, ready
+    }
+
     private var openedAt: Date?
-    private var isReady = false
-    private var isLoaded = false
-    private var isPreparing = false
+    private var pageState = PageState.unloaded
     private var pendingTool = "arrow"
     private var pendingColor: String?
     private let passThrough = PointerPassThrough()
@@ -34,7 +36,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     /// A wireframe note's components to show again once the page is ready.
     var restoredWireframe: String? {
         didSet {
-            if isReady, let restoredWireframe {
+            if pageState == .ready, let restoredWireframe {
                 run("restoreWireframe(\(restoredWireframe))")
                 self.restoredWireframe = nil
             }
@@ -74,7 +76,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     }
 
     func prepare() {
-        guard panel == nil, !isPreparing, Self.hasPageResources() else {
+        guard panel == nil, pageState == .unloaded, Self.hasPageResources() else {
             return
         }
         makePanel()
@@ -87,13 +89,13 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         if panel == nil {
             makePanel()
         }
-        if !isLoaded, Self.hasPageResources() {
+        if pageState == .unloaded, Self.hasPageResources() {
             load()
         }
         passThrough.isActive = true
         panel?.orderFrontRegardless()
         panel?.makeKey()
-        if isReady {
+        if pageState == .ready {
             setTool(tool)
             setColor(color)
         }
@@ -138,6 +140,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         underCapture = nil
         panel?.orderOut(nil)
         passThrough.isActive = false
+        hasGroup = false
         run("clear()")
         underBlur?.forget()
     }
@@ -152,9 +155,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         webView?.configuration.userContentController.removeAllScriptMessageHandlers()
         webView = nil
         underBlur = nil
-        isReady = false
-        isLoaded = false
-        isPreparing = false
+        pageState = .unloaded
         openedAt = nil
         hasGroup = false
     }
@@ -248,7 +249,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         }
         switch event {
         case .ready:
-            isReady = true
+            pageState = .ready
             let took = openedAt.map { Date().timeIntervalSince($0) } ?? 0
             log.notice("drawing canvas ready after \(Int(took * 1000), privacy: .public) ms")
             setTool(pendingTool)
@@ -374,7 +375,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
 
     private func load() {
         openedAt = Date()
-        isLoaded = true
+        pageState = .loading
         // Custom scheme serves draw.html/css/js without 8 MB string copies while keeping script error messages.
         webView?.load(URLRequest(url: URL(string: "tilde-draw://local/draw.html")!))
     }
@@ -443,12 +444,28 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
 /// keyboard, and reaches the page once the page has focus. The comment box gets the keyboard
 /// back when the press ends.
 private final class CanvasPanel: FloatingPanel, AnnotationSurface {
+    private enum PointerState {
+        case idle
+        case takenByOverlay
+        case holdingForKey(events: [NSEvent], observer: NSObjectProtocol?, timeout: Countdown)
+    }
+
     var onPress: (CGPoint) -> Bool = { _ in false }
     /// Tilde's keys come before the page's, unless a text field on the page has the keyboard.
     var onKey: (NSEvent) -> Bool = { _ in false }
     var isTyping = false
-    private var heldEvents: [NSEvent]?
-    private var isPressTaken = false
+    nonisolated(unsafe) private var pointerState = PointerState.idle
+
+    deinit {
+        if case .holdingForKey(_, let observer, _) = pointerState, let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    override func orderOut(_ sender: Any?) {
+        resetPointerState()
+        super.orderOut(sender)
+    }
 
     /// ⌘ keys come here before the main menu, whose Undo would go to the page.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -462,16 +479,23 @@ private final class CanvasPanel: FloatingPanel, AnnotationSurface {
         if event.type == .keyDown, !isTyping, onKey(event) {
             return
         }
-        if isPressTaken {
-            isPressTaken = event.type != .leftMouseUp
+        switch pointerState {
+        case .takenByOverlay:
+            if event.type == .leftMouseUp || event.type == .leftMouseDown {
+                pointerState = .idle
+            }
+            if event.type != .leftMouseDown {
+                return
+            }
+        case .holdingForKey(var events, let observer, let timeout):
+            events.append(event)
+            pointerState = .holdingForKey(events: events, observer: observer, timeout: timeout)
             return
+        case .idle:
+            break
         }
         if event.type == .leftMouseDown, onPress(NSEvent.mouseLocation.flipped) {
-            isPressTaken = true
-            return
-        }
-        if heldEvents != nil {
-            heldEvents?.append(event)
+            pointerState = .takenByOverlay
             return
         }
         guard event.type == .leftMouseDown, !isKeyWindow else {
@@ -479,8 +503,9 @@ private final class CanvasPanel: FloatingPanel, AnnotationSurface {
             return
         }
         makeKey()
-        heldEvents = [event]
+        let timeout = Countdown()
         if isKeyWindow {
+            pointerState = .holdingForKey(events: [event], observer: nil, timeout: timeout)
             DispatchQueue.main.async { [weak self] in
                 self?.sendHeldEvents()
             }
@@ -491,24 +516,34 @@ private final class CanvasPanel: FloatingPanel, AnnotationSurface {
                 self?.sendHeldEvents()
             }
         }
-        keyObserver = observer
-        Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(60))
+        timeout.start(0.06) { [weak self] in
             self?.sendHeldEvents()
         }
+        pointerState = .holdingForKey(events: [event], observer: observer, timeout: timeout)
     }
 
-    private var keyObserver: NSObjectProtocol?
+    private func resetPointerState() {
+        if case .holdingForKey(_, let observer, let timeout) = pointerState {
+            if let observer {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            timeout.cancel()
+        }
+        pointerState = .idle
+    }
 
     private func sendHeldEvents() {
-        if let keyObserver {
-            NotificationCenter.default.removeObserver(keyObserver)
-            self.keyObserver = nil
-        }
-        guard let events = heldEvents else {
+        guard case .holdingForKey(let events, let observer, let timeout) = pointerState else {
             return
         }
-        heldEvents = nil
+        if let observer {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        timeout.cancel()
+        pointerState = .idle
+        guard isVisible else {
+            return
+        }
         for event in events {
             super.sendEvent(event)
         }

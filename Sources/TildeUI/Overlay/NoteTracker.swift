@@ -35,6 +35,12 @@ final class NoteTracker: ObservableObject {
             elementsToFindAgain = elementsToFindAgain.intersection(ids)
             searches = searches.filter { ids.contains($0.key) }
             visibilities = visibilities.filter { ids.contains($0.key) }
+            if elements.isEmpty {
+                stopTrackingTimer()
+            }
+            if notes.isEmpty {
+                stopContentTimer()
+            }
         }
     }
     /// The wireframe note whose components are on the canvas to change: it shows no frame and
@@ -61,6 +67,7 @@ final class NoteTracker: ObservableObject {
     private var searches: [Draft.ID: (next: Date, delay: TimeInterval)] = [:]
     private var trackingTimer: Timer?
     private var trackingInterval: TimeInterval = 0
+    private let scrollTimer = Countdown()
     private var isTracking = false
     private var lastTrackingActivity = Date()
     private let trackingQueue = DispatchQueue(label: "tilde.tracking")
@@ -89,39 +96,48 @@ final class NoteTracker: ObservableObject {
     /// Something happened that can change what the notes' windows show: input, a window that
     /// moved, came or went, another app in front.
     func somethingChanged() {
-        isChanged = true
-        lastTrackingActivity = Date()
-        if trackingTimer != nil, trackingInterval > 0.25 {
-            scheduleTrackingTimer(interval: 0.2)
-        }
+        markActive(clearSearches: false)
     }
 
     /// A page scrolled under the pointer: the notes on it moved, and a lost element may be in
     /// view again.
     func scrolled() {
-        isChanged = true
-        lastTrackingActivity = Date()
-        searches = [:]
-        if trackingTimer != nil, trackingInterval > 0.25 {
-            scheduleTrackingTimer(interval: 0.2)
-        }
+        markActive(clearSearches: true)
         guard isFollowing else {
             return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+        scrollTimer.start(0.03) { [weak self] in
             self?.refreshTracking()
         }
     }
 
     /// The window that the session is limited to moved.
     func windowMoved() {
+        markActive(clearSearches: true)
+        refreshTracking()
+    }
+
+    private func markActive(clearSearches: Bool) {
         isChanged = true
         lastTrackingActivity = Date()
-        searches = [:]
+        if clearSearches {
+            searches = [:]
+        }
         if trackingTimer != nil, trackingInterval > 0.25 {
             scheduleTrackingTimer(interval: 0.2)
         }
-        refreshTracking()
+    }
+
+    private func stopTrackingTimer() {
+        trackingTimer?.invalidate()
+        trackingTimer = nil
+        trackingInterval = 0
+        scrollTimer.cancel()
+    }
+
+    private func stopContentTimer() {
+        contentTimer?.invalidate()
+        contentTimer = nil
     }
 
     /// The note follows this element of another app.
@@ -132,9 +148,7 @@ final class NoteTracker: ObservableObject {
 
     func stop() {
         generation += 1
-        trackingTimer?.invalidate()
-        trackingTimer = nil
-        trackingInterval = 0
+        stopTrackingTimer()
         isTracking = false
         elements = [:]
         frames = [:]
@@ -142,8 +156,7 @@ final class NoteTracker: ObservableObject {
         goneElements = []
         elementsToFindAgain = []
         searches = [:]
-        contentTimer?.invalidate()
-        contentTimer = nil
+        stopContentTimer()
         isCheckingContent = false
         isChanged = false
         lastRound = .distantPast
@@ -533,8 +546,9 @@ final class NoteTracker: ObservableObject {
             return
         }
         isCheckingContent = false
+        let currentIDs = Set(notes.map(\.id))
         var gone = contentGone
-        for (id, similarity) in similarities {
+        for (id, similarity) in similarities where currentIDs.contains(id) {
             var visibility = visibilities[id] ?? NoteVisibility()
             if visibility.update(similarity: similarity) {
                 // Back on its page: its element may be a new one, or in a tab that left.

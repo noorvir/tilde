@@ -284,32 +284,16 @@ final class ElementPicker {
         }
         details.append(window.app)
 
-        if isMoving {
-            // Hover only renders frame, chip and details; defer ancestor/DOM/tracking IPCs until click.
-            let light = NativeElement(
-                app: window.app, bundleID: nil, window: window.title, role: role,
-                title: title, value: value, label: label, identifier: axIdentifier, url: nil, path: []
-            )
-            return Picked(frame: frame, element: .native(light), chip: chip, details: details, tracked: nil, hoverElement: Picked.HoverRef(element: element))
-        }
-
-        let identifier = axIdentifier ?? domIdentifier(element)
-        let ancestors = ancestors(of: element)
-        let native = NativeElement(
-            app: window.app,
-            bundleID: bundleID(of: window.pid),
-            window: window.title,
-            role: role,
-            title: title,
-            value: value,
-            label: label,
-            identifier: identifier,
-            url: ancestors.url,
-            path: compactPath(ancestors.nodes)
+        // Hover only renders frame, chip and details; defer ancestor/DOM/tracking IPCs until click.
+        let light = NativeElement(
+            app: window.app, bundleID: nil, window: window.title, role: role,
+            title: title, value: value, label: label, identifier: axIdentifier, url: nil, path: []
         )
-        let identityName = (title ?? label ?? value ?? axIdentifier).map { String($0.prefix(120)) }
-        let tracked = TrackedElement(element: element, pid: window.pid, identity: ElementTracker.identity(of: element, role: role, name: identityName))
-        return Picked(frame: frame, element: .native(native), chip: chip, details: details, tracked: tracked)
+        let hoverPicked = Picked(frame: frame, element: .native(light), chip: chip, details: details, tracked: nil, hoverElement: Picked.HoverRef(element: element))
+        if isMoving {
+            return hoverPicked
+        }
+        return completeHoverPick(hoverPicked, element: element, base: light, window: window)
     }
 
     nonisolated private static func completeHoverPick(_ picked: Picked, element: AXUIElement, base: NativeElement, window: WindowInfo) -> Picked {
