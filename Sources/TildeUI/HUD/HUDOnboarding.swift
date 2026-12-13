@@ -102,7 +102,7 @@ final class HUDOnboarding {
     private var tourChanges: AnyCancellable?
     private var noteChanges: AnyCancellable?
     nonisolated(unsafe) private var hudMoves: NSObjectProtocol?
-    private var endTask: Task<Void, Never>?
+    private let endTimer = Countdown()
 
     deinit {
         if let hudMoves {
@@ -187,18 +187,21 @@ final class HUDOnboarding {
             )
         }
         let mode: HUDTourMachine.Mode
-        if controller.flow.session?.canvas == .draw {
-            mode = .draw
-        } else if controller.isRecordMode {
-            mode = .record
-        } else if controller.isAnnotating {
-            mode = .annotate
+        if let open = controller.flow.session {
+            switch (open.canvas, open.activity, open.pauses.isEmpty) {
+            case (.draw, _, _): mode = .draw
+            case (.wireframe, _, _): mode = .wireframe
+            case (nil, .recording, _), (nil, .picking, _): mode = .record
+            case (nil, .annotating, true): mode = .annotate
+            case (nil, .annotating, false): mode = .noMode
+            }
         } else {
             mode = .noMode
         }
         let clipBusy = controller.recording != nil && controller.recording != .ready
         let hasQuestion = controller.flow.session?.question != nil
-        let canSwitchMode = !clipBusy && !hasQuestion && controller.flow.session?.panel != .preview
+        let canSwitchMode = !clipBusy && !hasQuestion && !controller.isPickingWindow
+            && controller.flow.session?.panel != .preview && !controller.commentBox.hasText
         return HUDTourMachine.Snapshot(
             sessionOpen: controller.session != nil,
             mode: mode,
@@ -236,12 +239,13 @@ final class HUDOnboarding {
                     if let controller, controller.accepts(event) {
                         controller.dispatch(event)
                         stateChanged = true
+                    } else {
+                        machine.clearRequestedMode()
                     }
                 case .startEndTimer:
                     startEndTimer()
                 case .cancelEndTimer:
-                    endTask?.cancel()
-                    endTask = nil
+                    endTimer.cancel()
                 }
             }
             if !stateChanged {
@@ -254,11 +258,9 @@ final class HUDOnboarding {
     }
 
     private func startEndTimer() {
-        endTask?.cancel()
-        let duration = model.flow.isWelcome ? Self.endDuration : Self.releaseEndDuration
-        endTask = Task { [weak self] in
-            try? await Task.sleep(for: duration)
-            guard !Task.isCancelled, self?.model.flow.end != nil else {
+        let seconds: TimeInterval = model.flow.isWelcome ? 3 : 5
+        endTimer.start(seconds) { [weak self] in
+            guard self?.model.flow.end != nil else {
                 return
             }
             self?.model.send(.next)
@@ -269,6 +271,9 @@ final class HUDOnboarding {
 
     /// Shows each step of a tour in a panel beside the floating HUD and keeps it aligned as the HUD moves.
     func showTours(beside hud: NSWindow) {
+        if let hudMoves {
+            NotificationCenter.default.removeObserver(hudMoves)
+        }
         tourHUD = hud
         anchors.onChange = { [weak self] in
             self?.reconcile()
@@ -295,18 +300,18 @@ final class HUDOnboarding {
 
     private var placedStackHeight: CGFloat = 0
     private var placedStep: Int?
-    private var shrinkWait: Task<Void, Never>?
-    private static let shrinkTime = Duration.milliseconds(300)
+    private var placedHUDOrigin: NSPoint?
+    private let shrinkTimer = Countdown()
 
     private func placeTour(beside hud: NSWindow) {
         let stackHeight = lowerEdge
         guard case .coachMark(let stepNumber, _) = machine.phase, let screen = controller?.hud.screen,
               let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame, verifiedVisible: true)
         else {
-            shrinkWait?.cancel()
-            shrinkWait = nil
+            shrinkTimer.cancel()
             placedStackHeight = stackHeight
             placedStep = nil
+            placedHUDOrigin = nil
             if panel?.isVisible == true {
                 panel?.orderOut(nil)
             }
@@ -320,25 +325,24 @@ final class HUDOnboarding {
             pulse?.orderOut(nil)
         }
         // Only delay sliding up when the same step stays on screen while a bar fades out;
-        // a step change updates immediately so the previous step's card is never stale.
-        if placedStep == stepNumber, stackHeight < placedStackHeight - 0.5 {
-            if shrinkWait == nil {
-                shrinkWait = Task { [weak self, weak hud] in
-                    try? await Task.sleep(for: Self.shrinkTime)
-                    guard let self, let hud, !Task.isCancelled else {
+        // a step change or HUD drag updates immediately so panels never freeze at stale coordinates.
+        let hudMoved = placedHUDOrigin != hud.frame.origin
+        if !hudMoved, placedStep == stepNumber, stackHeight < placedStackHeight - 0.5 {
+            if !shrinkTimer.isPending {
+                shrinkTimer.start(0.3) { [weak self, weak hud] in
+                    guard let self, let hud else {
                         return
                     }
-                    self.shrinkWait = nil
                     self.placedStackHeight = self.lowerEdge
                     self.placeTour(beside: hud)
                 }
             }
             return
         }
-        shrinkWait?.cancel()
-        shrinkWait = nil
+        shrinkTimer.cancel()
         placedStackHeight = stackHeight
         placedStep = stepNumber
+        placedHUDOrigin = hud.frame.origin
         let tourPanel = panel ?? {
             let made = TourPanel()
             panel = made
@@ -469,7 +473,7 @@ final class HUDOnboarding {
 /// Explicit state machine governing tour visibility, mode synchronization, and end timer.
 struct HUDTourMachine: Equatable {
     enum Mode: Equatable {
-        case noMode, annotate, record, draw
+        case noMode, annotate, record, draw, wireframe
     }
 
     enum Phase: Equatable {
@@ -504,6 +508,11 @@ struct HUDTourMachine: Equatable {
     private var lastSnapshot: Snapshot?
     /// Mode transition requested by the tour itself, so it is not misread as a user action.
     private var requestedMode: Mode?
+
+    /// Clears a pending mode request if the session declined the dispatch.
+    mutating func clearRequestedMode() {
+        requestedMode = nil
+    }
 
     static func isHiddenForPause(step: TourStep, snapshot: Snapshot) -> Bool {
         if snapshot.isInactive {

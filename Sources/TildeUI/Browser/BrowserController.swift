@@ -225,8 +225,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             return pageFrameForTesting
         }
         #endif
-        // No browser window: no page, and no web view to make for the question.
-        guard window != nil, let window = webView.window, window.isVisible else {
+        // No visible browser window or live web view: never trigger lazy WebView creation here.
+        guard let window, window.isVisible, let webView = observed, webView.window === window else {
             return nil
         }
         return window.convertToScreen(webView.convert(webView.bounds, to: nil))
@@ -307,6 +307,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Closes the window. Its tabs stay for the next time it opens.
     func close() {
+        cancelAnchorResolution()
         if window?.isVisible == true || window?.isMiniaturized == true {
             window?.close()
         } else if isHidden {
@@ -643,9 +644,20 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     /// during a lookup run one more.
     private var resolveNumber = 0
 
+    private func cancelAnchorResolution() {
+        resolveNumber += 1
+        resolveWatchdog?.cancel()
+        resolveWatchdog = nil
+        isResolving = false
+        resolvesAgain = false
+    }
+
     func resolveAnchors() {
         guard !isResolving else {
             resolvesAgain = true
+            return
+        }
+        guard let activeWebView = observed else {
             return
         }
         let onPage = anchors.filter { $0.value.url == pageURL }
@@ -653,7 +665,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             if !anchorRects.isEmpty {
                 anchorRects = [:]
             }
-            if let activeWebView = observed, activeWebView.url != nil, activeWebView.url != BrowserPages.blank {
+            if activeWebView.url != nil, activeWebView.url != BrowserPages.blank {
                 Task {
                     _ = try? await activeWebView.callAsyncJavaScript("if (window.__tilde && window.__tilde.setAnchors) window.__tilde.setAnchors([])", arguments: [:], contentWorld: .page)
                 }
@@ -695,15 +707,13 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
                     }
                 }
             }
-            let webView = self.webView
-            let result = try? await webView.callAsyncJavaScript(
+            let result = try? await activeWebView.callAsyncJavaScript(
                 "return window.__tilde ? (window.__tilde.setAnchors ? window.__tilde.setAnchors(anchors) : window.__tilde.resolve(anchors)) : null",
                 arguments: ["anchors": list],
                 contentWorld: .page
             )
-            // An answer about the page of a tab that is no longer the active one counts for
-            // nothing; the change of tab asked again.
-            guard webView === self.webView, let json = result as? String else {
+            // Drop stale responses from superseded generations or inactive tabs.
+            guard resolveNumber == number, activeWebView === self.observed, let json = result as? String else {
                 return
             }
             applyResolvedAnchors(json)
@@ -769,6 +779,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        cancelAnchorResolution()
         NSApp.titledWindowWillClose(window)
         // The tabs stay, but their pages stop: nothing plays or runs on.
         pages.park()

@@ -57,6 +57,8 @@ class FloatingPanel: NSPanel {
     /// On screen when the session is active again.
     private var isShownWhenActive = false
     private var ignoresMouseWhenActive = false
+    /// Active delayed focus hand-back loop; cancelled if editing resumes or another hand-back starts.
+    private var handBackTask: Task<Void, Never>?
 
     override var canBecomeKey: Bool { Self.isSessionActive }
 
@@ -160,6 +162,8 @@ class FloatingPanel: NSPanel {
         let isEditing = isVisible && firstResponder is NSTextView
         let own = NSRunningApplication.current.processIdentifier
         if isEditing {
+            handBackTask?.cancel()
+            handBackTask = nil
             guard isKeyWindow, let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != own else {
                 return
             }
@@ -172,13 +176,14 @@ class FloatingPanel: NSPanel {
             return
         }
         self.returnApp = nil
+        handBackTask?.cancel()
         // As before the text view had it, a panel of Tilde keeps the keyboard while that app is
         // in front: the one the caller makes key in this turn, such as the overlay after the
         // comment box. The app's activation takes the keyboard when it lands, a moment later, so
         // that panel takes it back then.
-        Task { @MainActor in
+        handBackTask = Task { @MainActor in
             // The user or Tilde went to another app meanwhile: that app keeps the keyboard.
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == own else {
+            guard !Task.isCancelled, NSWorkspace.shared.frontmostApplication?.processIdentifier == own else {
                 return
             }
             // The session moved to a window of Tilde meanwhile, such as Tilde's browser, which
@@ -191,7 +196,9 @@ class FloatingPanel: NSPanel {
             Self.handBacks += 1
             defer {
                 Self.handBacks -= 1
-                Self.onHandBackEnd?()
+                if Self.handBacks == 0 {
+                    Self.onHandBackEnd?()
+                }
             }
             let keyWindow = NSApp.keyWindow
             NSApp.yieldActivation(to: returnApp)
@@ -199,10 +206,10 @@ class FloatingPanel: NSPanel {
             guard let keyWindow else {
                 return
             }
-            for _ in 0..<40 where keyWindow.isKeyWindow {
+            for _ in 0..<40 where keyWindow.isKeyWindow && !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(25))
             }
-            if !keyWindow.isKeyWindow, keyWindow.isVisible {
+            if !Task.isCancelled, !keyWindow.isKeyWindow, keyWindow.isVisible {
                 keyWindow.makeKey()
             }
         }

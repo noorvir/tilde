@@ -19,7 +19,7 @@ final class AnnotationController: ObservableObject {
             // First: the panels follow it before any effect of the change runs. In Tilde's
             // browser a session is not inactive while another app is in front, only paused:
             // its panels leave the screen then too, so none shows over the other app.
-            FloatingPanel.isSessionActive = !isInactive && !pauses.contains(.otherApp)
+            syncChromeState()
             updateOverlayInput()
             tracker.isPaused = !pauses.isEmpty
             camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
@@ -27,9 +27,11 @@ final class AnnotationController: ObservableObject {
     }
     /// The user's app, which takes the keyboard when the session gives it away.
     let otherApp = OtherAppKeyboard()
-    private var keyboardObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var keyboardObservers: [NSObjectProtocol] = []
     /// Counts the events sent to the flow: tells whether a press on the HUD did anything.
     private(set) var dispatchCount = 0
+    private var isDispatching = false
+    private var pendingDispatches: [(SessionFlow.Event, [SessionFlow.Effect: () -> Void])] = []
     /// The count after a press made the inactive session active, until the press ends.
     var countAtHUDPress: Int?
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
@@ -93,11 +95,24 @@ final class AnnotationController: ObservableObject {
         return nil
     }
 
-    @Published var session: SessionStore.Session?
+    @Published var session: SessionStore.Session? {
+        didSet {
+            syncChromeState()
+        }
+    }
     /// Whether the session holds the keyboard, and so takes Esc system-wide (`HotKeys`): from
     /// its start, after Esc or Done, and in every mode. Not after the user paused, which gives
     /// the keyboard to the app in front, nor while another app in front pauses the session.
     @Published var holdsKeyboard = false
+
+    private func syncChromeState() {
+        let isActive = !isInactive && !pauses.contains(.otherApp)
+        FloatingPanel.isSessionActive = isActive
+        let wantsKeyboard = session != nil && isActive
+        if holdsKeyboard != wantsKeyboard {
+            holdsKeyboard = wantsKeyboard
+        }
+    }
     @Published var drafts: [Draft] = [] {
         didSet {
             if let session, drafts.count != oldValue.count {
@@ -220,9 +235,16 @@ final class AnnotationController: ObservableObject {
     lazy var hud = HUDPlacement(browser: browser) { [unowned self] in HUDPanel(controller: self) }
     /// What is new in this release: the offer under the HUD and its tour.
     lazy var onboarding = HUDOnboarding(controller: self, defaults: defaults)
-    private var keepsActiveThroughDeactivation = false
-    private var deactivationObserver: NSObjectProtocol?
-    private var deactivationTimeout: Task<Void, Never>?
+    private enum DeactivationGuard {
+        case idle
+        case armed(observer: NSObjectProtocol, timeout: Countdown)
+    }
+
+    private var deactivationGuard = DeactivationGuard.idle
+    private var keepsActiveThroughDeactivation: Bool {
+        if case .armed = deactivationGuard { return true }
+        return false
+    }
     lazy var overlays = OverlayStack(browser: browser) { [unowned self] frame, level, isWindowSized in
         OverlayWindow(frame: frame, level: level, isWindowSized: isWindowSized, controller: self)
     }
@@ -238,7 +260,7 @@ final class AnnotationController: ObservableObject {
     /// The app that was in front when an agent's session opened Tilde's browser. The session
     /// ends with the browser closed and this app in front again, so the user is back in the chat.
     var returnApp: NSRunningApplication?
-    private var spaceObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var spaceObserver: NSObjectProtocol?
     /// The next session that starts from Tilde is limited to the browser window.
     var scopesNextLocalSessionToBrowser = false
     /// Draw or Wireframe was on in the session on screen.
@@ -289,6 +311,13 @@ final class AnnotationController: ObservableObject {
         _ = onboarding
     }
 
+    deinit {
+        keyboardObservers.forEach(NotificationCenter.default.removeObserver)
+        if let spaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
+        }
+    }
+
     /// A window of Tilde that closes as it starts a session, such as the setup checklist,
     /// hands the app's front place to another app. The session stays active through that
     /// one change, as a session that starts by the shortcut from another app is active.
@@ -297,8 +326,7 @@ final class AnnotationController: ObservableObject {
         guard NSApp?.isActive == true else {
             return
         }
-        keepsActiveThroughDeactivation = true
-        deactivationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        let observer = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             // After the read of this same change, which is one turn later.
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -306,21 +334,19 @@ final class AnnotationController: ObservableObject {
                 }
             }
         }
-        deactivationTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled else {
-                return
-            }
+        let timeout = Countdown()
+        timeout.start(1) { [weak self] in
             self?.clearKeepActiveThroughDeactivation()
         }
+        deactivationGuard = .armed(observer: observer, timeout: timeout)
     }
 
     private func clearKeepActiveThroughDeactivation() {
-        keepsActiveThroughDeactivation = false
-        deactivationObserver.map(NotificationCenter.default.removeObserver)
-        deactivationObserver = nil
-        deactivationTimeout?.cancel()
-        deactivationTimeout = nil
+        if case .armed(let observer, let timeout) = deactivationGuard {
+            NotificationCenter.default.removeObserver(observer)
+            timeout.cancel()
+        }
+        deactivationGuard = .idle
     }
 
     /// Tells the flow when no window of Tilde has the keyboard and another app is in front.
@@ -462,11 +488,27 @@ final class AnnotationController: ObservableObject {
     /// to do for them, such as showing the comment box that the caller built; one the flow
     /// does not return is dropped.
     func dispatch(_ event: SessionFlow.Event, with data: [SessionFlow.Effect: () -> Void] = [:]) {
-        // A comment typed in the preview is saved first: the event may open a question or a
-        // mode in which notes cannot be edited.
+        guard !isDispatching else {
+            pendingDispatches.append((event, data))
+            return
+        }
+        // A comment typed in the preview is saved before the event transitions the flow to a
+        // question or a mode where notes cannot be edited.
         if event != .editNote {
             saveTypedComments()
         }
+        isDispatching = true
+        defer {
+            isDispatching = false
+        }
+        runDispatch(event, with: data)
+        while !pendingDispatches.isEmpty {
+            let next = pendingDispatches.removeFirst()
+            runDispatch(next.0, with: next.1)
+        }
+    }
+
+    private func runDispatch(_ event: SessionFlow.Event, with data: [SessionFlow.Effect: () -> Void]) {
         dispatchCount += 1
         var next = flow
         let effects = next.handle(event, facts)
@@ -491,7 +533,15 @@ final class AnnotationController: ObservableObject {
                 run(effect)
             }
         }
-        holdsKeyboard = session != nil && !isInactive && !pauses.contains(.otherApp)
+        // Clear stale confirmation payloads only AFTER effects (`.deleteAskedNote`, `.restoreDrafts`)
+        // have consumed them.
+        if confirmation != .deleteNote {
+            deleteAsked = nil
+        }
+        if confirmation != .restore {
+            restoreRecord = nil
+        }
+        syncChromeState()
     }
 
     private func run(_ effect: SessionFlow.Effect) {

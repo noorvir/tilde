@@ -32,7 +32,7 @@ final class CommentBox: ObservableObject {
     }
 
     var hasText: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        pending != nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Opens the box, empty, on a new target.
@@ -66,6 +66,7 @@ final class CommentBox: ObservableObject {
         guard pending != nil else {
             return
         }
+        draft.text = ""
         pending = nil
         panel.close()
     }
