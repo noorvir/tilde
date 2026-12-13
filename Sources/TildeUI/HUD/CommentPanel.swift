@@ -3,10 +3,21 @@ import SwiftUI
 import os
 
 /// The comment box that opens next to a new or edited annotation.
+/// Mutable state shared with the reused comment panel hosting view across opens.
+@MainActor
+private final class CommentPanelState: ObservableObject {
+    @Published var chip = ""
+    @Published var editorHeight: CGFloat = CommentEditor.height(of: "")
+    @Published var isEmpty = true
+    weak var textView: FocusedTextView?
+}
+
 @MainActor
 final class CommentPanel {
     let window: NSPanel
     private let controller: AnnotationController
+    private let state = CommentPanelState()
+    private var hosting: NSHostingView<AnyView>?
 
     init(controller: AnnotationController) {
         self.controller = controller
@@ -22,21 +33,40 @@ final class CommentPanel {
     /// Shows the box to the right of `marker`, or below `target` when there is no room on the
     /// right, kept inside the screen. Both are in Quartz coordinates.
     func show(chip: String, near marker: CGPoint, below target: CGRect) {
-        // A fresh hosting view resets focus and local state for each comment.
-        let view = CommentView(controller: controller, chip: chip) { [weak self] change in
-            self?.grow(by: change)
+        let text = controller.commentBox.text
+        state.chip = chip
+        state.isEmpty = text.isEmpty
+        if let textView = state.textView {
+            textView.string = text
+            textView.undoManager?.removeAllActions()
         }
-        let size = NSHostingView(rootView: view).fittingSize
+        state.editorHeight = CommentEditor.height(of: text)
+
+        let isFirstAttach = self.hosting == nil
+        let hosting: NSHostingView<AnyView>
+        if let existing = self.hosting {
+            hosting = existing
+        } else {
+            // At the top of the window: when the window has grown and the content not yet, the
+            // content stays where it is. Centred, it would jump up for one frame.
+            let view = CommentPanelHostView(controller: controller, state: state) { [weak self] change in
+                self?.grow(by: change)
+            }
+            let created = NSHostingView(rootView: AnyView(view.frame(maxHeight: .infinity, alignment: .top)))
+            self.hosting = created
+            hosting = created
+        }
+        let size = hosting.fittingSize
         let origin = Self.origin(size: size, near: marker, below: target)
-        // At the top of the window: when the window has grown and the content not yet, the
-        // content stays where it is. Centred, it would jump up for one frame.
-        let hosting = NSHostingView(rootView: view.frame(maxHeight: .infinity, alignment: .top))
 
         window.setFrame(NSRect(origin: origin, size: size), display: false)
         window.makeKeyAndOrderFront(nil)
-        // Attach the content once the panel is key, so the text field can take focus on appear.
-        window.contentView = hosting
-
+        if isFirstAttach || window.contentView !== hosting {
+            // Attach once the panel is key so FocusedTextView takes focus on appear.
+            window.contentView = hosting
+        } else if let textView = state.textView {
+            window.makeFirstResponder(textView)
+        }
     }
 
     /// The open comment goes along with its target, and has the keyboard.
@@ -82,8 +112,10 @@ final class CommentPanel {
     }
 
     func close() {
+        window.makeFirstResponder(nil)
         window.orderOut(nil)
-        window.contentView = nil
+        state.textView?.string = ""
+        state.textView?.undoManager?.removeAllActions()
     }
 }
 
@@ -117,6 +149,7 @@ private struct CommentEditor: NSViewRepresentable {
     let draft: CommentDraft
     @Binding var height: CGFloat
     @Binding var isEmpty: Bool
+    var onMakeTextView: (FocusedTextView) -> Void = { _ in }
     let onHeightChange: (CGFloat) -> Void
     let onSubmit: () -> Void
     let onCancel: () -> Void
@@ -154,6 +187,7 @@ private struct CommentEditor: NSViewRepresentable {
             coordinator?.parent.onClick()
         }
         scroll.documentView = text
+        onMakeTextView(text)
         return scroll
     }
 
@@ -164,8 +198,17 @@ private struct CommentEditor: NSViewRepresentable {
     /// The width of the text in the box, which never changes.
     static let width: CGFloat = 320 - 28 - 26 - 8
 
+    private static let emptyHeight: CGFloat = measureHeight(of: "")
+
     /// The height of a text in the box, measured apart from the view on screen.
     static func height(of text: String) -> CGFloat {
+        if text.isEmpty {
+            return emptyHeight
+        }
+        return measureHeight(of: text)
+    }
+
+    private static func measureHeight(of text: String) -> CGFloat {
         let storage = NSTextStorage(string: text.isEmpty ? " " : text, attributes: [.font: font])
         let manager = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
@@ -208,7 +251,18 @@ private struct CommentEditor: NSViewRepresentable {
         }
 
         func updateHeight(of text: NSTextView) {
-            let height = CommentEditor.height(of: text.string)
+            let height: CGFloat
+            if let manager = text.layoutManager, let container = text.textContainer {
+                manager.ensureLayout(for: container)
+                let line = ceil(manager.defaultLineHeight(for: CommentEditor.font))
+                var used = manager.usedRect(for: container).height
+                if text.string.hasSuffix("\n") {
+                    used = max(used, manager.extraLineFragmentRect.maxY)
+                }
+                height = min(max(line, ceil(used)), CommentEditor.maxHeight)
+            } else {
+                height = CommentEditor.height(of: text.string)
+            }
             if parent.height != height {
                 parent.onHeightChange(height - parent.height)
                 var transaction = Transaction()
@@ -253,6 +307,25 @@ private final class FocusedTextView: NSTextView {
     }
 }
 
+/// Reusable wrapper hosted inside `CommentPanel` so `NSHostingView` and `NSTextView` persist across opens.
+private struct CommentPanelHostView: View {
+    @ObservedObject var controller: AnnotationController
+    @ObservedObject var state: CommentPanelState
+    let onHeightChange: (CGFloat) -> Void
+
+    var body: some View {
+        CommentViewContent(
+            controller: controller,
+            commentBox: controller.commentBox,
+            chip: state.chip,
+            editorHeight: $state.editorHeight,
+            isEmpty: $state.isEmpty,
+            onMakeTextView: { state.textView = $0 },
+            onHeightChange: onHeightChange
+        )
+    }
+}
+
 struct CommentView: View {
     /// Clear room around the card for its shadow (`radius: 14, y: 4`).
     static let shadowRoom: CGFloat = 32
@@ -277,6 +350,28 @@ struct CommentView: View {
     }
 
     var body: some View {
+        CommentViewContent(
+            controller: controller,
+            commentBox: commentBox,
+            chip: chip,
+            editorHeight: $editorHeight,
+            isEmpty: $isEmpty,
+            onMakeTextView: { _ in },
+            onHeightChange: onHeightChange
+        )
+    }
+}
+
+private struct CommentViewContent: View {
+    @ObservedObject var controller: AnnotationController
+    @ObservedObject var commentBox: CommentBox
+    let chip: String
+    @Binding var editorHeight: CGFloat
+    @Binding var isEmpty: Bool
+    let onMakeTextView: (FocusedTextView) -> Void
+    let onHeightChange: (CGFloat) -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Text(chip)
@@ -289,7 +384,10 @@ struct CommentView: View {
             }
 
             HStack(alignment: .bottom, spacing: 8) {
-                CommentEditor(draft: commentBox.draft, height: $editorHeight, isEmpty: $isEmpty, onHeightChange: onHeightChange) {
+                CommentEditor(
+                    draft: commentBox.draft, height: $editorHeight, isEmpty: $isEmpty,
+                    onMakeTextView: onMakeTextView, onHeightChange: onHeightChange
+                ) {
                     controller.dispatch(.submitComment)
                 } onCancel: {
                     controller.escapePressed()
@@ -342,7 +440,7 @@ struct CommentView: View {
         .padding(.vertical, 11)
         .frame(width: 320)
         .hudCard()
-        .padding(Self.shadowRoom)
+        .padding(CommentView.shadowRoom)
         .environment(\.colorScheme, .dark)
         .onExitCommand { controller.escapePressed() }
     }

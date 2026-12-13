@@ -125,47 +125,77 @@ final class SourcePickerModel: ObservableObject {
         // Tilde's browser is a window like any other; its other windows are left out.
         let tilde = content.applications.filter { $0.processID == getpid() }
         let browser = content.windows.filter { Int($0.windowID) == browserWindow }
+        let displaysByID = Dictionary(uniqueKeysWithValues: content.displays.map { ($0.displayID, $0) })
+        let windowsByID = Dictionary(uniqueKeysWithValues: content.windows.map { (Int($0.windowID), $0) })
+        let screenIDs = Set(screens.map(\.id))
         let tiles = screens + apps.flatMap(\.windows)
-        phase = .picturing
-        await withTaskGroup(of: (String, CGImage?).self) { group in
-            for tile in tiles {
-                switch tile.source {
-                case .screen(let id):
-                    if let display = content.displays.first(where: { $0.displayID == id }) {
-                        let filter = SCContentFilter(display: display, excludingApplications: tilde, exceptingWindows: browser)
-                        group.addTask { await (tile.id, Self.picture(of: filter, area: CGRect(origin: .zero, size: display.frame.size))) }
+
+        var jobs: [@Sendable () async -> (String, CGImage?)] = []
+        jobs.reserveCapacity(tiles.count)
+        for tile in tiles {
+            switch tile.source {
+            case .screen(let id):
+                if let display = displaysByID[id] {
+                    let filter = SCContentFilter(display: display, excludingApplications: tilde, exceptingWindows: browser)
+                    let area = CGRect(origin: .zero, size: display.frame.size)
+                    jobs.append { await (tile.id, Self.picture(of: filter, area: area)) }
+                }
+            case .window(let info):
+                guard let window = windowsByID[info.number] else {
+                    continue
+                }
+                if !window.isOnScreen {
+                    // A window in full screen on a Space that does not show: a capture of the
+                    // display has only the wallpaper there. One screenshot of the window puts
+                    // no window sharing window in its app, unlike a stream; macOS can give
+                    // none for a hidden Space, and then the tile shows the app's icon.
+                    let filter = SCContentFilter(desktopIndependentWindow: window)
+                    let icon = window.owningApplication.flatMap { NSRunningApplication(processIdentifier: $0.processID)?.icon }
+                    let iconPicture = icon?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                    let area = CGRect(origin: .zero, size: window.frame.size)
+                    jobs.append {
+                        let picture = await Self.picture(of: filter, area: area)
+                        return (tile.id, picture ?? iconPicture)
                     }
-                case .window(let info):
-                    if let window = content.windows.first(where: { Int($0.windowID) == info.number }), !window.isOnScreen {
-                        // A window in full screen on a Space that does not show: a capture of the
-                        // display has only the wallpaper there. One screenshot of the window puts
-                        // no window sharing window in its app, unlike a stream; macOS can give
-                        // none for a hidden Space, and then the tile shows the app's icon.
-                        let filter = SCContentFilter(desktopIndependentWindow: window)
-                        let icon = window.owningApplication.flatMap { NSRunningApplication(processIdentifier: $0.processID)?.icon }
-                        let iconPicture = icon?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-                        group.addTask {
-                            let picture = await Self.picture(of: filter, area: CGRect(origin: .zero, size: window.frame.size))
-                            return (tile.id, picture ?? iconPicture)
-                        }
-                    } else if let window = content.windows.first(where: { Int($0.windowID) == info.number }),
-                              let (filter, display) = ScreenCapture.filter(showingAppOf: window, at: window.frame, content: content)
-                    {
-                        let area = window.frame.intersection(display).offsetBy(dx: -display.minX, dy: -display.minY)
-                        group.addTask { await (tile.id, Self.picture(of: filter, area: area)) }
-                    }
-                case .phone(let phone):
-                    if mayFilmPhones {
-                        group.addTask { await (tile.id, PhoneCapture.snapshot(of: phone)) }
-                    }
+                } else if let (filter, display) = ScreenCapture.filter(showingAppOf: window, at: window.frame, content: content) {
+                    let area = window.frame.intersection(display).offsetBy(dx: -display.minX, dy: -display.minY)
+                    jobs.append { await (tile.id, Self.picture(of: filter, area: area)) }
+                }
+            case .phone(let phone):
+                if mayFilmPhones {
+                    jobs.append { await (tile.id, PhoneCapture.snapshot(of: phone)) }
                 }
             }
-            for await (id, picture) in group {
+        }
+
+        let maxConcurrent = 6
+        phase = .picturing
+        await withTaskGroup(of: (String, CGImage?).self) { group in
+            var nextIndex = 0
+            while nextIndex < min(maxConcurrent, jobs.count) {
+                let job = jobs[nextIndex]
+                nextIndex += 1
+                group.addTask { await job() }
+            }
+            var pending: [(String, CGImage?)] = []
+            for await item in group {
                 guard !Task.isCancelled else {
                     group.cancelAll()
                     return
                 }
-                setPicture(picture, for: id)
+                pending.append(item)
+                if screenIDs.contains(item.0) || pending.count >= 4 {
+                    applyPictures(pending)
+                    pending.removeAll(keepingCapacity: true)
+                }
+                if nextIndex < jobs.count {
+                    let job = jobs[nextIndex]
+                    nextIndex += 1
+                    group.addTask { await job() }
+                }
+            }
+            if !pending.isEmpty, !Task.isCancelled {
+                applyPictures(pending)
             }
         }
         steps.mark("pictures")
@@ -175,14 +205,30 @@ final class SourcePickerModel: ObservableObject {
         Self.log.notice("picker loaded: \(steps.summary, privacy: .public)")
     }
 
-    private func setPicture(_ picture: CGImage?, for id: String) {
-        if let index = screens.firstIndex(where: { $0.id == id }) {
-            screens[index].picture = picture
-        }
-        for appIndex in apps.indices {
-            if let index = apps[appIndex].windows.firstIndex(where: { $0.id == id }) {
-                apps[appIndex].windows[index].picture = picture
+    private func applyPictures(_ updates: [(String, CGImage?)]) {
+        var nextScreens = screens
+        var nextApps = apps
+        var screensChanged = false
+        var appsChanged = false
+        for (id, picture) in updates {
+            if let index = nextScreens.firstIndex(where: { $0.id == id }) {
+                nextScreens[index].picture = picture
+                screensChanged = true
+                continue
             }
+            for appIndex in nextApps.indices {
+                if let index = nextApps[appIndex].windows.firstIndex(where: { $0.id == id }) {
+                    nextApps[appIndex].windows[index].picture = picture
+                    appsChanged = true
+                    break
+                }
+            }
+        }
+        if screensChanged {
+            screens = nextScreens
+        }
+        if appsChanged {
+            apps = nextApps
         }
     }
 
@@ -199,19 +245,43 @@ final class SourcePickerModel: ObservableObject {
     /// Apps with listed windows, front to back, then those in full screen on Spaces that do
     /// not show; Tilde's only with its browser.
     nonisolated private static func apps(of windows: [SCWindow], displays: [CGRect], browserWindow: Int?) -> [App] {
-        let order = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
+        let rawOrder = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
             .compactMap { $0[kCGWindowNumber as String] as? Int }
+        var orderRank: [Int: Int] = [:]
+        orderRank.reserveCapacity(rawOrder.count)
+        for (idx, num) in rawOrder.enumerated() where orderRank[num] == nil {
+            orderRank[num] = idx
+        }
+        var runningApps: [pid_t: NSRunningApplication] = [:]
+        func runningApp(_ pid: pid_t) -> NSRunningApplication? {
+            if let cached = runningApps[pid] {
+                return cached
+            }
+            if let app = NSRunningApplication(processIdentifier: pid) {
+                runningApps[pid] = app
+                return app
+            }
+            return nil
+        }
+        let ownPID = getpid()
         let shown = windows
             .filter { window in
                 let pid = window.owningApplication?.processID
-                let isOwn = pid == getpid()
-                let isAppHidden = pid.flatMap { NSRunningApplication(processIdentifier: $0)?.isHidden } ?? false
-                return isListed(frame: window.frame, layer: window.windowLayer, isOnScreen: window.isOnScreen, isAppHidden: isAppHidden, displays: displays)
-                    && (!isOwn || Int(window.windowID) == browserWindow)
+                if pid == ownPID, Int(window.windowID) != browserWindow {
+                    return false
+                }
+                guard isListed(frame: window.frame, layer: window.windowLayer, isOnScreen: window.isOnScreen, isAppHidden: false, displays: displays) else {
+                    return false
+                }
+                if !window.isOnScreen, let pid, runningApp(pid)?.isHidden == true {
+                    return false
+                }
+                return true
             }
-            .sorted { (order.firstIndex(of: Int($0.windowID)) ?? .max) < (order.firstIndex(of: Int($1.windowID)) ?? .max) }
+            .sorted { (orderRank[Int($0.windowID)] ?? .max) < (orderRank[Int($1.windowID)] ?? .max) }
 
         var apps: [App] = []
+        var appIndices: [pid_t: Int] = [:]
         for window in shown {
             guard let owner = window.owningApplication else {
                 continue
@@ -220,10 +290,11 @@ final class SourcePickerModel: ObservableObject {
                 number: Int(window.windowID), pid: owner.processID, app: owner.applicationName, title: window.title.flatMap { $0.isEmpty ? nil : $0 }, frame: window.frame
             )
             let tile = Tile(source: .window(info), title: info.title ?? owner.applicationName, detail: "\(Int(window.frame.width)) × \(Int(window.frame.height))")
-            if let index = apps.firstIndex(where: { $0.pid == owner.processID }) {
+            if let index = appIndices[owner.processID] {
                 apps[index].windows.append(tile)
             } else {
-                let icon = NSRunningApplication(processIdentifier: owner.processID)?.icon
+                appIndices[owner.processID] = apps.count
+                let icon = runningApp(owner.processID)?.icon
                 apps.append(App(pid: owner.processID, name: owner.applicationName, icon: icon, windows: [tile]))
             }
         }

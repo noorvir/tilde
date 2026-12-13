@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 import ScreenCaptureKit
 
@@ -15,10 +16,16 @@ struct NoteFingerprint: Equatable, Sendable {
 
     /// A plain area looks the same on any page, so it confirms nothing about an element.
     var isPlain: Bool {
-        let count = Double(levels.count)
-        let mean = levels.reduce(0.0) { $0 + Double($1) } / count
-        let variance = levels.reduce(0.0) { $0 + (Double($1) - mean) * (Double($1) - mean) } / count
-        return variance.squareRoot() < 3
+        guard !levels.isEmpty else {
+            return true
+        }
+        let n = vDSP_Length(levels.count)
+        var floats = [Float](repeating: 0, count: levels.count)
+        vDSP_vfltu8(levels, 1, &floats, 1, n)
+        var mean: Float = 0
+        var stdDev: Float = 0
+        vDSP_normalize(floats, 1, nil, 1, &mean, &stdDev, n)
+        return Double(stdDev) < 3
     }
 
     /// How alike two pictures are in structure, from 0 to 1. It compares the pattern of light
@@ -29,27 +36,37 @@ struct NoteFingerprint: Equatable, Sendable {
         guard levels.count == other.levels.count, !levels.isEmpty else {
             return 0
         }
-        let count = Double(levels.count)
-        let meanA = levels.reduce(0.0) { $0 + Double($1) } / count
-        let meanB = other.levels.reduce(0.0) { $0 + Double($1) } / count
-        var covariance = 0.0
-        var varianceA = 0.0
-        var varianceB = 0.0
-        for (a, b) in zip(levels, other.levels) {
-            let (x, y) = (Double(a) - meanA, Double(b) - meanB)
-            covariance += x * y
-            varianceA += x * x
-            varianceB += y * y
-        }
-        let isPlainA = (varianceA / count).squareRoot() < 3
-        let isPlainB = (varianceB / count).squareRoot() < 3
+        let count = levels.count
+        let n = vDSP_Length(count)
+        var a = [Float](repeating: 0, count: count)
+        var b = [Float](repeating: 0, count: count)
+        vDSP_vfltu8(levels, 1, &a, 1, n)
+        vDSP_vfltu8(other.levels, 1, &b, 1, n)
+        var meanA: Float = 0
+        var meanB: Float = 0
+        vDSP_meanv(a, 1, &meanA, n)
+        vDSP_meanv(b, 1, &meanB, n)
+        var negA = -meanA
+        var negB = -meanB
+        vDSP_vsadd(a, 1, &negA, &a, 1, n)
+        vDSP_vsadd(b, 1, &negB, &b, 1, n)
+        var dot: Float = 0
+        var sumSqA: Float = 0
+        var sumSqB: Float = 0
+        vDSP_dotpr(a, 1, b, 1, &dot, n)
+        vDSP_svesq(a, 1, &sumSqA, n)
+        vDSP_svesq(b, 1, &sumSqB, n)
+
+        let denom = Double(count)
+        let isPlainA = (Double(sumSqA) / denom).squareRoot() < 3
+        let isPlainB = (Double(sumSqB) / denom).squareRoot() < 3
         if isPlainA && isPlainB {
-            return max(0, 1 - abs(meanA - meanB) / 255 * 8)
+            return max(0, 1 - abs(Double(meanA) - Double(meanB)) / 255 * 8)
         }
         if isPlainA || isPlainB {
             return 0
         }
-        return max(0, covariance / (varianceA * varianceB).squareRoot())
+        return max(0, Double(dot) / (Double(sumSqA) * Double(sumSqB)).squareRoot())
     }
 
     /// Scales any image down to a fingerprint, at its own size or at `size`.
@@ -57,6 +74,10 @@ struct NoteFingerprint: Equatable, Sendable {
         let (width, height) = size ?? (image.width, image.height)
         guard width > 0, height > 0 else {
             return nil
+        }
+        if image.width == width, image.height == height, let fast = Self.fastGrayLevels(of: image, width: width, height: height) {
+            self.levels = fast
+            return
         }
         var levels = [UInt8](repeating: 0, count: width * height)
         let drawn: Bool = levels.withUnsafeMutableBytes { bytes in
@@ -66,7 +87,7 @@ struct NoteFingerprint: Equatable, Sendable {
             ) else {
                 return false
             }
-            context.interpolationQuality = .high
+            context.interpolationQuality = (image.width == width && image.height == height) ? .none : .medium
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
@@ -74,6 +95,42 @@ struct NoteFingerprint: Equatable, Sendable {
             return nil
         }
         self.levels = levels
+    }
+
+    /// SIMD RGBA/BGRA-to-luma conversion when the image is already at target pixel dimensions,
+    /// avoiding CoreGraphics ColorSync overhead on ScreenCaptureKit frames.
+    private static func fastGrayLevels(of image: CGImage, width: Int, height: Int) -> [UInt8]? {
+        guard image.bitsPerComponent == 8, image.bitsPerPixel == 32,
+              let cfData = image.dataProvider?.data,
+              let srcPtr = CFDataGetBytePtr(cfData)
+        else {
+            return nil
+        }
+        let srcRowBytes = image.bytesPerRow
+        guard CFDataGetLength(cfData) >= srcRowBytes * height else {
+            return nil
+        }
+        let info = image.bitmapInfo
+        let alpha = image.alphaInfo
+        let isLittle = info.contains(.byteOrder32Little)
+        let isBig = info.contains(.byteOrder32Big) || !isLittle
+        let matrix: [Int16]
+        if isLittle, alpha == .premultipliedFirst || alpha == .noneSkipFirst || alpha == .first {
+            // Memory layout: B, G, R, A
+            matrix = [29, 150, 77, 0]
+        } else if isBig, alpha == .premultipliedLast || alpha == .noneSkipLast || alpha == .last {
+            // Memory layout: R, G, B, A
+            matrix = [77, 150, 29, 0]
+        } else {
+            return nil
+        }
+        var levels = [UInt8](repeating: 0, count: width * height)
+        let err: vImage_Error = levels.withUnsafeMutableBufferPointer { dstBuf in
+            var src = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: srcPtr), height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: srcRowBytes)
+            var dst = vImage_Buffer(data: dstBuf.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width)
+            return vImageMatrixMultiply_ARGB8888ToPlanar8(&src, &dst, matrix, 256, nil, 0, vImage_Flags(kvImageNoFlags))
+        }
+        return err == kvImageNoError ? levels : nil
     }
 
     init(levels: [UInt8]) {
@@ -117,12 +174,15 @@ struct NoteFingerprint: Equatable, Sendable {
             return none
         }
 
-        let scale: CGFloat = 2
+        // Only capture at 2x when at least one note area needs >1x detail for longestSide.
+        let neededScale = rects.compactMap { $0 }.map { longestSide / max($0.width, $0.height) }.max() ?? 2
+        let scale: CGFloat = min(2, max(1, neededScale))
         let configuration = SCStreamConfiguration()
         configuration.sourceRect = placed.offsetBy(dx: -display.minX, dy: -display.minY)
-        configuration.width = Int((union.width * scale).rounded())
-        configuration.height = Int((union.height * scale).rounded())
+        configuration.width = max(1, Int((union.width * scale).rounded()))
+        configuration.height = max(1, Int((union.height * scale).rounded()))
         configuration.showsCursor = false
+        configuration.captureResolution = scale <= 1 ? .nominal : .best
         guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) else {
             await CapturableWindows.shared.forget(windowID)
             return none

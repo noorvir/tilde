@@ -35,6 +35,8 @@ final class SessionSaver {
     private let saveTime = Countdown()
     private var checkpointTimer: Timer?
     private var sleepObserver: NSObjectProtocol?
+    private var lastSavedRecord: SessionRecord?
+    private var savedImageNames: Set<String> = []
 
     init(archive: SessionArchive) {
         self.archive = archive
@@ -43,13 +45,15 @@ final class SessionSaver {
     /// Saves a session that started at `created` from now on, until `stop()`.
     func start(created: Date) {
         self.created = created
+        lastSavedRecord = nil
+        savedImageNames = []
         checkpointTimer?.invalidate()
         checkpointTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.isHeld else {
                     return
                 }
-                self.save()
+                self.save(skipIfUnchanged: true)
             }
         }
         if sleepObserver == nil {
@@ -65,6 +69,8 @@ final class SessionSaver {
         checkpointTimer?.invalidate()
         checkpointTimer = nil
         saveTime.cancel()
+        lastSavedRecord = nil
+        savedImageNames = []
     }
 
     /// Saves half a second after the last change, so a burst of changes is one write.
@@ -78,28 +84,59 @@ final class SessionSaver {
     }
 
     /// Saves the session on screen with its notes; images follow once their captures are done.
-    func save(state: SessionRecord.State = .active, reportFolder: URL? = nil) {
+    func save(state: SessionRecord.State = .active, reportFolder: URL? = nil, skipIfUnchanged: Bool = false) {
         guard let snapshot = snapshot() else {
             return
         }
         let record = record(of: snapshot, state: state, reportFolder: reportFolder)
+        let isSameAsLast = lastSavedRecord.map { prev in
+            var normalized = record
+            normalized.updated = prev.updated
+            return normalized == prev
+        } ?? false
+        if skipIfUnchanged, isSameAsLast {
+            return
+        }
+        lastSavedRecord = record
         archive.save(record)
         let archive = self.archive
-        Task {
+        let alreadySaved = savedImageNames
+        let noteIDs = record.notes.map(\.id)
+        Task { [weak self] in
             var images: [String: Data] = [:]
             for draft in snapshot.drafts {
+                let imgKey = SessionArchive.imageName(draft.id)
+                let ctxKey = SessionArchive.contextImageName(draft.id)
+                if alreadySaved.contains(imgKey) && alreadySaved.contains(ctxKey) {
+                    continue
+                }
                 let captures = await draft.capture.value
-                images[SessionArchive.imageName(draft.id)] = captures.image
-                images[SessionArchive.contextImageName(draft.id)] = captures.contextImage
+                if let img = captures.image, !alreadySaved.contains(imgKey) {
+                    images[imgKey] = img
+                }
+                if let ctx = captures.contextImage, !alreadySaved.contains(ctxKey) {
+                    images[ctxKey] = ctx
+                }
             }
             for unfinished in snapshot.unfinished {
                 guard let captures = await unfinished.capture?.value else {
                     continue
                 }
-                images[SessionArchive.imageName(unfinished.note.id)] = captures.image
-                images[SessionArchive.contextImageName(unfinished.note.id)] = captures.contextImage
+                let imgKey = SessionArchive.imageName(unfinished.note.id)
+                let ctxKey = SessionArchive.contextImageName(unfinished.note.id)
+                if let img = captures.image, !alreadySaved.contains(imgKey) {
+                    images[imgKey] = img
+                }
+                if let ctx = captures.contextImage, !alreadySaved.contains(ctxKey) {
+                    images[ctxKey] = ctx
+                }
             }
-            archive.saveImages(images, of: record.id, notes: record.notes.map(\.id))
+            if !images.isEmpty || !isSameAsLast {
+                archive.saveImages(images, of: record.id, notes: noteIDs)
+                if let self, !images.isEmpty {
+                    self.savedImageNames.formUnion(images.keys)
+                }
+            }
         }
     }
 

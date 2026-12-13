@@ -28,6 +28,7 @@ let wireframePress = null;
 export let adjusting = null;
 // The pointer is over a component that moves, or over a tag: a press there draws nothing.
 export let isOverComponent = false;
+let lastMoveCursor = "";
 
 // ⌘ or ⌃ with a click: the click adds to the selection.
 const addsToSelection = (event) => event.metaKey || event.ctrlKey;
@@ -308,6 +309,8 @@ function editWireframe(event) {
       hideHandles();
     }
     if (event.type === "pointermove" && !isPressed) {
+      const prevHovered = selection.hovered;
+      const prevMenu = selection.menu;
       // Over a tag is over its component.
       const group = (componentAt(event.clientX, event.clientY) ?? tagged)?.groupIds[0] ?? null;
       if (group !== selection.hovered && !commented) selection.menu = null;
@@ -318,8 +321,9 @@ function editWireframe(event) {
       if (wireframe.tool === "text") cursor = "text";
       if (isMovable) cursor = event.altKey ? "copy" : "move";
       if (tagged && !labelled) cursor = "text";
-      moveCursor.textContent = cursor ? `canvas { cursor: ${cursor} !important; }` : "";
-      showHandles();
+      const nextCursorRule = cursor ? `canvas { cursor: ${cursor} !important; }` : "";
+      if (lastMoveCursor !== nextCursorRule) { lastMoveCursor = nextCursorRule; moveCursor.textContent = nextCursorRule; }
+      if (group !== prevHovered || selection.menu !== prevMenu) showHandles();
     }
     return false;
   }

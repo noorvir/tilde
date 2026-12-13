@@ -202,13 +202,21 @@ final class WireframeMode: ObservableObject {
     /// which can be ahead of the window list. A window that is gone leaves the components
     /// where they are.
     private func checkWindow(frame: CGRect? = nil) {
-        guard let window, var current = picker.currentWindow(number: window.number) else {
+        guard let window else {
             return
         }
+        let current: ElementPicker.WindowInfo
         if let frame {
-            current = ElementPicker.WindowInfo(number: current.number, pid: current.pid, app: current.app, title: current.title, frame: frame)
-        }
-        guard current.frame != window.frame else {
+            guard frame != window.frame else {
+                return
+            }
+            current = ElementPicker.WindowInfo(number: window.number, pid: window.pid, app: window.app, title: window.title, frame: frame)
+        } else if let found = picker.windows.windows.first(where: { $0.number == window.number }) ?? picker.currentWindow(number: window.number) {
+            current = found
+            guard current.frame != window.frame else {
+                return
+            }
+        } else {
             return
         }
         self.window = current

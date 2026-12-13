@@ -213,7 +213,7 @@ function arrowheadPoints(element) {
 // removes. Excalidraw outlines a selection only with its selection tool. The box holds the
 // drawn shape, with arrowheads and stroke, and a margin; a flat shape gets a minimum size.
 export const selectionLayer = document.createElement("div");
-selectionLayer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:9997";
+selectionLayer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:9997;display:none";
 let shownOutlines = "";
 
 function outlineOf(element) {
@@ -238,6 +238,7 @@ export function drawSelection() {
   const key = JSON.stringify(boxes);
   if (key === shownOutlines) return;
   shownOutlines = key;
+  selectionLayer.style.display = boxes.length ? "" : "none";
   selectionLayer.replaceChildren(...boxes.map(([left, top, width, height]) => {
     const outline = document.createElement("div");
     outline.style.cssText = `position:absolute;left:${left}px;top:${top}px;width:${width}px;height:${height}px;border:1.5px dashed #2F76FF;border-radius:4px;box-sizing:border-box`;

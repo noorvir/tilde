@@ -1,13 +1,32 @@
 // Undo and redo in wireframe mode: the whole scene as it was before each change.
 
-import { api } from "../scene.js";
+import { api, taken } from "../scene.js";
 import { showHandles } from "./chip.js";
 import { labelled, endLabel } from "./labels.js";
 
 export const wireframeHistory = { undo: [], redo: [] };
 
+function activeElements(scene) {
+  return scene.filter((element) => !element.isDeleted);
+}
+
+function applyOffset(entry) {
+  if (!entry.dx && !entry.dy) return entry.elements;
+  const { dx, dy } = entry;
+  return entry.elements.map((element) => (taken.has(element.id) ? element : { ...element, x: element.x + dx, y: element.y + dy }));
+}
+
+export function shiftHistory(dx, dy) {
+  for (const stack of [wireframeHistory.undo, wireframeHistory.redo]) {
+    for (let i = 0; i < stack.length; i++) {
+      stack[i].dx += dx;
+      stack[i].dy += dy;
+    }
+  }
+}
+
 export function record(scene = api.getSceneElementsIncludingDeleted()) {
-  wireframeHistory.undo.push(scene);
+  wireframeHistory.undo.push({ elements: activeElements(scene), dx: 0, dy: 0 });
   if (wireframeHistory.undo.length > 200) wireframeHistory.undo.shift();
   wireframeHistory.redo.length = 0;
 }
@@ -19,10 +38,10 @@ export function clearHistory() {
 
 function restoreScene(from, to) {
   if (labelled) endLabel(true);
-  const scene = from.pop();
-  if (!scene) return;
-  to.push(api.getSceneElementsIncludingDeleted());
-  api.updateScene({ elements: scene, captureUpdate: "NEVER" });
+  const entry = from.pop();
+  if (!entry) return;
+  to.push({ elements: activeElements(api.getSceneElementsIncludingDeleted()), dx: 0, dy: 0 });
+  api.updateScene({ elements: applyOffset(entry), captureUpdate: "NEVER" });
   showHandles();
 }
 

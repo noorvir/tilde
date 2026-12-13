@@ -1,6 +1,8 @@
 import AppKit
+import ImageIO
 import os
 import ScreenCaptureKit
+import UniformTypeIdentifiers
 
 /// Captures part of the screen or of one window as PNG. Tilde's own windows never appear in
 /// a capture, except Tilde's browser when it is the window being annotated.
@@ -47,7 +49,7 @@ enum ScreenCapture {
     /// rect so the agent sees which element was meant. The long side is at most `maxSide`
     /// pixels. Returns nil when Screen Recording is not allowed or the capture fails.
     static func png(of rect: CGRect, outline: CGRect?, keeping ownWindowIDs: Set<CGWindowID>, maxSide: Double) async -> Data? {
-        guard let capture = await image(of: rect, keeping: ownWindowIDs) else {
+        guard let capture = await image(of: rect, keeping: ownWindowIDs, maxSide: maxSide) else {
             return nil
         }
         let box = outline.map { $0.offsetBy(dx: -capture.area.minX, dy: -capture.area.minY) }
@@ -55,10 +57,11 @@ enum ScreenCapture {
     }
 
     /// Captures `rect` of the screen (Quartz coordinates) without Tilde's windows, except the
-    /// ones in `keeping`, at the screen's resolution. `area`: the part of `rect` on the screen;
-    /// `scale`: image pixels per point. Nil when Screen Recording is not allowed or the capture
-    /// fails.
-    static func image(of rect: CGRect, keeping ownWindowIDs: Set<CGWindowID>) async -> (image: CGImage, area: CGRect, scale: CGFloat)? {
+    /// ones in `keeping`. `scaleOverride` caps pixels per point (e.g. 1 for blurs); `maxSide` caps
+    /// the captured long side on GPU so callers avoid software downscaling.
+    static func image(
+        of rect: CGRect, keeping ownWindowIDs: Set<CGWindowID>, scaleOverride: CGFloat? = nil, maxSide: Double? = nil
+    ) async -> (image: CGImage, area: CGRect, scale: CGFloat)? {
         guard isAllowed else {
             return nil
         }
@@ -79,18 +82,57 @@ enum ScreenCapture {
                 return nil
             }
 
-            let scale = CGFloat(filter.pointPixelScale)
+            let nativeScale = scaleOverride ?? CGFloat(filter.pointPixelScale)
+            let factor = maxSide.map { min(1, $0 / Double(max(area.width * nativeScale, area.height * nativeScale))) } ?? 1
+            let effectiveScale = nativeScale * CGFloat(factor)
             let configuration = SCStreamConfiguration()
             configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-            configuration.width = Int(area.width * scale)
-            configuration.height = Int(area.height * scale)
+            configuration.width = max(1, Int((area.width * effectiveScale).rounded()))
+            configuration.height = max(1, Int((area.height * effectiveScale).rounded()))
             configuration.showsCursor = false
-            configuration.captureResolution = .best
+            configuration.captureResolution = effectiveScale <= 1 ? .nominal : .best
 
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-            return (image, area, scale)
+            return (image, area, effectiveScale)
         } catch {
             Logger(subsystem: "dev.tilde.app", category: "capture").error("screen capture failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    /// Captures `area` of one window without other apps' windows in front of it. Returns the
+    /// captured CGImage, its clamped Quartz area, and pixels per point.
+    static func windowImage(
+        of windowID: CGWindowID, area: CGRect, maxSide: Double? = nil
+    ) async -> (image: CGImage, area: CGRect, scale: CGFloat)? {
+        guard isAllowed else {
+            return nil
+        }
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let window = content.windows.first(where: { $0.windowID == windowID }),
+                  let (filter, display) = filter(showingAppOf: window, at: window.frame, content: content)
+            else {
+                return nil
+            }
+            let clamped = area.intersection(window.frame).intersection(display)
+            guard !clamped.isNull, clamped.width >= 1, clamped.height >= 1 else {
+                return nil
+            }
+            let nativeScale = CGFloat(filter.pointPixelScale)
+            let factor = maxSide.map { min(1, $0 / Double(max(clamped.width * nativeScale, clamped.height * nativeScale))) } ?? 1
+            let effectiveScale = nativeScale * CGFloat(factor)
+            let configuration = SCStreamConfiguration()
+            configuration.sourceRect = clamped.offsetBy(dx: -display.minX, dy: -display.minY)
+            configuration.width = max(1, Int((clamped.width * effectiveScale).rounded()))
+            configuration.height = max(1, Int((clamped.height * effectiveScale).rounded()))
+            configuration.showsCursor = false
+            configuration.captureResolution = effectiveScale <= 1 ? .nominal : .best
+
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+            return (image, clamped, effectiveScale)
+        } catch {
+            Logger(subsystem: "dev.tilde.app", category: "capture").error("window capture failed: \(error.localizedDescription, privacy: .public)")
             return nil
         }
     }
@@ -117,17 +159,19 @@ enum ScreenCapture {
                 return nil
             }
 
-            let scale = CGFloat(filter.pointPixelScale)
+            let nativeScale = CGFloat(filter.pointPixelScale)
+            let factor = min(1, maxSide / Double(max(area.width * nativeScale, area.height * nativeScale)))
+            let effectiveScale = nativeScale * CGFloat(factor)
             let configuration = SCStreamConfiguration()
             configuration.sourceRect = area.offsetBy(dx: -display.minX, dy: -display.minY)
-            configuration.width = Int(area.width * scale)
-            configuration.height = Int(area.height * scale)
+            configuration.width = max(1, Int((area.width * effectiveScale).rounded()))
+            configuration.height = max(1, Int((area.height * effectiveScale).rounded()))
             configuration.showsCursor = false
-            configuration.captureResolution = .best
+            configuration.captureResolution = effectiveScale <= 1 ? .nominal : .best
 
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
             let box = outline.offsetBy(dx: -area.minX, dy: -area.minY)
-            return png(from: image, outline: box, scale: scale, maxSide: maxSide)
+            return png(from: image, outline: box, scale: effectiveScale, maxSide: maxSide)
         } catch {
             Logger(subsystem: "dev.tilde.app", category: "capture").error("window capture failed: \(error.localizedDescription, privacy: .public)")
             return nil
@@ -138,8 +182,11 @@ enum ScreenCapture {
     /// side to `maxSide` px and encodes PNG. `scale` is image pixels per point.
     static func png(from image: CGImage, outline: CGRect?, scale: CGFloat, maxSide: Double) -> Data? {
         let factor = min(1, maxSide / Double(max(image.width, image.height)))
-        let width = Int(Double(image.width) * factor)
-        let height = Int(Double(image.height) * factor)
+        if outline == nil, factor == 1 {
+            return encodePNG(image)
+        }
+        let width = max(1, Int(Double(image.width) * factor))
+        let height = max(1, Int(Double(image.height) * factor))
 
         guard let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -171,6 +218,15 @@ enum ScreenCapture {
         guard let result = context.makeImage() else {
             return nil
         }
-        return NSBitmapImageRep(cgImage: result).representation(using: .png, properties: [:])
+        return encodePNG(result)
+    }
+
+    static func encodePNG(_ image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? (data as Data) : nil
     }
 }

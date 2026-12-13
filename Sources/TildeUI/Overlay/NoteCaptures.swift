@@ -18,12 +18,22 @@ enum NoteCaptures {
             // Tilde's browser draws its page itself, with no Screen Recording; the visible part
             // of the page is the context, like a whole window elsewhere.
             if isInBrowserPage || !ScreenCapture.isAllowed {
-                let image = await browser.snapshot(of: closeUpRect, outline: outline)
-                var contextImage: Data?
-                if isInBrowserPage, withContext, let pageFrame {
-                    contextImage = await browser.snapshot(of: pageFrame, outline: frame, maxSide: 1024)
+                if isInBrowserPage, withContext, let pageFrame, let snap = await browser.snapshotImage(of: pageFrame) {
+                    return await Task.detached(priority: .userInitiated) {
+                        Self.cropAndEncode(from: snap.image, capturedArea: snap.area, scale: snap.scale, closeUpRect: closeUpRect, frame: frame, outline: outline, closeUpMaxSide: 1600, contextMaxSide: 1024)
+                    }.value
                 }
-                return Captures(image: image, contextImage: contextImage)
+                let image = await browser.snapshot(of: closeUpRect, outline: outline)
+                return Captures(image: image, contextImage: nil)
+            }
+
+            // Single window capture when both close-up and context come from the same window.
+            if let outline, let window, withContext,
+               let shot = await ScreenCapture.windowImage(of: CGWindowID(window.number), area: window.frame)
+            {
+                return await Task.detached(priority: .userInitiated) {
+                    Self.cropAndEncode(from: shot.image, capturedArea: shot.area, scale: shot.scale, closeUpRect: closeUpRect, frame: frame, outline: outline, closeUpMaxSide: 1200, contextMaxSide: 1024)
+                }.value
             }
 
             async let image = closeUpImage(of: closeUpRect, outline: outline, window: window, keeping: keeping)
@@ -51,6 +61,36 @@ enum NoteCaptures {
         async let over = ScreenCapture.png(of: area, outline: nil, keeping: canvas.union(page), maxSide: 2048)
         async let under = ScreenCapture.png(of: area, outline: nil, keeping: page, maxSide: 2048)
         return await Captures(image: over, contextImage: under)
+    }
+
+    /// Derives both close-up and context PNGs from one window/page capture off the main actor.
+    nonisolated static func cropAndEncode(
+        from image: CGImage, capturedArea: CGRect, scale: CGFloat,
+        closeUpRect: CGRect, frame: CGRect, outline: CGRect?,
+        closeUpMaxSide: Double, contextMaxSide: Double
+    ) -> Captures {
+        let clampedCloseUp = closeUpRect.intersection(capturedArea)
+        let closeUp: Data?
+        if !clampedCloseUp.isNull, clampedCloseUp.width >= 1, clampedCloseUp.height >= 1 {
+            let pixels = CGRect(
+                x: (clampedCloseUp.minX - capturedArea.minX) * scale,
+                y: (clampedCloseUp.minY - capturedArea.minY) * scale,
+                width: clampedCloseUp.width * scale,
+                height: clampedCloseUp.height * scale
+            ).integral
+            if let cropped = image.cropping(to: pixels) {
+                let actualScale = CGFloat(cropped.width) / clampedCloseUp.width
+                let box = outline.map { $0.offsetBy(dx: -clampedCloseUp.minX, dy: -clampedCloseUp.minY) }
+                closeUp = ScreenCapture.png(from: cropped, outline: box, scale: actualScale, maxSide: closeUpMaxSide)
+            } else {
+                closeUp = nil
+            }
+        } else {
+            closeUp = nil
+        }
+        let contextBox = frame.offsetBy(dx: -capturedArea.minX, dy: -capturedArea.minY)
+        let contextImage = ScreenCapture.png(from: image, outline: contextBox, scale: scale, maxSide: contextMaxSide)
+        return Captures(image: closeUp, contextImage: contextImage)
     }
 
     /// What the close-up shows: an element (`outline` set) with 4 pt around it so its outline
