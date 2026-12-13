@@ -1,44 +1,90 @@
 import SwiftUI
 
-/// One step of a tour: a card with an arrow to the control it is about, the step's title and
-/// sentence, its number, Skip and Next; the last step has Done for Next.
+/// One step of a tour: a card with an arrow to the control it is about, the step's title, its
+/// sentence if it has one, its number, Back after the first step, Next or Done, and Skip.
 public struct CoachMark: View {
     /// The card's width; its height fits the text.
     public static let width: CGFloat = 300
 
     let step: TourStep
+    let values: [String: String]
+    let keys: Set<String>
     let number: Int
     let count: Int
     let arrow: CoachMarkShape.Arrow
     let labels: OnboardingContent.Labels
     let chrome: OnboardingChrome
     let onSkip: () -> Void
+    let onBack: () -> Void
     let onNext: () -> Void
 
+    /// `values`: the app's values for the `{name}` places of the step's title and text.
+    /// `keys`: the names of those that are keys, which show as the app shows keys.
     public init(
-        step: TourStep, number: Int, count: Int, arrow: CoachMarkShape.Arrow, labels: OnboardingContent.Labels, chrome: OnboardingChrome,
-        onSkip: @escaping () -> Void, onNext: @escaping () -> Void
+        step: TourStep, values: [String: String] = [:], keys: Set<String> = [], number: Int, count: Int, arrow: CoachMarkShape.Arrow, labels: OnboardingContent.Labels, chrome: OnboardingChrome,
+        onSkip: @escaping () -> Void, onBack: @escaping () -> Void = {}, onNext: @escaping () -> Void
     ) {
         self.step = step
+        self.values = values
+        self.keys = keys
         self.number = number
         self.count = count
         self.arrow = arrow
         self.labels = labels
         self.chrome = chrome
         self.onSkip = onSkip
+        self.onBack = onBack
         self.onNext = onNext
     }
 
+    private var filled: TourStep {
+        step.filled(with: values)
+    }
+
+    /// A title or text with its keys as the app shows keys. `said`: the line as plain text,
+    /// its accessible name.
+    private func line(_ line: String, said: String) -> some View {
+        // Word by word, so that a line with a key in it wraps as text does.
+        WordFlow {
+            ForEach(Array(TourStep.parts(of: line).enumerated()), id: \.offset) { _, part in
+                switch part {
+                case .words(let words):
+                    plain(words)
+                case .value(let name):
+                    if keys.contains(name), let key = values[name] {
+                        chrome.key(key)
+                    } else if let text = values[name] {
+                        if !text.isEmpty {
+                            plain(text)
+                        }
+                    } else {
+                        plain("{\(name)}")
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(said)
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    private func plain(_ words: String) -> some View {
+        ForEach(Array(words.split(separator: " ").enumerated()), id: \.offset) { _, word in
+            Text(word)
+        }
+    }
+
     public var body: some View {
-        let isLast = number == count
         let content = VStack(alignment: .leading, spacing: 5) {
-            Text(step.title)
+            line(step.title, said: filled.title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
-            Text(step.text)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
+            if !step.text.isEmpty {
+                line(step.text, said: filled.text)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 4) {
                 // A tour of one step has nothing to count and nothing to skip.
                 if count > 1 {
@@ -47,10 +93,14 @@ public struct CoachMark: View {
                         .foregroundStyle(.white.opacity(0.5))
                 }
                 Spacer(minLength: 8)
+                if number > 1 {
+                    chrome.button(labels.back, help: "Show the step before", action: onBack)
+                }
+                let isLast = number >= count
+                chrome.button(isLast ? labels.done : labels.next, help: isLast ? "End the tour" : "Show the next step", isPrimary: true, action: onNext)
                 if count > 1 {
                     chrome.button(labels.skip, help: "End the tour", action: onSkip)
                 }
-                chrome.button(isLast ? labels.done : labels.next, help: isLast ? "End the tour" : "Show the next step", isPrimary: true, action: onNext)
             }
             .padding(.top, 5)
         }
@@ -130,5 +180,53 @@ public struct CoachMarkShape: InsettableShape {
         }
         let turnedOver = CGAffineTransform(translationX: 0, y: rect.minY + rect.maxY).scaledBy(x: 1, y: -1)
         return path.applying(turnedOver)
+    }
+}
+
+/// Lays its views out as words: in a row, on a new row where the width ends.
+private struct WordFlow: Layout {
+    private static let space: CGFloat = 4
+    private static let rowSpace: CGFloat = 3
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(of: subviews, width: proposal.width ?? .infinity)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + Self.rowSpace * CGFloat(max(rows.count - 1, 0))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(of: subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y + row.height / 2), anchor: .leading, proposal: .unspecified)
+                x += size.width + Self.space
+            }
+            y += row.height + Self.rowSpace
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func rows(of subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows = [Row()]
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = rows[rows.count - 1].indices.isEmpty ? size.width : rows[rows.count - 1].width + Self.space + size.width
+            if needed > width, !rows[rows.count - 1].indices.isEmpty {
+                rows.append(Row(indices: [index], width: size.width, height: size.height))
+            } else {
+                rows[rows.count - 1].indices.append(index)
+                rows[rows.count - 1].width = needed
+                rows[rows.count - 1].height = max(rows[rows.count - 1].height, size.height)
+            }
+        }
+        return rows
     }
 }

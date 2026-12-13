@@ -73,12 +73,29 @@ public struct TourStep: Equatable, Decodable, Sendable {
     /// The name of what the user does to go to the next step, where the step asks for an
     /// action; the app says when it is done. "Next" works too.
     public let advance: String?
+    /// The tour's end: one line with a green check under the HUD, which goes after a moment.
+    /// No coach mark, no number and no text. The last step only.
+    public let isEnd: Bool
 
-    public init(anchor: String, title: String, text: String, advance: String? = nil) {
+    public init(anchor: String, title: String, text: String, advance: String? = nil, isEnd: Bool = false) {
         self.anchor = anchor
         self.title = title
         self.text = text
         self.advance = advance
+        self.isEnd = isEnd
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case anchor, title, text, advance, end
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            anchor: try values.decode(String.self, forKey: .anchor), title: try values.decode(String.self, forKey: .title),
+            text: try values.decodeIfPresent(String.self, forKey: .text) ?? "", advance: try values.decodeIfPresent(String.self, forKey: .advance),
+            isEnd: try values.decodeIfPresent(Bool.self, forKey: .end) ?? false
+        )
     }
 
     /// The step with each `{name}` in its title and text replaced by the app's value for
@@ -90,7 +107,32 @@ public struct TourStep: Equatable, Decodable, Sendable {
             title = title.replacingOccurrences(of: "{\(name)}", with: value)
             text = text.replacingOccurrences(of: "{\(name)}", with: value)
         }
-        return TourStep(anchor: anchor, title: title, text: text, advance: advance)
+        return TourStep(anchor: anchor, title: title, text: text, advance: advance, isEnd: isEnd)
+    }
+
+    /// A piece of a title or text: its own words, or the name of a value it asks for.
+    public enum Part: Equatable, Sendable {
+        case words(String)
+        case value(String)
+    }
+
+    /// A title or text as its words and the `{name}` values between them, in order.
+    public static func parts(of line: String) -> [Part] {
+        var parts: [Part] = []
+        var rest = Substring(line)
+        while let open = rest.firstIndex(of: "{"), let close = rest[open...].firstIndex(of: "}") {
+            let words = rest[..<open].trimmingCharacters(in: .whitespaces)
+            if !words.isEmpty {
+                parts.append(.words(words))
+            }
+            parts.append(.value(String(rest[rest.index(after: open)..<close])))
+            rest = rest[rest.index(after: close)...]
+        }
+        let words = rest.trimmingCharacters(in: .whitespaces)
+        if !words.isEmpty {
+            parts.append(.words(words))
+        }
+        return parts
     }
 
     /// The names of the values that the title and text ask for.

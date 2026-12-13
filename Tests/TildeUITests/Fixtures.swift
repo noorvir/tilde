@@ -33,7 +33,11 @@ enum Fixtures {
     /// or clipboard. Waits for the store's first update, which arrives on the next run loop
     /// pass and would otherwise reset the state a test sets.
     static func controller() async throws -> AnnotationController {
-        let controller = AnnotationController(store: SessionStore(), browser: BrowserController(), archive: archive(), defaults: MemoryDefaults())
+        // A user who has had a session, with Annotate on: no new install, which starts with
+        // no mode and gets the walkthrough.
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        let controller = AnnotationController(store: SessionStore(), browser: BrowserController(), archive: archive(), defaults: defaults)
         controller.wireframes.set(true)
         controller.sender.inbox = FileManager.default.temporaryDirectory.appendingPathComponent("tilde-inbox-\(UUID().uuidString)")
         controller.sender.pasteboard = NSPasteboard(name: NSPasteboard.Name("tilde-tests-\(UUID().uuidString)"))

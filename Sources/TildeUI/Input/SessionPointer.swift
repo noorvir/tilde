@@ -14,10 +14,35 @@ extension AnnotationController {
         commentBox.contains(point.flipped) || previewCard.contains(point.flipped)
     }
 
-    /// Whether a Quartz point is over Tilde's own HUD, comment box or preview, or over another of
-    /// Tilde's windows, such as Settings: none of them is annotated.
+    /// Whether an AppKit screen point is over any visible floating Tilde panel at or above the
+    /// overlay level (HUD, tour, comment box, preview, or any future overlay-level panel).
+    /// Lower-level Tilde windows such as Settings, Setup, toasts, and the camera bubble are
+    /// handled in z-order by `WindowStack.isOverTildeWindow(_:)`.
+    func isOverTildeChrome(_ appKitPoint: NSPoint) -> Bool {
+        let browserWindow = browser.window
+        for window in NSApp?.windows ?? [] {
+            guard window.isVisible, window.isOnActiveSpace, window.alphaValue > 0.01, !window.ignoresMouseEvents,
+                  window.level >= OverlayWindow.overlayLevel,
+                  !(window is AnnotationSurface), window !== browserWindow,
+                  window.frame.contains(appKitPoint)
+            else {
+                continue
+            }
+            if let chrome = window as? TildeChromeWindow {
+                if chrome.containsChrome(appKitPoint) {
+                    return true
+                }
+            } else {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Whether a Quartz point is over any of Tilde's own UI (HUD, tour, comment box, preview,
+    /// camera bubble, toasts, Settings, Setup, or any future Tilde window): never annotated.
     func isOverPanel(_ point: CGPoint) -> Bool {
-        hud.contains(point.flipped) || isOverTextPanel(point) || picker.windows.isOverTildeWindow(point)
+        isOverTildeChrome(point.flipped) || picker.windows.isOverTildeWindow(point)
     }
 
     func mouseMoved(to point: CGPoint) {
@@ -86,7 +111,7 @@ extension AnnotationController {
             }
             return
         }
-        guard allows(point) else {
+        guard !isOverPanel(point), allows(point) else {
             return
         }
         if commentBox.pending != nil {

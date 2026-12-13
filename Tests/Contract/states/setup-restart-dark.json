@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "surface": "setup",
+  "size": [
+    480,
+    376
+  ],
+  "appearance": "dark",
+  "setup": {
+    "accessibility": true,
+    "asked": true
+  }
+}

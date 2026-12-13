@@ -4,14 +4,11 @@ import SwiftUI
 import TildeCore
 import TildeOnboarding
 
-/// Where Tilde meets its onboarding, the `TildeOnboarding` module, which knows nothing of
-/// Tilde: this gives it the running version, says when the HUD has room for the offer, names
-/// the HUD's controls that a tour can point at, and lends it the HUD's surfaces and buttons.
-/// The offer shows under the HUD (`HUDReleaseChip`); the tour shows in a panel of its own.
+/// Bridges `TildeOnboarding` to the floating HUD: supplies the running version, named anchor
+/// frames, shortcut values, and HUD chrome, and drives `HUDTourMachine` for tour coach marks.
 @MainActor
 final class HUDOnboarding {
-    /// The HUD's controls that a step of a tour can name as its anchor. The README beside the
-    /// onboarding's `releases.json` lists them for who edits that file.
+    /// HUD controls that a tour step can point at. Listed in `TildeOnboarding/Resources/README.md`.
     enum Anchor: String, CaseIterable {
         /// The whole pill.
         case hud
@@ -19,52 +16,115 @@ final class HUDOnboarding {
         case status
         /// The buttons of the modes.
         case modes
+        /// The Send button.
+        case send
+        /// The Annotate button.
+        case annotate
+        /// The Record button.
+        case record
+        /// The Draw button.
+        case draw
+        /// The button of Record's bar that starts and pauses a clip.
+        case recordStart
     }
 
-    /// A value that a step's text can ask for by name, as `{startShortcut}`.
+    /// Named placeholders that a step's title or text can interpolate, such as `{startShortcut}`.
     enum Value: String, CaseIterable {
-        /// The shortcut set for "Start, or switch active and inactive", as key caps.
         case startShortcut
+        case annotateShortcut
+        case recordShortcut
+        case drawShortcut
+        case clipShortcut
+        case returnKey
+        case sendKey
+        case sendAction
+        case sendDetail
     }
 
-    /// The values now: a text names the shortcut that the user has set, not the default.
-    private var values: [String: String] {
-        controller.map { Self.values(with: $0.shortcuts) } ?? [:]
-    }
-
-    static func values(with shortcuts: ShortcutStore) -> [String: String] {
-        let start = shortcuts.shortcut(for: .startAnnotation)
-        return [Value.startShortcut.rawValue: start?.chip ?? "the start shortcut"]
-    }
-
-    /// What the user does that takes a step to the next one, as the step's `advance`.
+    /// User actions that can auto-advance a step via its `advance` field.
     enum Action: String, CaseIterable {
         case sessionInactive
         case sessionActive
+        case noteSaved
+        case clipSaved
+        case reportSent
     }
 
-    private var wasInactive = false
+    private var values: [String: String] {
+        controller.map { Self.values(with: $0.shortcuts, isLocal: $0.session?.isLocal ?? true) } ?? [:]
+    }
+
+    private var keyNames: Set<String> {
+        let fixed: Set<String> = [Value.returnKey.rawValue, Value.sendKey.rawValue]
+        guard let shortcuts = controller?.shortcuts else {
+            return fixed
+        }
+        let actions: [Value: ShortcutStore.Action] = [
+            .startShortcut: .startAnnotation, .annotateShortcut: .annotationMode, .recordShortcut: .recordingMode, .drawShortcut: .drawingMode, .clipShortcut: .pauseOrResume,
+        ]
+        return Set(actions.filter { shortcuts.shortcut(for: $0.value) != nil }.map(\.key.rawValue)).union(fixed)
+    }
+
+    static func values(with shortcuts: ShortcutStore, isLocal: Bool = true) -> [String: String] {
+        func chip(_ action: ShortcutStore.Action, or text: String = "") -> String {
+            shortcuts.shortcut(for: action)?.chip ?? text
+        }
+        return [
+            Value.startShortcut.rawValue: chip(.startAnnotation, or: "the start shortcut"),
+            Value.annotateShortcut.rawValue: chip(.annotationMode),
+            Value.recordShortcut.rawValue: chip(.recordingMode),
+            Value.drawShortcut.rawValue: chip(.drawingMode),
+            Value.clipShortcut.rawValue: chip(.pauseOrResume, or: "the record button"),
+            Value.returnKey.rawValue: "↩",
+            Value.sendKey.rawValue: "⌘↩",
+            Value.sendAction.rawValue: isLocal ? "Copy" : "Send",
+            Value.sendDetail.rawValue: isLocal ? "Copy your notes and paste them into your agent." : "Send your notes directly to your agent.",
+        ]
+    }
+
+    func did(_ action: Action) {
+        model.send(.did(action.rawValue))
+    }
+
+    /// Explicit state machine governing tour presentation, mode sync, and end timer.
+    private(set) var machine = HUDTourMachine()
+    private var isReconciling = false
 
     let model: Onboarding
     let anchors = OnboardingAnchors()
-    /// Weak: a change of the HUD reaches this on a later turn of the run loop, when the
-    /// controller can be gone.
     private weak var controller: AnnotationController?
-    private lazy var panel = TourPanel()
+    private weak var tourHUD: NSWindow?
+    private var panel: TourPanel?
+    private var pulse: PulsePanel?
     private var hudChanges: AnyCancellable?
     private var tourChanges: AnyCancellable?
-    private var hudMoves: NSObjectProtocol?
+    private var noteChanges: AnyCancellable?
+    nonisolated(unsafe) private var hudMoves: NSObjectProtocol?
+    private var endTask: Task<Void, Never>?
+
+    deinit {
+        if let hudMoves {
+            NotificationCenter.default.removeObserver(hudMoves)
+        }
+    }
+
+    private struct SizeKey: Equatable {
+        let step: TourStep
+        let number: Int
+        let count: Int
+        let values: [String: String]
+        let keys: Set<String>
+    }
+    private var cachedSize: (key: SizeKey, size: CGSize)?
 
     /// `version`: the running app's; the bundle's when nil.
-    init(controller: AnnotationController, version: String? = nil, defaults: UserDefaults) {
+    init(controller: AnnotationController, version: String? = nil, content: OnboardingContent? = .bundled, defaults: UserDefaults) {
         self.controller = controller
         let bundleVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
-        // A user who has had a session on screen has a mode saved.
-        let isNewInstall = defaults.object(forKey: "LastMode") == nil
+        let isNewInstall = SetupModel.isNewInstall(in: defaults)
         let anchors = Set(Anchor.allCases.map(\.rawValue))
-        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, defaults: defaults)
+        model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, content: content, defaults: defaults)
 
-        // A tour runs only while the HUD has room for it.
         let parts = [
             controller.objectWillChange, controller.hud.objectWillChange, controller.notices.objectWillChange,
             controller.browserOffer.objectWillChange, controller.savedVideos.objectWillChange,
@@ -72,8 +132,7 @@ final class HUDOnboarding {
         hudChanges = Publishers.MergeMany(parts)
             .receive(on: RunLoop.main)
             .sink { [weak self] in
-                self?.interruptTourOutsideRoot()
-                self?.reportSessionSwitch()
+                self?.reconcile()
             }
     }
 
@@ -82,115 +141,300 @@ final class HUDOnboarding {
         model.flow.offer(mayShow: controller?.hasRoomForOnboarding == true) != nil
     }
 
-    /// Esc ends a tour. False when none is on show.
-    func endTour() -> Bool {
-        guard model.flow.step != nil else {
-            return false
-        }
-        model.send(.skip)
-        return true
+    func takeTour() {
+        model.send(.takeTour)
     }
 
-    private func interruptTourOutsideRoot() {
-        if model.flow.step != nil, controller?.hasRoomForOnboarding == false {
-            model.send(.interrupt)
+    /// How long the tour's end chip shows under the HUD.
+    static let endDuration = Duration.seconds(3)
+
+    /// The title of the tour's end chip, while it shows on an open session.
+    var endTitle: String? {
+        guard controller?.isOpen == true else {
+            return nil
         }
+        return model.flow.end?.filled(with: values).title
     }
 
-    private func reportSessionSwitch() {
-        guard let isInactive = controller?.isInactive, isInactive != wasInactive else {
+    /// Appends the tour's end title to the sent pill text when Copy/Send finishes the tour.
+    func sentNotice(base: String) -> String {
+        guard let title = model.flow.end?.filled(with: values).title else {
+            return base
+        }
+        return "\(base). \(title)"
+    }
+
+    /// Keeps the sent pill visible slightly longer when it also shows the tour's completion text.
+    var sentDuration: TimeInterval {
+        model.flow.end != nil ? 2.5 : 1.6
+    }
+
+    private func snapshot() -> HUDTourMachine.Snapshot {
+        guard let controller else {
+            return HUDTourMachine.Snapshot(
+                sessionOpen: false, mode: .noMode, isInactive: false, isPausedForOtherApp: false,
+                hasOpenComment: false, commentHasText: false, hasOpenPreview: false, hasQuestion: false,
+                hasRoomForOnboarding: false, canSwitchMode: false
+            )
+        }
+        let mode: HUDTourMachine.Mode
+        if controller.flow.session?.canvas == .draw {
+            mode = .draw
+        } else if controller.isRecordMode {
+            mode = .record
+        } else if controller.isAnnotating {
+            mode = .annotate
+        } else {
+            mode = .noMode
+        }
+        let clipBusy = controller.recording != nil && controller.recording != .ready
+        let hasQuestion = controller.flow.session?.question != nil
+        let canSwitchMode = !clipBusy && !hasQuestion && controller.flow.session?.panel != .preview
+        return HUDTourMachine.Snapshot(
+            sessionOpen: controller.session != nil,
+            mode: mode,
+            isInactive: controller.isInactive,
+            isPausedForOtherApp: controller.pauses.contains(.otherApp),
+            hasOpenComment: controller.commentBox.pending != nil,
+            commentHasText: controller.commentBox.hasText,
+            hasOpenPreview: controller.flow.session?.panel == .preview,
+            hasQuestion: hasQuestion,
+            hasRoomForOnboarding: controller.hasRoomForOnboarding,
+            canSwitchMode: canSwitchMode
+        )
+    }
+
+    /// Runs the tour state machine against the current session and executes its effects.
+    private func reconcile() {
+        guard !isReconciling else {
             return
         }
-        wasInactive = isInactive
-        let action: Action = isInactive ? .sessionInactive : .sessionActive
-        model.send(.did(action.rawValue))
+        isReconciling = true
+        defer { isReconciling = false }
+
+        for _ in 0..<6 {
+            let effects = machine.reconcile(flow: model.flow, snapshot: snapshot())
+            if effects.isEmpty {
+                break
+            }
+            var stateChanged = false
+            for effect in effects {
+                switch effect {
+                case .sendOnboarding(let event):
+                    model.send(event)
+                    stateChanged = true
+                case .dispatchSession(let event):
+                    if let controller, controller.accepts(event) {
+                        controller.dispatch(event)
+                        stateChanged = true
+                    }
+                case .startEndTimer:
+                    startEndTimer()
+                case .cancelEndTimer:
+                    endTask?.cancel()
+                    endTask = nil
+                }
+            }
+            if !stateChanged {
+                break
+            }
+        }
+        if let hud = tourHUD {
+            placeTour(beside: hud)
+        }
+    }
+
+    private func startEndTimer() {
+        endTask?.cancel()
+        endTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.endDuration)
+            guard !Task.isCancelled, self?.model.flow.end != nil else {
+                return
+            }
+            self?.model.send(.next)
+        }
     }
 
     // MARK: - The tour's panel
 
-    /// Shows each step of a tour in a panel beside the floating HUD, whose window this is,
-    /// and keeps it there when the HUD moves.
+    /// Shows each step of a tour in a panel beside the floating HUD and keeps it aligned as the HUD moves.
     func showTours(beside hud: NSWindow) {
+        tourHUD = hud
+        anchors.onChange = { [weak self] in
+            self?.reconcile()
+        }
         tourChanges = model.$flow
             .receive(on: RunLoop.main)
-            .sink { [weak self, weak hud] _ in
-                if let hud {
-                    self?.placeTour(beside: hud)
-                }
+            .sink { [weak self] _ in
+                self?.reconcile()
             }
-        hudMoves = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: hud, queue: .main) { [weak self, weak hud] _ in
+        noteChanges = controller?.commentBox.$pending
+            .map { $0 != nil }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.reconcile()
+            }
+        hudMoves = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: hud, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                if let hud {
-                    self?.placeTour(beside: hud)
+                self?.reconcile()
+            }
+        }
+        reconcile()
+    }
+
+    private var placedStackHeight: CGFloat = 0
+    private var placedStep: Int?
+    private var shrinkWait: Task<Void, Never>?
+    private static let shrinkTime = Duration.milliseconds(300)
+
+    private func placeTour(beside hud: NSWindow) {
+        let stackHeight = lowerEdge
+        guard case .coachMark(let stepNumber, _) = machine.phase, let screen = controller?.hud.screen,
+              let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame, verifiedVisible: true)
+        else {
+            shrinkWait?.cancel()
+            shrinkWait = nil
+            placedStackHeight = stackHeight
+            placedStep = nil
+            panel?.orderOut(nil)
+            pulse?.orderOut(nil)
+            return
+        }
+        let targetPulse = clickPoint(hudFrame: hud.frame)
+        if targetPulse == nil {
+            pulse?.orderOut(nil)
+        }
+        // Only delay sliding up when the same step stays on screen while a bar fades out;
+        // a step change updates immediately so the previous step's card is never stale.
+        if placedStep == stepNumber, stackHeight < placedStackHeight - 0.5 {
+            if shrinkWait == nil {
+                shrinkWait = Task { [weak self, weak hud] in
+                    try? await Task.sleep(for: Self.shrinkTime)
+                    guard let self, let hud, !Task.isCancelled else {
+                        return
+                    }
+                    self.shrinkWait = nil
+                    self.placedStackHeight = self.lowerEdge
+                    self.placeTour(beside: hud)
                 }
             }
+            return
+        }
+        shrinkWait?.cancel()
+        shrinkWait = nil
+        placedStackHeight = stackHeight
+        placedStep = stepNumber
+        let tourPanel = panel ?? {
+            let made = TourPanel()
+            panel = made
+            return made
+        }()
+        tourPanel.show(coachMark.view, frame: coachMark.frame, cardFrame: coachMark.placement.frame, below: hud)
+        if tourPanel.containsChrome(NSEvent.mouseLocation) {
+            controller?.mouseMoved(to: NSEvent.mouseLocation.flipped)
+        }
+        if let point = targetPulse {
+            let pulsePanel = pulse ?? {
+                let made = PulsePanel()
+                pulse = made
+                return made
+            }()
+            pulsePanel.show(at: point)
         }
     }
 
-    private func placeTour(beside hud: NSWindow) {
-        guard let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
-            panel.orderOut(nil)
-            return
+    /// Pulses the Record start/pause button while ready, or Copy when notes are ready to send.
+    private func clickPoint(hudFrame: NSRect) -> NSPoint? {
+        guard let step = model.flow.step?.step, let anchor = Anchor(rawValue: step.anchor) else {
+            return nil
         }
-        panel.show(coachMark.view, frame: coachMark.frame)
+        let target: Anchor?
+        switch anchor {
+        case .record where controller?.recording == .ready:
+            target = .recordStart
+        case .send where controller?.canSend == true:
+            target = .send
+        default:
+            target = nil
+        }
+        guard let target, let control = anchors.frames[target.rawValue] else {
+            return nil
+        }
+        let onScreen = HUDPanel.screenRect(ofContent: control, inWindow: hudFrame)
+        return NSPoint(x: onScreen.maxX - 6, y: onScreen.maxY - 6)
     }
 
     /// A coach mark placed beside the HUD.
     struct PlacedCoachMark {
-        /// Where the coach mark is and where its arrow points.
         let placement: CoachMarkPlacement
-        /// The coach mark with room for its shadow around it.
         let view: AnyView
-        /// The view's frame.
         let frame: NSRect
     }
 
-    /// The coach mark of the tour's step on show. `hudFrame` is the frame of the HUD's window
-    /// and `bounds` where the coach mark must stay, both in one space whose y grows upward.
-    /// Nil when no step is on show.
-    func coachMark(hudFrame: NSRect, bounds: NSRect) -> PlacedCoachMark? {
-        guard let (shown, number, count) = model.flow.step, let labels = model.labels, let target = target(of: shown, hudFrame: hudFrame) else {
+    /// Places the active tour step's coach mark relative to `hudFrame` within `bounds`.
+    func coachMark(hudFrame: NSRect, bounds: NSRect, verifiedVisible: Bool = false) -> PlacedCoachMark? {
+        guard let (shown, number, count) = model.flow.step, let labels = model.labels,
+              let target = target(of: shown, hudFrame: hudFrame, verifiedVisible: verifiedVisible)
+        else {
             return nil
         }
-        let step = shown.filled(with: values)
+        let values = values
+        let keys = keyNames
         let model = self.model
         func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
-            CoachMark(step: step, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
+            CoachMark(step: shown, values: values, keys: keys, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
                 model.send(.skip)
+            } onBack: {
+                model.send(.back)
             } onNext: {
                 model.send(.next)
             }
         }
 
-        let size = NSHostingView(rootView: view(CoachMarkShape.Arrow(edge: .top, x: 0))).fittingSize
+        let key = SizeKey(step: shown, number: number, count: count, values: values, keys: keys)
+        let size: CGSize
+        if let cached = cachedSize, cached.key == key {
+            size = cached.size
+        } else {
+            size = NSHostingView(rootView: view(CoachMarkShape.Arrow(edge: .top, x: 0))).fittingSize
+            cachedSize = (key, size)
+        }
         let placement = CoachMarkPlacement(size: size, pointingAt: target, in: bounds)
-        // The shadow has room on every side but the arrow's, where the panel would cover the
-        // HUD and take its clicks.
         let shadow = Self.shadowRoom
         let isBelowHUD = placement.arrow.edge == .top
         let frame = NSRect(
-            x: placement.frame.minX - shadow, y: placement.frame.minY - (isBelowHUD ? shadow : 0),
-            width: placement.frame.width + 2 * shadow, height: placement.frame.height + shadow
+            x: placement.frame.minX - shadow, y: placement.frame.minY - shadow,
+            width: placement.frame.width + 2 * shadow, height: placement.frame.height + (isBelowHUD ? shadow : 2 * shadow)
         )
-        let padded = view(placement.arrow).padding([.horizontal, isBelowHUD ? .bottom : .top], shadow)
+        let padded = view(placement.arrow).padding(isBelowHUD ? [.horizontal, .bottom] : .all, shadow)
         return PlacedCoachMark(placement: placement, view: AnyView(padded), frame: frame)
     }
 
     private static let shadowRoom: CGFloat = 32
 
-    /// What a step's coach mark points at: its control from side to side, on the pill from
-    /// top to bottom, so the arrow touches the pill's edge. A control that is not laid out
-    /// gives the pill.
-    private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
+    /// The name of the HUD's stack: the pill and all that shows under it. No step's anchor.
+    static let stackAnchor = "hudStack"
+
+    private var lowerEdge: CGFloat {
+        anchors.frames[Self.stackAnchor]?.maxY ?? 0
+    }
+
+    private func target(of step: TourStep, hudFrame: NSRect, verifiedVisible: Bool) -> NSRect? {
+        if !verifiedVisible {
+            guard case .coachMark = HUDTourMachine.presentation(flow: model.flow, snapshot: snapshot()) else {
+                return nil
+            }
+        }
         guard let pill = anchors.frames[Anchor.hud.rawValue] else {
             return nil
         }
+        let stack = anchors.frames[Self.stackAnchor] ?? pill
         let control = anchors.frames[step.anchor] ?? pill
-        let content = CGRect(x: control.minX, y: pill.minY, width: control.width, height: pill.height)
+        let content = CGRect(x: control.minX, y: stack.minY, width: control.width, height: stack.maxY - stack.minY)
         return HUDPanel.screenRect(ofContent: content, inWindow: hudFrame)
     }
 
-    /// The HUD's own surfaces and buttons, for the onboarding's views.
     static let chrome = OnboardingChrome(
         accent: .tildeBlue,
         bar: { content in
@@ -201,14 +445,184 @@ final class HUDOnboarding {
         },
         button: { button, action in
             AnyView(HUDButton(image: button.symbol.map { Image(systemName: $0) }, title: button.title, isActive: button.isPrimary, help: button.help, action: action))
+        },
+        key: { key in
+            AnyView(KeyHint(key: key))
         }
     )
 }
 
+/// Explicit state machine governing tour visibility, mode synchronization, and end timer.
+struct HUDTourMachine: Equatable {
+    enum Mode: Equatable {
+        case noMode, annotate, record, draw
+    }
+
+    enum Phase: Equatable {
+        case idle
+        case waiting(step: Int, anchor: String)
+        case coachMark(step: Int, anchor: String)
+        case ended
+    }
+
+    struct Snapshot: Equatable {
+        var sessionOpen: Bool
+        var mode: Mode
+        var isInactive: Bool
+        var isPausedForOtherApp: Bool
+        var hasOpenComment: Bool
+        var commentHasText: Bool
+        var hasOpenPreview: Bool
+        var hasQuestion: Bool
+        var hasRoomForOnboarding: Bool
+        var canSwitchMode: Bool
+    }
+
+    enum Effect: Equatable {
+        case sendOnboarding(OnboardingFlow.Event)
+        case dispatchSession(SessionFlow.Event)
+        case startEndTimer
+        case cancelEndTimer
+    }
+
+    private(set) var phase: Phase = .idle
+    private(set) var preparedStep: Int?
+    private var lastSnapshot: Snapshot?
+    /// Mode transition requested by the tour itself, so it is not misread as a user action.
+    private var requestedMode: Mode?
+
+    static func isHiddenForPause(step: TourStep, snapshot: Snapshot) -> Bool {
+        if snapshot.isInactive {
+            return step.advance != HUDOnboarding.Action.sessionActive.rawValue
+        }
+        return snapshot.isPausedForOtherApp
+    }
+
+    /// Pure presentation state for a given `OnboardingFlow` and session `Snapshot`.
+    static func presentation(flow: OnboardingFlow, snapshot: Snapshot) -> Phase {
+        guard snapshot.sessionOpen, let (step, number, _) = flow.step else {
+            return .idle
+        }
+        if step.isEnd {
+            return .ended
+        }
+        if isHiddenForPause(step: step, snapshot: snapshot) || snapshot.hasOpenPreview || snapshot.hasOpenComment || snapshot.hasQuestion {
+            return .waiting(step: number, anchor: step.anchor)
+        }
+        if !flow.isWelcome, !snapshot.hasRoomForOnboarding {
+            return .waiting(step: number, anchor: step.anchor)
+        }
+        guard HUDOnboarding.Anchor(rawValue: step.anchor) != nil else {
+            return .waiting(step: number, anchor: step.anchor)
+        }
+        return .coachMark(step: number, anchor: step.anchor)
+    }
+
+    mutating func reconcile(flow: OnboardingFlow, snapshot: Snapshot) -> [Effect] {
+        var effects: [Effect] = []
+
+        if flow.touring != nil, !snapshot.sessionOpen {
+            if phase == .ended {
+                effects.append(.cancelEndTimer)
+            }
+            phase = .idle
+            preparedStep = nil
+            requestedMode = nil
+            lastSnapshot = snapshot
+            effects.append(.sendOnboarding(.interrupt))
+            return effects
+        }
+
+        guard let (step, number, _) = flow.step else {
+            if phase == .ended {
+                effects.append(.cancelEndTimer)
+            }
+            phase = .idle
+            preparedStep = nil
+            requestedMode = nil
+            lastSnapshot = snapshot
+            return effects
+        }
+
+        let previous = lastSnapshot
+        lastSnapshot = snapshot
+        let wasRequested = requestedMode != nil && snapshot.mode == requestedMode
+        if wasRequested {
+            requestedMode = nil
+        }
+
+        // User-driven session and mode changes advance the current step.
+        if let previous, preparedStep == number {
+            if snapshot.isInactive != previous.isInactive {
+                let action: HUDOnboarding.Action = snapshot.isInactive ? .sessionInactive : .sessionActive
+                effects.append(.sendOnboarding(.did(action.rawValue)))
+            }
+            if snapshot.mode != previous.mode, !wasRequested {
+                let anchor = HUDOnboarding.Anchor(rawValue: step.anchor)
+                switch (anchor, snapshot.mode) {
+                case (.annotate, .record), (.record, .draw):
+                    effects.append(.sendOnboarding(.next))
+                case (.draw, .noMode) where previous.mode == .draw:
+                    effects.append(.sendOnboarding(.next))
+                default:
+                    break
+                }
+            }
+            if !effects.isEmpty {
+                phase = Self.presentation(flow: flow, snapshot: snapshot)
+                return effects
+            }
+        }
+
+        // Prepare HUD state when entering a new step once mode switches are allowed.
+        if number != preparedStep, snapshot.canSwitchMode {
+            let wasEnded = phase == .ended
+            preparedStep = number
+            requestedMode = nil
+            if wasEnded, !step.isEnd {
+                effects.append(.cancelEndTimer)
+            }
+            if snapshot.hasOpenComment, !snapshot.commentHasText {
+                effects.append(.dispatchSession(.escape))
+            }
+            if step.isEnd {
+                phase = .ended
+                effects.append(.startEndTimer)
+                return effects
+            }
+            if snapshot.isInactive, step.advance != HUDOnboarding.Action.sessionActive.rawValue {
+                effects.append(.dispatchSession(.activate))
+            }
+            if let anchor = HUDOnboarding.Anchor(rawValue: step.anchor), !snapshot.isInactive || step.advance != HUDOnboarding.Action.sessionActive.rawValue {
+                switch anchor {
+                case .annotate where snapshot.mode != .annotate:
+                    requestedMode = .annotate
+                    effects.append(.dispatchSession(.toggleAnnotating))
+                case .record where snapshot.mode != .record:
+                    requestedMode = .record
+                    effects.append(.dispatchSession(.toggleRecordingMode))
+                case .draw where snapshot.mode != .draw:
+                    requestedMode = .draw
+                    effects.append(.dispatchSession(.startDrawing))
+                case .hud where snapshot.mode == .draw:
+                    requestedMode = .noMode
+                    effects.append(.dispatchSession(.finishDrawing))
+                case .hud where snapshot.mode == .record:
+                    requestedMode = .noMode
+                    effects.append(.dispatchSession(.toggleRecordingMode))
+                default:
+                    break
+                }
+            }
+        }
+
+        phase = Self.presentation(flow: flow, snapshot: snapshot)
+        return effects
+    }
+}
+
 extension AnnotationController {
-    /// The HUD is at its root: the floating pill on screen with a session that has no mode
-    /// on, and nothing else on show in the pill or under it. Only then does the onboarding
-    /// show, so that it never stacks with a bar, a note, a question, a list or a picker.
+    /// True when the floating HUD is on screen with no active mode, confirmation, notice, or list.
     var hasRoomForOnboarding: Bool {
         guard case .open(let open) = mode, hud.isShown, !hud.isInBrowser else {
             return false
@@ -222,28 +636,22 @@ extension AnnotationController {
     }
 }
 
-/// The offer of a release's tour, under the HUD while it has room for it.
+/// The offer of a release's tour under the HUD, and the brief end chip when a tour finishes.
 struct HUDReleaseChip: View {
     @ObservedObject private var model: Onboarding
-    /// `AnnotationController.hasRoomForOnboarding`, which the HUD gives: it sees every change
-    /// that takes the room.
+    private let onboarding: HUDOnboarding
     let hasRoom: Bool
-
-    /// The offer is out of the pill. It comes out a moment after the HUD has room for it, so
-    /// that the HUD opens first; a HUD that starts with room shows it at once.
     @State private var isOut: Bool
 
     init(onboarding: HUDOnboarding, hasRoom: Bool) {
         model = onboarding.model
+        self.onboarding = onboarding
         self.hasRoom = hasRoom
         _isOut = State(initialValue: hasRoom)
     }
 
-    /// How the offer goes, as the other bars under the HUD.
     static let motion = Animation.spring(duration: 0.28)
-    /// How the offer comes out of the pill: it drops and grows from the pill's lower edge.
     static let arrival = Animation.spring(duration: 0.4, bounce: 0.35)
-    /// The time the HUD has to open before the offer comes out.
     static let wait = Duration.milliseconds(150)
 
     private static let fromThePill = AnyTransition.modifier(
@@ -252,15 +660,19 @@ struct HUDReleaseChip: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if isOut, let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
-                ReleaseChip(release: offer, labels: labels, chrome: HUDOnboarding.chrome) {
-                    withAnimation(Self.motion) { model.send(.takeTour) }
+            if let title = onboarding.endTitle {
+                TourEndChip(title: title, chrome: HUDOnboarding.chrome)
+                    .transition(.asymmetric(insertion: Self.fromThePill, removal: .scale(scale: 0.5, anchor: .top).combined(with: .opacity)))
+            } else if isOut, let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
+                ReleaseChip(release: offer, isWelcome: model.flow.isWelcome, labels: labels, chrome: HUDOnboarding.chrome) {
+                    withAnimation(Self.motion) { onboarding.takeTour() }
                 } onDismiss: {
                     withAnimation(Self.motion) { model.send(.dismiss) }
                 }
                 .transition(.asymmetric(insertion: Self.fromThePill, removal: .scale(scale: 0.5, anchor: .top).combined(with: .opacity)))
             }
         }
+        .animation(Self.arrival, value: model.flow.end != nil)
         .task(id: hasRoom) {
             guard hasRoom else {
                 isOut = false
@@ -277,8 +689,6 @@ struct HUDReleaseChip: View {
     }
 }
 
-/// The offer on its way out of the pill above it: small and behind the pill's edge at 0, in
-/// its place at 1.
 private struct OutOfThePill: ViewModifier {
     let progress: CGFloat
 
@@ -291,23 +701,19 @@ private struct OutOfThePill: ViewModifier {
 }
 
 extension View {
-    /// Names a control of the HUD that a tour's step can point at.
     func onboardingAnchor(_ anchor: HUDOnboarding.Anchor) -> some View {
         onboardingAnchor(anchor.rawValue)
     }
 
-    /// Records the frames of the HUD's named controls under this view.
     func onboardingAnchors(of onboarding: HUDOnboarding) -> some View {
         onboardingAnchors(onboarding.anchors)
     }
 }
 
-/// The panel of a tour's coach mark. As every panel of the session, it leaves the screen
-/// while the session is inactive.
-/// No `FloatingPanel`, as the HUD is none: a step that is about the inactive session stays
-/// on screen, and in use, while the session is inactive.
-private final class TourPanel: NSPanel {
+/// Borderless non-activating panel for a tour coach mark. Orders below the HUD so tooltips stay above it.
+private final class TourPanel: NSPanel, TildeChromeWindow {
     private let hosting = FirstMouseHostingView(rootView: AnyView(EmptyView()))
+    private var cardFrame: NSRect = .zero
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -317,15 +723,54 @@ private final class TourPanel: NSPanel {
         isOpaque = false
         hasShadow = false
         isReleasedWhenClosed = false
-        // Its buttons leave the keyboard where it is.
         becomesKeyOnlyIfNeeded = true
         hosting.sizingOptions = []
         contentView = hosting
     }
 
-    func show(_ view: AnyView, frame: NSRect) {
+    func containsChrome(_ point: NSPoint) -> Bool {
+        cardFrame.contains(point)
+    }
+
+    func show(_ view: AnyView, frame: NSRect, cardFrame: NSRect, below reference: NSWindow? = nil) {
+        self.cardFrame = cardFrame
         hosting.rootView = view
         setFrame(frame, display: true)
+        if let reference, reference.isVisible, reference.windowNumber > 0 {
+            order(.below, relativeTo: reference.windowNumber)
+        } else {
+            orderFrontRegardless()
+        }
+    }
+
+    override func orderOut(_ sender: Any?) {
+        cardFrame = .zero
+        super.orderOut(sender)
+    }
+}
+
+/// Click-through green ring pulsing over the active tour step's click target.
+private final class PulsePanel: NSPanel {
+    private static let dot: CGFloat = 10
+    private static let side = (dot * SonarDot.reach).rounded(.up) + 4
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        level = .screenSaver
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        isReleasedWhenClosed = false
+        ignoresMouseEvents = true
+        contentView = NSHostingView(rootView: SonarDot(color: .green, size: Self.dot).frame(maxWidth: .infinity, maxHeight: .infinity))
+    }
+
+    func show(at point: NSPoint) {
+        let frame = NSRect(x: point.x - Self.side / 2, y: point.y - Self.side / 2, width: Self.side, height: Self.side)
+        if frame != self.frame {
+            setFrame(frame, display: true)
+        }
         orderFrontRegardless()
     }
 }

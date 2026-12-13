@@ -5,6 +5,14 @@ import Carbon.HIToolbox
 /// only closes the notes list starts no note or drawing.
 protocol AnnotationSurface: NSWindow {}
 
+/// A Tilde UI window whose interactive chrome is smaller than its full window frame (due to
+/// transparent shadow or layout room). Every other visible, mouse-interactive Tilde window
+/// except `AnnotationSurface` and Tilde Browser blocks annotation across its entire frame.
+@MainActor
+protocol TildeChromeWindow: NSWindow {
+    func containsChrome(_ point: NSPoint) -> Bool
+}
+
 /// Borderless panel that can take keyboard focus without activating other windows.
 ///
 /// While one of its text views has the keyboard, Tilde is the app in front, as with any text
@@ -27,7 +35,8 @@ class FloatingPanel: NSPanel {
     /// window of Tilde, and the app that was in front before does not come over it.
     static var staysInFront: (() -> Bool)?
 
-    /// False while the session is inactive: the user's app has the screen and the keyboard.
+    /// False while the session is inactive, or paused for another app in front: the user's
+    /// app has the screen and the keyboard.
     /// Each panel obeys this itself, so that nothing of the session, also nothing added
     /// later, can show, take the keyboard or take the mouse then. Only the HUD, which is no
     /// `FloatingPanel`, stays in use, to make the session active again.
@@ -36,7 +45,7 @@ class FloatingPanel: NSPanel {
             guard isSessionActive != oldValue else {
                 return
             }
-            for case let panel as FloatingPanel in NSApp.windows {
+            for case let panel as FloatingPanel in NSApp?.windows ?? [] {
                 panel.sessionActiveChanged()
             }
         }

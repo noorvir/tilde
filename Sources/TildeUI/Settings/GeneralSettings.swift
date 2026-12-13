@@ -24,12 +24,15 @@ struct GeneralSettings: View {
                 }
                 SettingsDivider()
                 PermissionRow(title: "Screen Recording", subtitle: "Screenshots of any app", isAllowed: permissions.screenRecording) {
-                    CGRequestScreenCaptureAccess()
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+                    Permission.screenRecording.request()
                 }
                 SettingsDivider()
                 PermissionRow(title: "Accessibility", subtitle: "Element details in native apps", isAllowed: permissions.accessibility) {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                    Permission.accessibility.openSettings()
+                }
+                SettingsDivider()
+                SettingsRow(title: "Setup", subtitle: "Permissions, agents and the first session") {
+                    Button("Open", action: model.onOpenSetup)
                 }
             }
 
@@ -327,7 +330,7 @@ private struct ImportSheet: View {
         guard response == .OK else {
             return
         }
-        browsers = BrowserCookies.browsers()
+        browsers = CookieBrowser.installed()
         let now = browsers.first { $0.id == item.id }
         if now?.needsAccess == true {
             needFullDiskAccess.insert(item.id)
@@ -358,11 +361,11 @@ private struct ImportSheet: View {
             defer { importing = nil }
             do {
                 let read = await Task.detached { Result { try BrowserCookies.cookies(of: profile) } }.value
+                try Task.checkCancellation()
                 // The Keychain's question is another app's window, and macOS may bring a third
                 // app forward after it: Tilde's windows come in front again.
                 NSApp.activate(ignoringOtherApps: true)
                 let result = try read.get()
-                try Task.checkCancellation()
                 await browser.add(result.cookies)
                 await spinner.waitForMinimum()
                 let time = Date().formatted(date: .abbreviated, time: .shortened)
@@ -371,7 +374,7 @@ private struct ImportSheet: View {
                 return
             } catch where BrowserCookies.isPermissionDenied(error) {
                 // The row now shows what the browser needs, with its Allow button.
-                browsers = BrowserCookies.browsers()
+                browsers = CookieBrowser.installed()
                 choose(browsers.first { $0.id == selected?.id })
                 self.error = "macOS did not let Tilde read \(profile.browser)'s logins. Allow it in the browser's row."
             } catch {

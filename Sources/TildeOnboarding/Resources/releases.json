@@ -1,14 +1,78 @@
 {
   "labels": {
     "offer": "New in {version}",
+    "welcome": "Welcome to Tilde",
     "takeTour": "Take the tour",
     "dismiss": "Dismiss",
     "progress": "{number} of {count}",
     "skip": "Skip",
+    "back": "Back",
     "next": "Next",
     "done": "Done"
   },
+  "welcome": {
+    "steps": [
+      {
+        "anchor": "annotate",
+        "title": "Annotate {annotateShortcut}",
+        "text": "Click any element or drag a region to leave a note.",
+        "advance": "noteSaved"
+      },
+      {
+        "anchor": "record",
+        "title": "Record {recordShortcut}",
+        "text": "Pick a display or window and press {clipShortcut} to start and pause recording.",
+        "advance": "clipSaved"
+      },
+      {
+        "anchor": "draw",
+        "title": "Draw {drawShortcut}",
+        "text": "Sketch directly on the screen and press {returnKey} to add a note.",
+        "advance": "noteSaved"
+      },
+      {
+        "anchor": "hud",
+        "title": "Use your apps {startShortcut}",
+        "text": "Pause Tilde so clicks and keys go to your apps. Press {startShortcut} again to come back.",
+        "advance": "sessionActive"
+      },
+      {
+        "anchor": "send",
+        "title": "{sendAction} {sendKey}",
+        "text": "{sendDetail}",
+        "advance": "reportSent"
+      },
+      {
+        "anchor": "hud",
+        "title": "You're all set",
+        "end": true
+      }
+    ]
+  },
   "releases": [
+    {
+      "version": "0.3.12",
+      "date": "2026-12-13",
+      "changes": [
+        {
+          "title": "First-run setup and walkthrough",
+          "text": "New installs open a setup checklist for permissions and agents, followed by a short tour of Annotate, Record, Draw, Inactive mode, and Copy."
+        },
+        {
+          "title": "Standalone HUD over Tilde Browser",
+          "text": "The HUD floats above a lighter Tilde Browser window that keeps your tabs and hides with {startShortcut}. Login import now asks for your browser's folder instead of Full Disk Access."
+        }
+      ],
+      "improvements": [
+        "Recording mode starts ready on the current display with a blue screen border instead of opening the source dropdown.",
+        "The browser opens on the display and Space of the HUD and remembers its window position."
+      ],
+      "fixes": [
+        "Hover highlights and annotation clicks no longer pass through Tilde's own windows and panels.",
+        "Panels hide when another app is in front of Tilde Browser.",
+        "The browser stays in front when opened while a comment is open and closes with its session."
+      ]
+    },
     {
       "version": "0.3.11",
       "date": "2026-12-09",

@@ -21,15 +21,18 @@ public struct OnboardingChrome {
     /// A card of the coach mark's shape around its content.
     let card: (CoachMarkShape, AnyView) -> AnyView
     let button: (Button, @escaping () -> Void) -> AnyView
+    /// A key or a shortcut, as the app shows keys.
+    let key: (String) -> AnyView
 
     public init(
         accent: Color, bar: @escaping (AnyView) -> AnyView, card: @escaping (CoachMarkShape, AnyView) -> AnyView,
-        button: @escaping (Button, @escaping () -> Void) -> AnyView
+        button: @escaping (Button, @escaping () -> Void) -> AnyView, key: @escaping (String) -> AnyView = { AnyView(Text($0)) }
     ) {
         self.accent = accent
         self.bar = bar
         self.card = card
         self.button = button
+        self.key = key
     }
 
     func button(_ title: String? = nil, symbol: String? = nil, help: String, isPrimary: Bool = false, action: @escaping () -> Void) -> AnyView {

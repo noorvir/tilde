@@ -9,6 +9,13 @@ enum ScreenCapture {
         CGPreflightScreenCaptureAccess()
     }
 
+    /// Whether Screen Recording is on for Tilde in System Settings now. `isAllowed` stays
+    /// false until the next start of Tilde; ScreenCaptureKit follows the switch. Can show
+    /// the question of macOS when Tilde has not asked for the permission yet.
+    static func isSwitchedOn() async -> Bool {
+        (try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)) != nil
+    }
+
     /// A filter of the display that `frame`, a window's frame in Quartz coordinates, is most
     /// on, which shows only the windows of that window's app; and the display's frame, which a
     /// capture's `sourceRect` is relative to. Nil when the window is on no display.

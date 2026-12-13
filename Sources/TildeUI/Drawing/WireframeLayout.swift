@@ -14,6 +14,9 @@ enum WireframeLayout {
     /// Reads the layout at a Quartz point in the app `pid`. It asks the app, so it runs off
     /// the main thread.
     static func lines(at point: CGPoint, pid: pid_t) -> Lines {
+        guard pid != ProcessInfo.processInfo.processIdentifier else {
+            return Lines()
+        }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.2)
         var hit: AXUIElement?

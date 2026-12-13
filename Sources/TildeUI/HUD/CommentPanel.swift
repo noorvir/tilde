@@ -10,7 +10,7 @@ final class CommentPanel {
 
     init(controller: AnnotationController) {
         self.controller = controller
-        window = FloatingPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        window = CommentCardPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         window.level = .screenSaver
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         window.backgroundColor = .clear
@@ -54,11 +54,11 @@ final class CommentPanel {
         let screen = NSScreen.screens.first { $0.frame.contains(anchor) } ?? NSScreen.screens[0]
         let visible = screen.visibleFrame
 
-        var origin = NSPoint(x: anchor.x + 2, y: anchor.y - size.height + 30)
-        if origin.x + size.width > visible.maxX {
-            // The panel has 18 pt of transparent padding; align its card with the target's right edge.
+        let shadow = CommentView.shadowRoom
+        var origin = NSPoint(x: anchor.x + 20 - shadow, y: anchor.y - size.height + 12 + shadow)
+        if origin.x + size.width - shadow > visible.maxX {
             let bottom = target.flipped.minY
-            origin = NSPoint(x: anchor.x - size.width + 18, y: bottom - size.height + 12)
+            origin = NSPoint(x: anchor.x - size.width + shadow, y: bottom - size.height - 6 + shadow)
         }
         origin.x = min(max(origin.x, visible.minX), visible.maxX - size.width)
         origin.y = min(max(origin.y, visible.minY), visible.maxY - size.height)
@@ -84,6 +84,12 @@ final class CommentPanel {
     func close() {
         window.orderOut(nil)
         window.contentView = nil
+    }
+}
+
+private final class CommentCardPanel: FloatingPanel, TildeChromeWindow {
+    func containsChrome(_ point: NSPoint) -> Bool {
+        frame.insetBy(dx: CommentView.shadowRoom, dy: CommentView.shadowRoom).contains(point)
     }
 }
 
@@ -248,6 +254,9 @@ private final class FocusedTextView: NSTextView {
 }
 
 struct CommentView: View {
+    /// Clear room around the card for its shadow (`radius: 14, y: 4`).
+    static let shadowRoom: CGFloat = 32
+
     /// The flow, for the question on the box and whether notes can change.
     @ObservedObject var controller: AnnotationController
     @ObservedObject private var commentBox: CommentBox
@@ -333,7 +342,7 @@ struct CommentView: View {
         .padding(.vertical, 11)
         .frame(width: 320)
         .hudCard()
-        .padding(18)
+        .padding(Self.shadowRoom)
         .environment(\.colorScheme, .dark)
         .onExitCommand { controller.escapePressed() }
     }

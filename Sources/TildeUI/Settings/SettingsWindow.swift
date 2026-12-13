@@ -144,6 +144,8 @@ final class SettingsModel: ObservableObject {
     let version: String
     let onResult: (InstallResult) -> Void
     let onResetHUD: () -> Void
+    /// Opens the checklist of a new install.
+    let onOpenSetup: () -> Void
     /// The installed browsers whose logins Tilde's browser can import.
     let cookieBrowsers: () -> [CookieBrowser]
     /// Whether macOS allows Tilde to record the screen and to use Accessibility.
@@ -151,7 +153,7 @@ final class SettingsModel: ObservableObject {
 
     init(
         setup: AgentSetup, wireframes: WireframeSwitch, shortcuts: ShortcutStore, browser: BrowserController, history: HistoryModel, server: ServerState, updates: Updates, version: String,
-        onResult: @escaping (InstallResult) -> Void = { _ in }, onResetHUD: @escaping () -> Void = {},
+        onResult: @escaping (InstallResult) -> Void = { _ in }, onResetHUD: @escaping () -> Void = {}, onOpenSetup: @escaping () -> Void = {},
         cookieBrowsers: @escaping () -> [CookieBrowser] = CookieBrowser.installed,
         permissions: @escaping () -> (screenRecording: Bool, accessibility: Bool) = { (ScreenCapture.isAllowed, AXIsProcessTrusted()) },
         wireframePreviews: WireframePreviews? = nil
@@ -166,6 +168,7 @@ final class SettingsModel: ObservableObject {
         self.version = version
         self.onResult = onResult
         self.onResetHUD = onResetHUD
+        self.onOpenSetup = onOpenSetup
         self.permissions = permissions
         self.cookieBrowsers = cookieBrowsers
         self.wireframePreviews = wireframePreviews ?? WireframePreviews()

@@ -19,12 +19,17 @@ struct OnboardingTests {
     }
 
     private static let labels = OnboardingContent.Labels(
-        offer: "New in {version}", takeTour: "Take the tour", dismiss: "Dismiss", progress: "{number} of {count}", skip: "Skip", next: "Next", done: "Done"
+        offer: "New in {version}", welcome: "Welcome", takeTour: "Take the tour", dismiss: "Dismiss", progress: "{number} of {count}", skip: "Skip", back: "Back", next: "Next", done: "Done"
     )
     private static let anchors: Set = ["control1", "control2", "control3"]
 
-    private func onboarding(_ version: String, isNewInstall: Bool = false) -> Onboarding {
-        let content = OnboardingContent(labels: Self.labels, releases: releases)
+    private static let welcome = OnboardingContent.Welcome(steps: [
+        TourStep(anchor: "control1", title: "Welcome 1", text: "Text 1."),
+        TourStep(anchor: "control2", title: "Welcome 2", text: "Text 2."),
+    ])
+
+    private func onboarding(_ version: String, isNewInstall: Bool = false, welcome: OnboardingContent.Welcome? = nil) -> Onboarding {
+        let content = OnboardingContent(labels: Self.labels, releases: releases, welcome: welcome)
         return Onboarding(version: version, isNewInstall: isNewInstall, anchors: Self.anchors, content: content, defaults: defaults)
     }
 
@@ -55,6 +60,54 @@ struct OnboardingTests {
         // The next release is new to this user.
         #expect(onboarding("0.3.11").flow.phase == .idle)
         #expect(onboarding("0.4.0").flow.phase == .offered(releases[1]))
+    }
+
+    // MARK: - The walkthrough of a new install
+
+    /// A new install is offered the walkthrough, by its own name. Its end is kept, and it
+    /// leaves no release in the history.
+    @Test func aNewInstallGetsTheWalkthroughOneTime() throws {
+        let first = onboarding("0.3.11", isNewInstall: true, welcome: Self.welcome)
+        #expect(first.flow.isWelcome)
+        let offer = try #require(first.flow.offer(mayShow: true))
+        #expect(first.labels?.offer(of: offer, isWelcome: true) == "Welcome")
+
+        first.send(.takeTour)
+        #expect(first.flow.step?.step.title == "Welcome 1")
+        #expect(first.flow.step?.count == 2)
+        first.send(.next)
+        first.send(.next)
+        #expect(first.flow.phase == .idle)
+        #expect(first.flow.offer(mayShow: true) == nil)
+        #expect(SeenReleases(defaults: defaults).entries.map(\.reason) == [.installed])
+
+        #expect(onboarding("0.3.11", welcome: Self.welcome).flow.phase == .idle)
+        // The next release is offered as to every user.
+        #expect(onboarding("0.4.0", welcome: Self.welcome).flow.offer(mayShow: true) == releases[1])
+    }
+
+    /// A walkthrough that did not end waits again: after a session that closed in it, and
+    /// after a new launch, when the user is no new install by the saved mode.
+    @Test func aWalkthroughThatDidNotEndComesBack() {
+        let first = onboarding("0.3.11", isNewInstall: true, welcome: Self.welcome)
+        first.send(.takeTour)
+        first.send(.interrupt)
+        #expect(first.flow.offer(mayShow: true) != nil)
+
+        let second = onboarding("0.3.11", welcome: Self.welcome)
+        #expect(second.flow.isWelcome && second.flow.offer(mayShow: true) != nil)
+        second.send(.takeTour)
+        second.send(.skip)
+        #expect(onboarding("0.3.11", welcome: Self.welcome).flow.phase == .idle)
+    }
+
+    @Test func aUserFromBeforeTheWalkthroughGetsNone() {
+        #expect(onboarding("0.4.0", welcome: Self.welcome).flow.phase == .offered(releases[1]))
+    }
+
+    @Test func aWalkthroughWithAStepForAnUnknownControlIsLeftOut() {
+        let welcome = OnboardingContent.Welcome(steps: [TourStep(anchor: "other", title: "Title", text: "Text.")])
+        #expect(onboarding("0.3.11", isNewInstall: true, welcome: welcome).flow.phase == .idle)
     }
 
     // MARK: - When the offer shows
@@ -89,6 +142,46 @@ struct OnboardingTests {
         onboarding.send(.next)
         #expect(onboarding.flow.phase == .idle)
         #expect(SeenReleases(defaults: defaults).entries.map(\.reason) == [.toured])
+    }
+
+    @Test func backGoesToTheStepBeforeAndDoesNothingAtTheFirst() {
+        var flow = OnboardingFlow(offering: releases[0])
+        _ = flow.handle(.takeTour)
+        _ = flow.handle(.back)
+        #expect(flow.phase == .touring(releases[0], step: 0))
+        _ = flow.handle(.next)
+        _ = flow.handle(.next)
+        _ = flow.handle(.back)
+        #expect(flow.phase == .touring(releases[0], step: 1))
+    }
+
+    /// The end has no number, and the steps before it do not count it.
+    @Test func theEndIsNotCounted() {
+        let steps = [TourStep(anchor: "a", title: "b", text: "c"), TourStep(anchor: "a", title: "b", text: "c", isEnd: true)]
+        var flow = OnboardingFlow(offering: Release(version: ReleaseVersion("1.0")!, steps: steps))
+        _ = flow.handle(.takeTour)
+        #expect(flow.step?.count == 1)
+        #expect(flow.end == nil)
+        _ = flow.handle(.next)
+        #expect(flow.end != nil)
+        _ = flow.handle(.next)
+        #expect(flow.step == nil)
+    }
+
+    /// The user has done the tour at its end: an interruption there does not offer it again.
+    @Test func anInterruptionAtTheEndEndsTheTour() {
+        let steps = [TourStep(anchor: "a", title: "b", text: "c"), TourStep(anchor: "a", title: "b", text: "", isEnd: true)]
+        var flow = OnboardingFlow(offering: Release(version: ReleaseVersion("1.0")!, steps: steps))
+        _ = flow.handle(.takeTour)
+        _ = flow.handle(.next)
+        #expect(flow.handle(.interrupt)?.reason == .toured)
+        #expect(flow.phase == .idle)
+    }
+
+    /// A step needs no text.
+    @Test func aStepNeedsNoText() throws {
+        let step = try JSONDecoder().decode(TourStep.self, from: Data(#"{"anchor":"a","title":"b"}"#.utf8))
+        #expect(step.text.isEmpty)
     }
 
     @Test func skipEndsTheTourAtAnyStep() {
@@ -193,7 +286,7 @@ struct OnboardingTests {
     }
 
     @Test func aFileWithAMissingKeyOrAVersionThatIsNoneIsRefused() throws {
-        let labels = #""labels":{"offer":"New in {version}","takeTour":"a","dismiss":"b","progress":"{number} of {count}","skip":"c","next":"d","done":"e"}"#
+        let labels = #""labels":{"offer":"New in {version}","welcome":"w","takeTour":"a","dismiss":"b","progress":"{number} of {count}","skip":"c","back":"f","next":"d","done":"e"}"#
         func content(releases: String) throws -> OnboardingContent {
             try OnboardingContent(json: Data("{\(labels),\"releases\":\(releases)}".utf8))
         }
@@ -206,7 +299,7 @@ struct OnboardingTests {
         #expect(try content(releases: #"[{"version":"1.2","date":"2026-12-09","fixes":["Fix"]}]"#).releases[0].steps.isEmpty)
         #expect(Release(version: ReleaseVersion("1.2")!, date: "2026-12-09").dateText == "Dec 9, 2026")
         #expect(Release(version: ReleaseVersion("1.2")!, date: "soon").dateText == nil)
-        #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2","steps":[{"anchor":"hud","title":"Title"}]}]"#) }
+        #expect(throws: DecodingError.self) { try content(releases: #"[{"version":"1.2","steps":[{"anchor":"hud","text":"Text."}]}]"#) }
         #expect(throws: DecodingError.self) { try OnboardingContent(json: Data(#"{"releases":[]}"#.utf8)) }
     }
 
@@ -240,14 +333,18 @@ struct OnboardingTests {
         let labels = content.labels
         #expect(labels.offer(of: content.releases[0]).contains(content.releases[0].version.description))
         #expect(labels.progress(number: 7, count: 9).contains("7") && labels.progress(number: 7, count: 9).contains("9"))
-        var texts = [labels.offer(of: content.releases[0]), labels.takeTour, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.next, labels.done]
+        var texts = [labels.offer(of: content.releases[0]), labels.offer(of: content.releases[0], isWelcome: true), labels.takeTour, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.back, labels.next, labels.done]
         for release in content.releases {
             #expect(!(release.changes.isEmpty && release.improvements.isEmpty && release.fixes.isEmpty), "\(release.version)")
             #expect(release.dateText != nil, "\(release.version)")
             texts += release.changes.flatMap { [$0.title, $0.text] } + release.improvements + release.fixes
             #expect(release.changelog.map { $0.scheme == "https" && $0.host != nil } ?? true, "\(release.version)")
-            texts += release.steps.flatMap { [$0.anchor, $0.title, $0.text] }
+            texts += release.steps.flatMap { [$0.anchor, $0.title] + ($0.text.isEmpty ? [] : [$0.text]) }
         }
+        let welcome = try #require(content.welcome)
+        #expect((1...10).contains(welcome.steps.count))
+        // A step needs no text.
+        texts += welcome.steps.flatMap { [$0.anchor, $0.title] + ($0.text.isEmpty ? [] : [$0.text]) }
         for text in texts {
             #expect(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             #expect(!text.contains("…") && !text.contains("..."), "\(text)")
@@ -259,15 +356,21 @@ struct OnboardingTests {
     @Test func theBundledFileHasNoUnknownKeys() throws {
         let file = try #require(OnboardingContent.bundledFile)
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-        #expect(Set(json.keys) == ["labels", "releases"])
+        #expect(Set(json.keys) == ["labels", "releases", "welcome"])
+        let welcome = try #require(json["welcome"] as? [String: Any])
+        #expect(welcome["steps"] != nil)
+        #expect(Set(welcome.keys).isSubset(of: ["steps", "page"]))
+        for step in try #require(welcome["steps"] as? [[String: Any]]) {
+            #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits", "end"]), "\(step.keys)")
+        }
         let labels = try #require(json["labels"] as? [String: Any])
-        #expect(Set(labels.keys) == ["offer", "takeTour", "dismiss", "progress", "skip", "next", "done"])
+        #expect(Set(labels.keys) == ["offer", "welcome", "takeTour", "dismiss", "progress", "skip", "back", "next", "done"])
         for release in try #require(json["releases"] as? [[String: Any]]) {
-            #expect(Set(release.keys).isSubset(of: ["version", "date", "changelog", "changes", "improvements", "fixes", "steps"]), "\(release.keys)")
+            #expect(Set(release.keys).isSubset(of: ["version", "date", "changelog", "changes", "improvements", "fixes", "steps", "page"]), "\(release.keys)")
             // A changelog that is no URL would decode as none.
             #expect(release["changelog"] == nil || (release["changelog"] as? String).flatMap(URL.init(string:)) != nil)
             for step in release["steps"] as? [[String: Any]] ?? [] {
-                #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance"]), "\(step.keys)")
+                #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits", "end"]), "\(step.keys)")
             }
             for change in release["changes"] as? [[String: Any]] ?? [] {
                 #expect(Set(change.keys) == ["title", "text"], "\(change.keys)")

@@ -35,6 +35,7 @@ struct HUDRecordingBar: View {
                 controller.dispatch(.record)
             }
             .disabled(!controller.accepts(.record))
+            .onboardingAnchor(.recordStart)
 
             CameraButton(camera: controller.camera)
 

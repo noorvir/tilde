@@ -240,14 +240,23 @@ final class TildeApp {
         waitForExit(task)
     }
 
-    /// Fresh settings and sessions, as on a new Mac, with `defaults` set.
-    static func launched(defaults: [String: String] = [:]) async throws -> TildeApp {
+    /// Fresh settings and sessions, as on a new Mac, with `defaults` set. The checklist and
+    /// the walkthrough of a new install show only with `showsWelcome`: they would cover a
+    /// spec's targets.
+    static func launched(defaults: [String: String] = [:], showsWelcome: Bool = false) async throws -> TildeApp {
         // A macOS question, such as the screen capture one, would take the spec's clicks; the
         // specs never answer it.
         if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.UserNotificationCenter").isEmpty {
             throw UXFailure(description: "A macOS question is on the screen (UserNotificationCenter), such as the screen capture one: answer it, then run again")
         }
         resetSettings()
+        var defaults = defaults
+        if !showsWelcome {
+            // A user who has had a session, with Annotate on.
+            defaults["LastMode"] = defaults["LastMode"] ?? "annotating"
+            defaults["OnboardingWelcomePending"] = "NO"
+            defaults["SetupPending"] = "NO"
+        }
         for (key, value) in defaults {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")

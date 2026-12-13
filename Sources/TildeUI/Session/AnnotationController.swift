@@ -16,8 +16,10 @@ final class AnnotationController: ObservableObject {
     /// What the session on screen does; every change goes through `dispatch(_:)`.
     @Published private(set) var flow = SessionFlow(mode: .idle) {
         didSet {
-            // First: the panels follow it before any effect of the change runs.
-            FloatingPanel.isSessionActive = !isInactive
+            // First: the panels follow it before any effect of the change runs. In Tilde's
+            // browser a session is not inactive while another app is in front, only paused:
+            // its panels leave the screen then too, so none shows over the other app.
+            FloatingPanel.isSessionActive = !isInactive && !pauses.contains(.otherApp)
             updateOverlayInput()
             tracker.isPaused = !pauses.isEmpty
             camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
@@ -210,6 +212,9 @@ final class AnnotationController: ObservableObject {
     lazy var hud = HUDPlacement(browser: browser) { [unowned self] in HUDPanel(controller: self) }
     /// What is new in this release: the offer under the HUD and its tour.
     lazy var onboarding = HUDOnboarding(controller: self, defaults: defaults)
+    private var keepsActiveThroughDeactivation = false
+    private var deactivationObserver: NSObjectProtocol?
+    private var deactivationTimeout: Task<Void, Never>?
     lazy var overlays = OverlayStack(browser: browser) { [unowned self] frame, level, isWindowSized in
         OverlayWindow(frame: frame, level: level, isWindowSized: isWindowSized, controller: self)
     }
@@ -276,9 +281,43 @@ final class AnnotationController: ObservableObject {
         _ = onboarding
     }
 
+    /// A window of Tilde that closes as it starts a session, such as the setup checklist,
+    /// hands the app's front place to another app. The session stays active through that
+    /// one change, as a session that starts by the shortcut from another app is active.
+    func keepActiveThroughNextDeactivation() {
+        clearKeepActiveThroughDeactivation()
+        guard NSApp?.isActive == true else {
+            return
+        }
+        keepsActiveThroughDeactivation = true
+        deactivationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            // After the read of this same change, which is one turn later.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.clearKeepActiveThroughDeactivation()
+                }
+            }
+        }
+        deactivationTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else {
+                return
+            }
+            self?.clearKeepActiveThroughDeactivation()
+        }
+    }
+
+    private func clearKeepActiveThroughDeactivation() {
+        keepsActiveThroughDeactivation = false
+        deactivationObserver.map(NotificationCenter.default.removeObserver)
+        deactivationObserver = nil
+        deactivationTimeout?.cancel()
+        deactivationTimeout = nil
+    }
+
     /// Tells the flow when no window of Tilde has the keyboard and another app is in front.
     private func readKeyboardLeft() {
-        guard isOpen, !isInactive, NSApp.keyWindow == nil, !NSApp.isActive, !FloatingPanel.isHandingBack else {
+        guard isOpen, !isInactive, NSApp.keyWindow == nil, !NSApp.isActive, !FloatingPanel.isHandingBack, !keepsActiveThroughDeactivation else {
             return
         }
         dispatch(.keyboardLeft)
@@ -389,7 +428,7 @@ final class AnnotationController: ObservableObject {
         facts.wireframesOn = wireframes.isOn
         facts.toolIsDown = isToolDown
         facts.shapes = isDrawing && !isWireframe && drawing.panel.hasGroup ? max(1, countedShapes) : 0
-        facts.hasKeyboard = NSApp.keyWindow != nil
+        facts.hasKeyboard = NSApp?.keyWindow != nil
         facts.inBrowser = hud.isInBrowser
         return facts
     }
@@ -557,6 +596,7 @@ final class AnnotationController: ObservableObject {
         case .enterRecording:
             hover = nil
             scope.enterRecording()
+            takeKeyboard()
         case .exitRecording:
             clips.discard()
             scope.exitRecording()
@@ -591,9 +631,6 @@ final class AnnotationController: ObservableObject {
 
     /// Esc, and the picker's "Select on screen" and "All apps".
     func escapePressed() {
-        if onboarding.endTour() {
-            return
-        }
         if wireframe.bar.handle(.escape) {
             return
         }

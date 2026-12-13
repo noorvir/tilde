@@ -13,12 +13,12 @@ struct StartModeTests {
     /// A session starts in the mode that was on last, in annotation mode until one is saved.
     /// In Tilde's browser it starts with no mode, so the user can type an address first.
     @Test func aSessionStartsInTheModeThatWasOnLast() {
-        #expect(StartMode(saved: nil, inBrowser: false) == .annotating)
+        #expect(StartMode(saved: nil, inBrowser: false) == .noMode)
         #expect(StartMode(saved: "annotating", inBrowser: false) == .annotating)
         #expect(StartMode(saved: "none", inBrowser: false) == .noMode)
         #expect(StartMode(saved: "draw", inBrowser: false) == .draw)
         #expect(StartMode(saved: "wireframe", inBrowser: false) == .wireframe)
-        #expect(StartMode(saved: "recording", inBrowser: false) == .annotating)
+        #expect(StartMode(saved: "recording", inBrowser: false) == .noMode)
         for saved in [nil, "annotating", "none", "draw", "wireframe"] {
             #expect(StartMode(saved: saved, inBrowser: true) == .noMode)
         }

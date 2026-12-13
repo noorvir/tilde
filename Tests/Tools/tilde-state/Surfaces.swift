@@ -58,6 +58,20 @@ enum Surfaces {
             model.wireframes.set(state.wireframes ?? false)
             return try await hosted(SettingsView(model: model), size: size)
 
+        case .setup:
+            let setup = state.setup!
+            // Asked for and on in System Settings: the row offers the restart.
+            let model = SetupModel(
+                setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, defaults: MemoryDefaults(),
+                read: { $0 == .accessibility && setup.accessibility }, isSwitchedOn: { setup.asked },
+                request: { _, _ in }
+            )
+            if setup.asked {
+                model.grantScreenRecording()
+            }
+            await model.refresh()
+            return try await hosted(SetupView(model: model, icon: Fixtures.appIcon), size: size)
+
         case .canvas:
             return try await CanvasSurface.image(look: state.look?.value ?? WireframeLook(), chip: state.chip, isNested: state.nested == true, isGrouped: state.grouped == true, hasTexts: state.texts == true)
 
@@ -93,7 +107,7 @@ enum Surfaces {
             let controller = AnnotationController(store: SessionStore(), browser: browser, archive: Fixtures.archive(), defaults: MemoryDefaults())
             try await Task.sleep(for: .milliseconds(20))
             apply(state, drafts: try drafts(state), to: controller)
-            let toolbar = BrowserToolbar(browser: browser, controller: controller).background(BrowserMetrics.background)
+            let toolbar = BrowserToolbar(browser: browser).background(BrowserMetrics.background)
             return try await hosted(toolbar, size: CGSize(width: BrowserMetrics.minWindowWidth, height: BrowserMetrics.toolbarHeight))
 
         case .tabs:
@@ -106,7 +120,7 @@ enum Surfaces {
             let top = VStack(spacing: 0) {
                 TabStrip(tabs: tabs, active: tabs[state.activeTab ?? 0].id, onSelect: { _ in }, onClose: { _ in }, onNew: {})
                     .frame(height: browser.tabRowHeight)
-                BrowserToolbar(browser: browser, controller: controller)
+                BrowserToolbar(browser: browser)
             }
             return try await hosted(top.background(BrowserMetrics.background), size: CGSize(width: BrowserMetrics.minWindowWidth, height: browser.topHeight))
 

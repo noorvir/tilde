@@ -129,9 +129,14 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         controller?.refreshHover()
     }
 
+    /// Prevents `tabs.didSet` from reloading a parked page right before `show(_:on:)` loads a new URL.
+    private var suppressesUnpark = false
+
     /// Puts the active tab's web view in the window.
     private func showPage() {
-        pages.unpark(tabs.active)
+        if !suppressesUnpark {
+            pages.unpark(tabs.active)
+        }
         let webView = self.webView
         guard webView.superview !== pageView else {
             return
@@ -197,7 +202,9 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         }
 
         if let url {
+            suppressesUnpark = true
             _ = tabs.show(page: PageAnchor.pageURL(url) ?? url.absoluteString, pages: pages.shown)
+            suppressesUnpark = false
             pages.forgetParked(tabs.active)
             webView.load(URLRequest(url: url))
         }
@@ -235,11 +242,12 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Closes the window. Its tabs stay for the next time it opens.
     func close() {
-        if window?.isVisible == true {
+        if window?.isVisible == true || window?.isMiniaturized == true {
             window?.close()
         } else if isHidden {
-            // No window closes, so its pages stop here.
+            // No window closes, so its pages stop and the Dock policy updates here.
             pages.park()
+            NSApp.titledWindowWillClose(window)
         }
         isHidden = false
     }
@@ -315,9 +323,13 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         tabs.select(id)
     }
 
-    /// Closes a tab and its page; the last tab closes the window.
+    /// Closes a tab and its page; the last tab unloads and closes the window.
     func closeTab(_ id: BrowserTabs.ID) {
         guard tabs.ids.count > 1 else {
+            pages.remove(id)
+            pageURL = nil
+            address = ""
+            anchorRects = [:]
             close()
             return
         }
@@ -730,7 +742,9 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         guard frame.maxY > top else {
             return frame
         }
-        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: max(400, top - frame.minY))
+        let height = max(400, top - frame.minY)
+        let y = max(screen.minY, min(frame.minY, top - height))
+        return CGRect(x: frame.minX, y: y, width: frame.width, height: height)
     }
 
     /// `frame`, or, when it is not mostly on a screen, the same size moved and shrunk onto the

@@ -95,6 +95,18 @@ struct PageIdentityTests {
         #expect(PageIdentity.withoutFragment("https://a.test/docs#intro") == "https://a.test/docs")
         #expect(PageIdentity.withoutFragment("https://a.test/#/inbox") == "https://a.test/#/inbox")
     }
+
+    @Test func ownProcessIsSkippedOffMainThread() async {
+        let own = ProcessInfo.processInfo.processIdentifier
+        let identity = await Task.detached {
+            PageIdentity.read(pid: own, windowFrame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        }.value
+        let lines = await Task.detached {
+            WireframeLayout.lines(at: CGPoint(x: 100, y: 100), pid: own)
+        }.value
+        #expect(identity == nil)
+        #expect(lines == WireframeLayout.Lines())
+    }
 }
 
 struct HoldGestureTests {

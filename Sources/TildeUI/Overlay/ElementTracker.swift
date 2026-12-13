@@ -165,6 +165,9 @@ enum ElementTracker {
 
     /// Searches the app's windows, breadth first and within a budget, for the element again.
     private static func refind(_ tracked: TrackedElement, near last: CGRect) -> AXUIElement? {
+        guard tracked.pid != ProcessInfo.processInfo.processIdentifier else {
+            return nil
+        }
         let app = AXUIElementCreateApplication(tracked.pid)
         AXUIElementSetMessagingTimeout(app, 0.2)
         let windows: [AXUIElement] = app.attribute(kAXWindowsAttribute) ?? []

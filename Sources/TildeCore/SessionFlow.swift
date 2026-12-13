@@ -143,11 +143,12 @@ public struct SessionFlow: Equatable, Sendable {
         case annotating, draw, wireframe
         case noMode = "none"
 
-        /// The mode to start in: the saved one, and annotation mode until one is saved. A
+        /// The mode to start in: the saved one, and no mode until one is saved, so a first
+        /// session takes no click that the user did not mean for it. A
         /// session in Tilde's browser starts with no mode, so the user can type an address
         /// and browse first.
         public init(saved: String?, inBrowser: Bool) {
-            let last = saved.flatMap(StartMode.init(rawValue:)) ?? .annotating
+            let last = saved.flatMap(StartMode.init(rawValue:)) ?? .noMode
             self = inBrowser ? .noMode : last
         }
 
@@ -661,6 +662,7 @@ public struct SessionFlow: Equatable, Sendable {
             if open.panel == .comment, facts.commentHasText {
                 return leaveComment(&open)
             }
+            open.isInactive = false
             return finishDrawingAndPanel(&open) + [.openBrowser]
 
         case .deleteNote:
@@ -808,12 +810,8 @@ public struct SessionFlow: Equatable, Sendable {
             if case .recording = open.activity {
                 return leaveRecording(&open)
             }
-            // Recording mode starts by choosing what to record, the way the user last chose.
-            let entered = enterRecording(&open)
-            guard open.activity == .recording(.ready) else {
-                return entered
-            }
-            return entered + startPicking(&open)
+            // Recording mode starts ready on the current source (display or chosen window).
+            return enterRecording(&open)
 
         case .record:
             return record(&open)
@@ -971,10 +969,11 @@ public struct SessionFlow: Equatable, Sendable {
         }
         // A pause keeps Draw; its canvas leaves the screen while the session is inactive.
         if open.pauses.contains(.user) {
+            let shows: [Effect] = open.isInactive && facts.inBrowser ? [.showBrowser] : []
             // Annotate pressed on purpose resumes, whatever app was last in front.
             open.pauses.remove(.user)
             open.pauses.remove(.otherApp)
-            return [.applyPause, .takeKeyboard]
+            return shows + [.applyPause, .takeKeyboard]
         }
         open.pauses.insert(.user)
         open.resumesOnStart = true

@@ -7,10 +7,17 @@ public final class OnboardingAnchors {
     /// By name, in the window's space, with the origin at its top left.
     public private(set) var frames: [String: CGRect] = [:]
 
+    /// Called after a frame changed.
+    public var onChange: (() -> Void)?
+
     public init() {}
 
     fileprivate func set(_ frame: CGRect, for name: String) {
+        guard frames[name] != frame else {
+            return
+        }
         frames[name] = frame
+        onChange?()
     }
 }
 
@@ -31,9 +38,10 @@ private struct OnboardingAnchor: ViewModifier {
     @Environment(\.onboardingAnchors) private var anchors
 
     func body(content: Content) -> some View {
-        content.onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
-            anchors?.set(frame, for: name)
-        }
+        content
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
+                anchors?.set(frame, for: name)
+            }
     }
 }
 

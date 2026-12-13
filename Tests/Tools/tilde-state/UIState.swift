@@ -7,7 +7,7 @@ import TildeInstaller
 /// A key or a value that it does not know is an error, so a typo cannot record another picture.
 struct UIState: Decodable {
     enum Surface: String, Decodable {
-        case toast, updateToast, namePrompt, settings, restorePrompt, tooltip, outline, notesPanel, toolbar, tabs, hud, wireframeAdjust, comment, preview, overlay, canvas
+        case toast, updateToast, namePrompt, settings, setup, restorePrompt, tooltip, outline, notesPanel, toolbar, tabs, hud, wireframeAdjust, comment, preview, overlay, canvas
     }
     enum Appearance: String, Decodable {
         case light, dark
@@ -95,6 +95,14 @@ struct UIState: Decodable {
         var automatic: Bool?
         /// Why the update failed; "Could not reach the update feed" when not given.
         var reason: String?
+    }
+
+    /// The checklist of a new install.
+    struct Setup: Decodable {
+        /// macOS allows Accessibility.
+        var accessibility: Bool
+        /// The user asked for Screen Recording, which now waits for the restart.
+        var asked: Bool
     }
 
     struct Settings: Decodable {
@@ -199,6 +207,7 @@ struct UIState: Decodable {
     var pageNotes: Bool?
     var toast: Toast?
     var settings: Settings?
+    var setup: Setup?
     var look: Look?
     /// The wireframe bar's style mode, and its Adjust popover; the popover itself is drawn
     /// by the `wireframeAdjust` surface.

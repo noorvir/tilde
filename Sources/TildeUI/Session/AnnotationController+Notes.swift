@@ -44,6 +44,7 @@ extension AnnotationController {
         drafts.append(draft)
         Task { @MainActor in
             self.preview(draft.id)
+            self.onboarding.did(.clipSaved)
         }
     }
 
@@ -109,6 +110,7 @@ extension AnnotationController {
         log.notice("comment submitted (\(comment.count) characters)")
         add(pending, comment: comment)
         hideComposer()
+        onboarding.did(.noteSaved)
     }
 
     /// A new note in the list; its pictures join it once they are made. `isUnfinished`: a

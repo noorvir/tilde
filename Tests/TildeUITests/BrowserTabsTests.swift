@@ -1,3 +1,4 @@
+import TildeCore
 @testable import TildeUI
 import Foundation
 import Testing
@@ -131,5 +132,28 @@ struct BrowserTabsTests {
         #expect(BrowserTabs.title(of: "", url: url) == "example.test")
         #expect(BrowserTabs.title(of: nil, url: URL(string: "about:blank")) == "New Tab")
         #expect(BrowserTabs.title(of: nil, url: nil) == "New Tab")
+    }
+}
+
+@MainActor
+struct NotesPanelTests {
+    @Test func notesOutsideTheBrowserAreOmittedAndSessionNumbersStay() {
+        let empty = Task { Captures(image: nil, contextImage: nil) }
+        let appNote = Draft(
+            annotation: Annotation(comment: "hi", target: .region, frame: .zero, image: nil, contextImage: nil),
+            marker: .zero, chip: "Group", capture: empty, anchor: nil
+        )
+        let webNote = Draft(
+            annotation: Annotation(comment: "fix", target: .region, frame: .zero, image: nil, contextImage: nil),
+            marker: .zero, chip: "button", capture: empty,
+            anchor: PageAnchor(url: "https://example.test/docs", selector: "button", text: "Save", documentRect: .zero)
+        )
+
+        let groups = NotesPanel.groups([appNote, webNote])
+        #expect(groups.count == 1)
+        #expect(groups[0].page == "https://example.test/docs")
+        #expect(groups[0].notes.count == 1)
+        #expect(groups[0].notes[0].number == 2)
+        #expect(groups[0].notes[0].draft.id == webNote.id)
     }
 }

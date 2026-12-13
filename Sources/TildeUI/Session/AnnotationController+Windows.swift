@@ -14,10 +14,14 @@ extension AnnotationController {
     }
 
     func toggleList() {
-        if scope.isBrowser {
+        if hud.showsList {
+            hud.showsList = false
+            return
+        }
+        if scope.isBrowser, !drafts.contains(where: { $0.anchor == nil }) {
             browser.showsNotes.toggle()
         } else {
-            hud.showsList.toggle()
+            hud.showsList = true
         }
     }
 
@@ -86,7 +90,7 @@ extension AnnotationController {
             // In a session limited to Tilde's browser, the browser's window has the keys, as
             // after a click on its toolbar: the overlay does not take them from it. The canvas
             // and an open comment take them as usual.
-            if hud.isInBrowser, !isDrawing, commentBox.pending == nil, let window = browser.window {
+            if hud.isInBrowser, !isDrawing, !isRecordMode, commentBox.pending == nil, previewCard.id == nil, let window = browser.window {
                 NSApp.activate(ignoringOtherApps: true)
                 window.makeKeyAndOrderFront(nil)
                 return
@@ -263,9 +267,11 @@ extension AnnotationController {
         guard session != nil else {
             return
         }
+        // Check before `show` unparks a parked tab, which starts an async load over about:blank.
+        let hadPage = browser.hasPage
         browser.show(url, on: hud.screen)
         // With no page yet, the address field takes the keyboard instead of a blank page.
-        if url == nil, !browser.hasPage {
+        if url == nil, !hadPage {
             browser.openLocation(nil)
         }
         scope.limitToBrowser()

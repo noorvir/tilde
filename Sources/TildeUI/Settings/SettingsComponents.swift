@@ -189,6 +189,8 @@ enum SetupState: Equatable {
     case ok
     /// A button that sets it up, such as "Set Up" or "Grant".
     case action(String)
+    /// The button of that name at work: a spinner in its label's place.
+    case working(String)
     /// It failed; the reason goes in the tooltip, and a button tries again.
     case error(reason: String, action: String)
     /// It does not apply here, such as an app that the machine does not have.
@@ -219,6 +221,7 @@ enum SetupState: Equatable {
 /// or grey text, all in the column of the switches above.
 struct SetupStatus: View {
     let state: SetupState
+    var fillsWidth = false
     let action: () -> Void
 
     var body: some View {
@@ -228,8 +231,25 @@ struct SetupStatus: View {
                 .foregroundStyle(.green)
                 .accessibilityLabel("Set up")
         case .action(let title):
-            Button(title, action: action)
-                .controlSize(.small)
+            if fillsWidth {
+                Button(action: action) {
+                    Text(title)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                Button(title, action: action)
+                    .controlSize(.small)
+            }
+        case .working(let title):
+            Button(action: action) {
+                ZStack {
+                    Text(title).opacity(0)
+                    ProgressView().controlSize(.small)
+                }
+                .frame(maxWidth: fillsWidth ? .infinity : nil)
+            }
+            .controlSize(fillsWidth ? .large : .small)
+            .accessibilityLabel(title)
         case .error(let reason, let title):
             HStack(spacing: 8) {
                 Image(systemName: "xmark.circle.fill")

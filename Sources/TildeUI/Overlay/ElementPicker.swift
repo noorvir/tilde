@@ -220,6 +220,9 @@ final class ElementPicker {
     // MARK: - Accessibility
 
     nonisolated private static func accessibilityPick(at point: CGPoint, in window: WindowInfo, isMoving: Bool) -> Picked? {
+        guard window.pid != ProcessInfo.processInfo.processIdentifier else {
+            return nil
+        }
         let app = AXUIElementCreateApplication(window.pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
 

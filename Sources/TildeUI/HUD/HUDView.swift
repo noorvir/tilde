@@ -54,64 +54,68 @@ struct HUDView: View {
 
     private var floating: some View {
         VStack(spacing: HUDAccessory.gap) {
-            // Its own width, also above a wider accessory picker.
-            floatingPill
-                .fixedSize()
-            if hud.isShown, let video = savedVideos.saved {
-                SavedVideoToast(video: video)
-                    .transition(Self.zoom)
-            }
-            if controller.isDrawing {
-                // Its own width: the HUD's, scaled, or wider for its content.
-                drawingAccessoryBar
+            // The pill and all that shows under it. A tour's coach mark stays clear of it.
+            VStack(spacing: HUDAccessory.gap) {
+                // Its own width, also above a wider accessory picker.
+                floatingPill
                     .fixedSize()
-                    .transition(.opacity)
-            }
-            if controller.isRecordMode {
-                // The dropdown hangs from the source button, at the bar's leading end.
-                VStack(alignment: .leading, spacing: HUDAccessory.gap) {
-                    recordingAccessoryBar
-                        .fixedSize()
-                    if hud.isShown, controller.isPickingWindow, !controller.isSourcePickerOpen {
-                        HUDSourceDropdown { controller.dispatch(.openPicker) }
-                            .padding(.leading, HUDSourceDropdown.leadingInset)
-                            .transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity))
-                    }
+                if hud.isShown, let video = savedVideos.saved {
+                    SavedVideoToast(video: video)
+                        .transition(Self.zoom)
                 }
-                .transition(.opacity)
+                if controller.isDrawing {
+                    // Its own width: the HUD's, scaled, or wider for its content.
+                    drawingAccessoryBar
+                        .fixedSize()
+                        .transition(.opacity)
+                }
+                if controller.isRecordMode {
+                    // The dropdown hangs from the source button, at the bar's leading end.
+                    VStack(alignment: .leading, spacing: HUDAccessory.gap) {
+                        recordingAccessoryBar
+                            .fixedSize()
+                        if hud.isShown, controller.isPickingWindow, !controller.isSourcePickerOpen {
+                            HUDSourceDropdown { controller.dispatch(.openPicker) }
+                                .padding(.leading, HUDSourceDropdown.leadingInset)
+                                .transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity))
+                        }
+                    }
+                    .transition(.opacity)
+                }
+                if hud.isShown, controller.showsBrowserAccessory {
+                    HUDAccessoryBrowserBar(onOpen: controller.openBrowserFromAccessory, onDismiss: browserOffer.dismiss)
+                        .transition(Self.zoom)
+                }
+                if hud.isShown, browserOffer.showsToast, !hud.isInBrowser {
+                    HUDBrowserOfferToast(onNever: browserOffer.neverOffer)
+                        .onHover { browserOffer.holdToast($0) }
+                        .transition(Self.zoom)
+                }
+                if hud.isShown, let notice = notices.pause {
+                    PauseCard(notice: notice, notices: notices)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+                if hud.isShown, controller.isOpen, hud.showsList, !controller.drafts.isEmpty {
+                    AnnotationList(controller: controller)
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { hud.listFrame = $0 }
+                        .onDisappear { hud.listFrame = .zero }
+                        .transition(Self.zoom)
+                }
+                if hud.isShown, controller.isSourcePickerOpen {
+                    HUDAccessoryPicker(
+                        model: controller.sourcePicker, selectedID: controller.clipSource.id, onBack: controller.escapePressed, onChoose: controller.choose
+                    )
+                        .transition(Self.zoom)
+                }
             }
-            if hud.isShown, controller.showsBrowserAccessory {
-                HUDAccessoryBrowserBar(onOpen: controller.openBrowserFromAccessory, onDismiss: browserOffer.dismiss)
-                    .transition(Self.zoom)
-            }
-            if hud.isShown, browserOffer.showsToast, !hud.isInBrowser {
-                HUDBrowserOfferToast(onNever: browserOffer.neverOffer)
-                    .onHover { browserOffer.holdToast($0) }
-                    .transition(Self.zoom)
-            }
-            if hud.isShown, let notice = notices.pause {
-                PauseCard(notice: notice, notices: notices)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-            if hud.isShown, controller.isOpen, hud.showsList, !controller.drafts.isEmpty {
-                AnnotationList(controller: controller)
-                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { hud.listFrame = $0 }
-                    .onDisappear { hud.listFrame = .zero }
-                    .transition(Self.zoom)
-            }
-            if hud.isShown, controller.isSourcePickerOpen {
-                HUDAccessoryPicker(
-                    model: controller.sourcePicker, selectedID: controller.clipSource.id, onBack: controller.escapePressed, onChoose: controller.choose
-                )
-                    .transition(Self.zoom)
-            }
+            .onboardingAnchor(HUDOnboarding.stackAnchor)
             HUDReleaseChip(onboarding: controller.onboarding, hasRoom: controller.hasRoomForOnboarding)
         }
         .padding(16)
         .fixedSize()
-        .onboardingAnchors(of: controller.onboarding)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }, action: onContentFrame)
         .tildeTooltipHost()
+        .onboardingAnchors(of: controller.onboarding)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .animation(.spring(duration: 0.28), value: hud.showsList)
         .animation(.spring(duration: 0.28), value: controller.isPickingWindow)
@@ -424,14 +428,17 @@ struct HUDView: View {
                     controller.dispatch(.toggleAnnotating)
                 }
                 .disabled(!controller.accepts(.toggleAnnotating))
+                .onboardingAnchor(.annotate)
 
                 // Recording mode starts by choosing what to record.
                 HUDButton(image: Image(systemName: "rectangle.dashed.badge.record"), isOn: controller.isRecordMode, keys: recordToggleKeys, help: "Record screen") {
                     controller.dispatch(.toggleRecordingMode)
                 }
                 .disabled(status.isBusy)
+                .onboardingAnchor(.record)
 
                 canvasButton(.draw, symbol: "pencil.tip", keys: keys(.drawingMode), help: "Draw")
+                    .onboardingAnchor(.draw)
                 // While the beta is off it shows only in a wireframe that was open when it went
                 // off, for its Done.
                 if wireframes.isOn || controller.isWireframe {
@@ -459,6 +466,7 @@ struct HUDView: View {
                 .disabled(!controller.canSend)
                 .tildeTooltip(sendHelp, keys: ["⌘↩"])
                 .accessibilityHint(sendHelp)
+                .onboardingAnchor(.send)
             .padding(.leading, 4)
 
             // Esc closes the session only while paused; elsewhere it pauses or steps back.

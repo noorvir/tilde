@@ -142,9 +142,10 @@ struct BehaviourTests {
         #expect(controller.clipSource == .phone(Fixtures.phone))
     }
 
-    /// Recording mode starts choosing the way the user last chose, also after a restart: in
-    /// the picker once they opened it, on screen once they went back to clicking there.
-    @Test func recordingModeStartsChoosingTheWayTheUserLastChose() async throws {
+    /// Recording mode starts ready without opening the picker; choosing a source remembers
+    /// the way the user last chose across restarts: in the picker once they opened it, on
+    /// screen once they went back to clicking there.
+    @Test func recordingModeStartsReadyAndChoosingRemembersTheWayTheUserLastChose() async throws {
         let defaults = MemoryDefaults()
         func restarted() -> AnnotationController {
             let controller = AnnotationController(store: SessionStore(), browser: BrowserController(), archive: Fixtures.archive(), defaults: defaults)
@@ -155,6 +156,9 @@ struct BehaviourTests {
 
         let first = restarted()
         first.dispatch(.toggleRecordingMode)
+        #expect(first.recording == .ready)
+        #expect(!first.isPickingWindow)
+        first.dispatch(.pickSource)
         #expect(first.isPickingWindow)
         #expect(!first.isSourcePickerOpen)
         first.dispatch(.openPicker)
@@ -162,6 +166,8 @@ struct BehaviourTests {
 
         let second = restarted()
         second.dispatch(.toggleRecordingMode)
+        #expect(second.recording == .ready)
+        second.dispatch(.pickSource)
         #expect(second.isSourcePickerOpen)
         second.escapePressed()
         #expect(second.isPickingWindow)
@@ -169,6 +175,7 @@ struct BehaviourTests {
 
         let third = restarted()
         third.dispatch(.toggleRecordingMode)
+        third.dispatch(.pickSource)
         #expect(third.isPickingWindow)
         #expect(!third.isSourcePickerOpen)
     }

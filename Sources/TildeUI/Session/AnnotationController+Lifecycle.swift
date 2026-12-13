@@ -120,7 +120,7 @@ extension AnnotationController {
         }
 
         if case .sent(let operation) = mode {
-            notices.endSent(operation, after: 1.6)
+            notices.endSent(operation, after: onboarding.sentDuration)
         } else {
             hud.hide()
         }
@@ -155,7 +155,11 @@ extension AnnotationController {
     /// While a session is on screen, brings the HUD forward instead.
     func startLocal() {
         if session != nil {
-            hud.show()
+            if isInactive {
+                dispatch(.startShortcut)
+            } else {
+                hud.show()
+            }
             return
         }
         _ = store.start(client: "You", url: nil, isLocal: true)
@@ -218,11 +222,12 @@ extension AnnotationController {
 
     private func finishSend(_ session: SessionStore.Session, _ report: ReportSender.Report) {
         log.notice("session \(session.id, privacy: .public) sent with \(report.feedback.annotations.count) annotations")
+        onboarding.did(.reportSent)
         if session.isLocal {
             sender.copy(report)
-            notices.showSent("Copied", status: .done)
+            notices.showSent(onboarding.sentNotice(base: "Copied"), status: .done)
         } else {
-            notices.showSent("Sent to \(session.client)", status: .done)
+            notices.showSent(onboarding.sentNotice(base: "Sent to \(session.client)"), status: .done)
         }
         saver.save(state: .sent, reportFolder: report.folder)
         // Drafts were not sent: the next session takes them.

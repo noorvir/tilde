@@ -10,6 +10,7 @@ struct NotesPanel: View {
 
     var body: some View {
         let groups = Self.groups(controller.drafts)
+        let count = groups.reduce(0) { $0 + $1.notes.count }
 
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -17,14 +18,14 @@ struct NotesPanel: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.primary)
                 Spacer()
-                Text("\(controller.drafts.count)")
+                Text("\(count)")
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundStyle(.primary.opacity(0.45))
             }
             .padding(.horizontal, 14)
             .frame(height: 40)
 
-            if controller.drafts.isEmpty {
+            if groups.isEmpty {
                 Text("Annotate the page, and your notes show here.")
                     .font(.system(size: 12))
                     .foregroundStyle(.primary.opacity(0.45))
@@ -50,20 +51,22 @@ struct NotesPanel: View {
     }
 
     struct Group {
-        /// The page URL, or "" for notes outside the browser.
+        /// The page URL of the browser notes in this group.
         let page: String
         let title: String?
         let notes: [(number: Int, draft: Draft)]
     }
 
-    /// Notes grouped by page in the order the pages were first annotated; the numbers are the
-    /// notes' order in the session.
+    /// Browser notes grouped by page in the order the pages were first annotated; the numbers
+    /// stay in the session's order. Notes outside the browser are omitted.
     static func groups(_ drafts: [Draft]) -> [Group] {
         var order: [String] = []
         var notes: [String: [(Int, Draft)]] = [:]
         var titles: [String: String] = [:]
         for (index, draft) in drafts.enumerated() {
-            let page = draft.anchor?.url ?? ""
+            guard let page = draft.anchor?.url, !page.isEmpty else {
+                continue
+            }
             if notes[page] == nil {
                 order.append(page)
             }
@@ -82,16 +85,16 @@ private struct PageGroup: View {
     @ObservedObject var browser: BrowserController
 
     var body: some View {
-        let isCurrent = !group.page.isEmpty && group.page == browser.pageURL
+        let isCurrent = group.page == browser.pageURL
 
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 // The page title over its path; without a title, the path alone.
-                Text(group.page.isEmpty ? "Other windows" : group.title ?? PageAnchor.shortName(of: group.page))
+                Text(group.title ?? PageAnchor.shortName(of: group.page))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.primary.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
-                if !group.page.isEmpty, group.title != nil {
+                if group.title != nil {
                     Text(PageAnchor.shortName(of: group.page))
                         .font(.system(size: 11))
                         .foregroundStyle(.primary.opacity(0.35))
@@ -102,8 +105,8 @@ private struct PageGroup: View {
 
             ForEach(group.notes, id: \.draft.id) { note in
                 NoteCard(
-                    number: note.number, draft: note.draft, isOnPage: isCurrent || group.page.isEmpty,
-                    isFound: browser.anchorRects[note.draft.id] != nil || group.page.isEmpty,
+                    number: note.number, draft: note.draft, isOnPage: isCurrent,
+                    isFound: browser.anchorRects[note.draft.id] != nil,
                     isSelected: browser.selectedNote == note.draft.id, controller: controller, browser: browser
                 )
             }

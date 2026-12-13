@@ -70,9 +70,15 @@ final class CommentBox: ObservableObject {
         panel.close()
     }
 
-    /// Whether an AppKit screen point is over the box.
+    /// Whether an AppKit screen point is over the visible card (excluding shadow padding).
     func contains(_ point: NSPoint) -> Bool {
-        pending != nil && panel.window.isVisible && panel.window.frame.contains(point)
+        guard pending != nil, panel.window.isVisible else {
+            return false
+        }
+        if let chrome = panel.window as? TildeChromeWindow {
+            return chrome.containsChrome(point)
+        }
+        return panel.window.frame.contains(point)
     }
 }
 

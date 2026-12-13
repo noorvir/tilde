@@ -6,26 +6,30 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
     /// The texts of the offer and of a coach mark's controls.
     public struct Labels: Equatable, Decodable, Sendable {
         let offer: String
+        let welcome: String
         public let takeTour: String
         public let dismiss: String
         let progress: String
         public let skip: String
+        public let back: String
         public let next: String
         public let done: String
 
-        public init(offer: String, takeTour: String, dismiss: String, progress: String, skip: String, next: String, done: String) {
+        public init(offer: String, welcome: String, takeTour: String, dismiss: String, progress: String, skip: String, back: String, next: String, done: String) {
             self.offer = offer
+            self.welcome = welcome
             self.takeTour = takeTour
             self.dismiss = dismiss
             self.progress = progress
             self.skip = skip
+            self.back = back
             self.next = next
             self.done = done
         }
 
-        /// Such as "New in 0.3.11".
-        public func offer(of release: Release) -> String {
-            offer.replacingOccurrences(of: "{version}", with: release.version.description)
+        /// Such as "New in 0.3.11"; the walkthrough's own text for a new install.
+        public func offer(of release: Release, isWelcome: Bool = false) -> String {
+            isWelcome ? welcome : offer.replacingOccurrences(of: "{version}", with: release.version.description)
         }
 
         /// Such as "2 of 3".
@@ -34,12 +38,23 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
         }
     }
 
+    /// The walkthrough of a new install: a few coach marks on the app's core.
+    public struct Welcome: Equatable, Decodable, Sendable {
+        public let steps: [TourStep]
+
+        public init(steps: [TourStep]) {
+            self.steps = steps
+        }
+    }
+
     public let labels: Labels
     public let releases: [Release]
+    public let welcome: Welcome?
 
-    public init(labels: Labels, releases: [Release]) {
+    public init(labels: Labels, releases: [Release], welcome: Welcome? = nil) {
         self.labels = labels
         self.releases = releases
+        self.welcome = welcome
     }
 
     public init(json: Data) throws {
