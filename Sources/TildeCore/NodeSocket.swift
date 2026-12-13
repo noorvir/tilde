@@ -57,6 +57,14 @@ public final class NodeSocket: @unchecked Sendable {
     public func stop() {
         listener.cancel()
         unlink(path)
+        Task { @MainActor in
+            let current = activeConnections
+            activeConnections = [:]
+            for (_, entry) in current {
+                entry.session.calls.values.forEach { $0.cancel() }
+                entry.connection.cancel()
+            }
+        }
     }
 
     /// One connection: the agent's MCP session, from `initialize` on, its calls being handled,
@@ -68,6 +76,8 @@ public final class NodeSocket: @unchecked Sendable {
         var calls: [UUID: Task<Void, Never>] = [:]
         var queued = 0
     }
+
+    @MainActor private var activeConnections: [ObjectIdentifier: (connection: NWConnection, session: Session)] = [:]
 
     /// The MCP session of each tproxy, newest last, so that an agent whose link dropped gets
     /// its session back when tproxy connects again, without a new `initialize`.
@@ -83,9 +93,24 @@ public final class NodeSocket: @unchecked Sendable {
     }
 
     private func accept(_ connection: NWConnection) {
+        let key = ObjectIdentifier(connection)
+        connection.stateUpdateHandler = { [weak self] state in
+            if case .cancelled = state {
+                Task { @MainActor in
+                    guard let self, let entry = self.activeConnections.removeValue(forKey: key) else {
+                        return
+                    }
+                    entry.session.calls.values.forEach { $0.cancel() }
+                }
+            } else if case .failed = state {
+                connection.cancel()
+            }
+        }
         connection.start(queue: queue)
         Task { @MainActor in
-            receive(on: connection, buffer: Data(), session: Session())
+            let session = Session()
+            activeConnections[key] = (connection, session)
+            receive(on: connection, buffer: Data(), session: session)
         }
     }
 

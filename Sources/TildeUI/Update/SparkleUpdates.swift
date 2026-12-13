@@ -16,13 +16,18 @@ final class SparkleUpdates: NSObject, UpdateEngine {
     private var updater: SPUUpdater?
     private var report: (UpdateStatus) -> Void = { _ in }
     private var mayRelaunch: () -> Bool = { true }
+    private enum PendingAction {
+        case none
+        /// Sparkle's question about the update found or ready, until the user answers it.
+        case reply((SPUUserUpdateChoice) -> Void)
+        /// Quits Tilde for an install that waited, and opens the new version.
+        case relaunch(() -> Void)
+        /// Installs an update that was downloaded in the background, and opens the new version.
+        case installNow(() -> Void)
+    }
+
     private var version = ""
-    /// Sparkle's question about the update found or ready, until the user answers it.
-    private var reply: ((SPUUserUpdateChoice) -> Void)?
-    /// Installs an update that was downloaded in the background, and opens the new version.
-    private var installNow: (() -> Void)?
-    /// Quits Tilde for an install that waited, and opens the new version.
-    private var relaunch: (() -> Void)?
+    private var pendingAction = PendingAction.none
     /// The feed of the current check has loaded: a download error after it is the update's.
     private var feedLoaded = false
     private var expectedLength: UInt64 = 0
@@ -68,24 +73,26 @@ final class SparkleUpdates: NSObject, UpdateEngine {
     }
 
     func install() {
-        answer(.install)
-    }
-
-    func restart() {
-        if reply != nil {
-            answer(.install)
-        } else if let relaunch {
-            self.relaunch = nil
-            relaunch()
-        } else {
-            installNow?()
+        if case .reply(let reply) = pendingAction {
+            pendingAction = .none
+            reply(.install)
         }
     }
 
-    private func answer(_ choice: SPUUserUpdateChoice) {
-        let reply = self.reply
-        self.reply = nil
-        reply?(choice)
+    func restart() {
+        switch pendingAction {
+        case .reply(let reply):
+            pendingAction = .none
+            reply(.install)
+        case .relaunch(let relaunch):
+            pendingAction = .none
+            relaunch()
+        case .installNow(let installNow):
+            // Keep installNow reusable if `mayRelaunch()` postpones this attempt.
+            installNow()
+        case .none:
+            break
+        }
     }
 
     /// A short reason for the Configuration page. Sparkle wraps the cause, such as a signature
@@ -139,7 +146,7 @@ extension SparkleUpdates: SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
-        installNow = immediateInstallHandler
+        pendingAction = .installNow(immediateInstallHandler)
         report(.ready(version: item.displayVersionString))
         return true
     }
@@ -148,11 +155,12 @@ extension SparkleUpdates: SPUUpdaterDelegate {
         guard !mayRelaunch() else {
             return false
         }
-        relaunch = installHandler
+        pendingAction = .relaunch(installHandler)
         return true
     }
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        pendingAction = .none
         if (error as NSError).code == Int(SUError.noUpdateError.rawValue) {
             report(.upToDate)
         } else {
@@ -172,7 +180,7 @@ extension SparkleUpdates: SPUUserDriver {
 
     func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState, reply: @escaping (SPUUserUpdateChoice) -> Void) {
         version = appcastItem.displayVersionString
-        self.reply = reply
+        pendingAction = .reply(reply)
         if state.stage == .notDownloaded {
             report(.available(version: version))
         } else {
@@ -185,11 +193,13 @@ extension SparkleUpdates: SPUUserDriver {
     func showUpdateReleaseNotesFailedToDownloadWithError(_ error: Error) {}
 
     func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
+        pendingAction = .none
         report(.upToDate)
         acknowledgement()
     }
 
     func showUpdaterError(_ error: Error, acknowledgement: @escaping () -> Void) {
+        pendingAction = .none
         report(.failed(reason: reason(for: error)))
         acknowledgement()
     }
@@ -219,7 +229,7 @@ extension SparkleUpdates: SPUUserDriver {
     func showExtractionReceivedProgress(_ progress: Double) {}
 
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        self.reply = reply
+        pendingAction = .reply(reply)
         report(.ready(version: version))
     }
 
@@ -229,5 +239,7 @@ extension SparkleUpdates: SPUUserDriver {
         acknowledgement()
     }
 
-    func dismissUpdateInstallation() {}
+    func dismissUpdateInstallation() {
+        pendingAction = .none
+    }
 }

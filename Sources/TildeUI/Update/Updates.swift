@@ -204,7 +204,11 @@ final class Updates: ObservableObject {
         installsSilently = true
         defaults.set(now(), forKey: "silentUpdateAt")
         engine.restart()
-        // The install quits Tilde. If Tilde still runs after the idle time, it tries again.
+        // The install quits Tilde. If `mayRelaunch()` already scheduled a retry wait, do not
+        // schedule a duplicate timer; otherwise retry after the idle time.
+        guard !isWaiting else {
+            return
+        }
         isWaiting = true
         after(idleTime) { [weak self] in
             self?.installIfIdle()

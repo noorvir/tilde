@@ -93,7 +93,7 @@ final class NodeSetup: ObservableObject {
 
     /// Starts the link to a machine again.
     func reconnect(_ host: String) {
-        links.removeValue(forKey: host)?.terminate()
+        linkStates.removeValue(forKey: host)?.cancel()
         link(host)
     }
 
@@ -153,11 +153,42 @@ final class NodeSetup: ObservableObject {
     private var nodeServer: HTTPServer?
     /// Not Tilde's own port: the node may run a Tilde of its own.
     private let remotePort: UInt16 = 7319
+    private enum LinkState {
+        case preparing(Task<Void, Never>)
+        case verifying(Process, Task<Void, Never>)
+        case linked(Process)
+        case retrying(Task<Void, Never>)
+
+        var isLive: Bool {
+            switch self {
+            case .verifying, .linked: true
+            case .preparing, .retrying: false
+            }
+        }
+
+        func holds(_ process: Process) -> Bool {
+            switch self {
+            case .verifying(let current, _), .linked(let current): current === process
+            case .preparing, .retrying: false
+            }
+        }
+
+        func cancel() {
+            switch self {
+            case .preparing(let task), .retrying(let task):
+                task.cancel()
+            case .verifying(let process, let task):
+                task.cancel()
+                process.terminate()
+            case .linked(let process):
+                process.terminate()
+            }
+        }
+    }
+
     /// Serves the nodes' sockets; links start once it is set.
     var mcp: MCPServer?
-    private var links: [String: Process] = [:]
-    /// Nodes whose `tproxy` is being checked before their tunnel starts.
-    private var preparing: Set<String> = []
+    private var linkStates: [String: LinkState] = [:]
     private var sockets: [String: NodeSocket] = [:]
     private var isLinking = false
     private var isFixed = false
@@ -232,10 +263,13 @@ final class NodeSetup: ObservableObject {
         isLinking = false
         nodeServer?.stop()
         nodeServer = nil
-        links.values.forEach { $0.terminate() }
-        links = [:]
+        linkStates.values.forEach { $0.cancel() }
+        linkStates = [:]
         sockets.values.forEach { $0.stop() }
         sockets = [:]
+        for index in rows.indices where rows[index].status == .linked {
+            rows[index].status = .unreachable
+        }
     }
 
     /// Every request needs the token of a node on the port, and one node's long polls cannot
@@ -287,7 +321,7 @@ final class NodeSetup: ObservableObject {
 
             rows = machines.map { names in
                 let host = names[0]
-                var row = rows.first { $0.host == host } ?? Row(host: host, status: installed.contains(host) ? (links[host] != nil ? .linked : .unreachable) : .notInstalled)
+                var row = rows.first { $0.host == host } ?? Row(host: host, status: installed.contains(host) ? (linkStates[host]?.isLive == true ? .linked : .unreachable) : .notInstalled)
                 row.aliases = Array(names.dropFirst())
                 row.isReachable = reachable.contains { names.contains($0) }
                 row.isProtected = nodes.first { $0.host == host }.map { $0.socket != nil } ?? true
@@ -503,14 +537,14 @@ final class NodeSetup: ObservableObject {
             // A reinstall can move a node from the port to its socket.
             try? store.save(store.load().filter { $0.host != host } + [node])
             log.notice("installed on \(host, privacy: .public), socket \(node.socket ?? "none", privacy: .public)")
-            links.removeValue(forKey: host)?.terminate()
+            linkStates.removeValue(forKey: host)?.cancel()
             update(host, status: .unreachable, note: nil)
             link(host)
         } else if !isInstalled {
             if known != nil {
                 try? store.save(store.load().filter { $0.host != host })
             }
-            links.removeValue(forKey: host)?.terminate()
+            linkStates.removeValue(forKey: host)?.cancel()
             sockets.removeValue(forKey: host)?.stop()
             if let socket = known?.socket {
                 let folder = (socket as NSString).deletingLastPathComponent
@@ -612,7 +646,7 @@ final class NodeSetup: ObservableObject {
     /// One tunnel, started again whenever it ends: sleep and network changes end it. A node
     /// with a socket gets its `tproxy` checked first, and its tunnel joins the two sockets.
     private func link(_ host: String, attempt: Int = 0) {
-        guard isLinking, links[host] == nil, !preparing.contains(host), RemotePush.isValid(host: host), let mcp,
+        guard isLinking, linkStates[host] == nil, RemotePush.isValid(host: host), let mcp,
               let node = store.load().first(where: { $0.host == host }) else {
             return
         }
@@ -621,10 +655,8 @@ final class NodeSetup: ObservableObject {
             return
         }
 
-        preparing.insert(host)
-        Task {
-            defer { preparing.remove(host) }
-            guard isLinking else {
+        let task = Task {
+            guard !Task.isCancelled, isLinking else {
                 return
             }
             do {
@@ -634,16 +666,21 @@ final class NodeSetup: ObservableObject {
                     sockets[host] = local
                 }
                 try await Task.detached { try await Self.prepare(host, socket: socket) }.value
-                guard isLinking, store.load().contains(node) else {
+                guard !Task.isCancelled, isLinking, store.load().contains(node), case .preparing = linkStates[host] else {
                     return
                 }
                 startTunnel(host, forward: "\(socket):\(local.path)", attempt: attempt)
             } catch {
+                guard !Task.isCancelled, case .preparing = linkStates[host] else {
+                    return
+                }
+                linkStates[host] = nil
                 log.error("link to \(host, privacy: .public) not ready: \(String(describing: error), privacy: .public)")
                 update(host, status: .unreachable, note: rows.first { $0.host == host }?.note, detail: String(describing: error))
                 retry(host, lived: 0, attempt: attempt)
             }
         }
+        linkStates[host] = .preparing(task)
     }
 
     private func startTunnel(_ host: String, forward: String, attempt: Int) {
@@ -663,26 +700,29 @@ final class NodeSetup: ObservableObject {
             }
         }
         guard (try? process.run()) != nil else {
+            linkStates[host] = nil
             return
         }
 
-        links[host] = process
         // An ssh that still runs after the time to connect holds its tunnel: a failed forward ends it.
-        Task {
+        let verifyTask = Task {
             try? await Task.sleep(for: .seconds(3))
-            if links[host] === process, process.isRunning {
-                update(host, status: .linked, note: rows.first { $0.host == host }?.note)
-                setFailed(host, false)
+            guard !Task.isCancelled, linkStates[host]?.holds(process) == true, process.isRunning else {
+                return
             }
+            linkStates[host] = .linked(process)
+            update(host, status: .linked, note: rows.first { $0.host == host }?.note)
+            setFailed(host, false)
         }
+        linkStates[host] = .verifying(process, verifyTask)
     }
 
     private func linkEnded(_ host: String, process: Process, lived: TimeInterval, attempt: Int) {
-        guard links[host] === process else {
+        guard linkStates[host]?.holds(process) == true else {
             return
         }
 
-        links[host] = nil
+        linkStates.removeValue(forKey: host)?.cancel()
         update(host, status: .unreachable, note: rows.first { $0.host == host }?.note)
         retry(host, lived: lived, attempt: attempt)
     }
@@ -694,9 +734,14 @@ final class NodeSetup: ObservableObject {
 
         let next = lived > 30 ? 0 : attempt + 1
         setFailed(host, next >= 2)
-        Task {
+        let retryTask = Task {
             try? await Task.sleep(for: .seconds(min(30, 2 * (next + 1))))
+            guard !Task.isCancelled, isLinking, case .retrying = linkStates[host] else {
+                return
+            }
+            linkStates[host] = nil
             link(host, attempt: next)
         }
+        linkStates[host] = .retrying(retryTask)
     }
 }

@@ -87,36 +87,46 @@ public final class HTTPServer: @unchecked Sendable {
 
     public func stop() {
         listener.cancel()
+        queue.async { [self] in
+            for reading in connections {
+                reading.cancel()
+            }
+            connections.removeAll()
+        }
     }
 
     private func accept(_ connection: NWConnection) {
         if connections.count >= maxConnections {
-            guard let oldest = connections.first(where: { !$0.isDone }) else {
+            guard let oldest = connections.first(where: { !$0.isDone && !$0.isCancelled }) else {
                 connection.cancel()
                 return
             }
-            oldest.connection.cancel()
+            oldest.cancel()
         }
         let reading = Reading(connection: connection)
         connections.append(reading)
         connection.stateUpdateHandler = { [weak self] state in
             // A failed connection is cancelled too, so it counts down once, here.
             if case .cancelled = state {
-                reading.task?.cancel()
+                reading.markCancelled()
                 self?.connections.removeAll { $0 === reading }
             }
         }
         connection.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + headerTimeout) {
-            if !reading.hasHeader {
-                connection.cancel()
+        let headerWork = DispatchWorkItem {
+            if !reading.hasHeader, !reading.isCancelled {
+                reading.cancel()
             }
         }
-        queue.asyncAfter(deadline: .now() + readTimeout) {
-            if !reading.isDone {
-                connection.cancel()
+        reading.headerTimeoutWork = headerWork
+        queue.asyncAfter(deadline: .now() + headerTimeout, execute: headerWork)
+        let readWork = DispatchWorkItem {
+            if !reading.isDone, !reading.isCancelled {
+                reading.cancel()
             }
         }
+        reading.readTimeoutWork = readWork
+        queue.asyncAfter(deadline: .now() + readTimeout, execute: readWork)
         receive(on: connection, buffer: Data(), reading: reading)
     }
 
@@ -126,19 +136,41 @@ public final class HTTPServer: @unchecked Sendable {
         var headerEnd: Int?
         var hasHeader: Bool { headerEnd != nil }
         var isDone = false
+        var isCancelled = false
         /// The `Authorization` of a request being handled, when callers are limited.
         var caller: String?
         /// Handles the request and sends its response; cancelled when the connection ends.
         var task: Task<Void, Never>?
+        var headerTimeoutWork: DispatchWorkItem?
+        var readTimeoutWork: DispatchWorkItem?
 
         init(connection: NWConnection) {
             self.connection = connection
+        }
+
+        func cancelTimeouts() {
+            headerTimeoutWork?.cancel()
+            headerTimeoutWork = nil
+            readTimeoutWork?.cancel()
+            readTimeoutWork = nil
+        }
+
+        func markCancelled() {
+            isCancelled = true
+            cancelTimeouts()
+            task?.cancel()
+            task = nil
+        }
+
+        func cancel() {
+            markCancelled()
+            connection.cancel()
         }
     }
 
     private func receive(on connection: NWConnection, buffer: Data, reading: Reading) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
-            guard let self else {
+            guard let self, !reading.isCancelled else {
                 return
             }
             var buffer = buffer
@@ -150,6 +182,8 @@ public final class HTTPServer: @unchecked Sendable {
                 let searchStart = max(0, previousCount - 3)
                 if let range = buffer.range(of: Data("\r\n\r\n".utf8), in: searchStart..<buffer.count) {
                     reading.headerEnd = range.lowerBound
+                    reading.headerTimeoutWork?.cancel()
+                    reading.headerTimeoutWork = nil
                 }
             }
 
@@ -157,12 +191,14 @@ public final class HTTPServer: @unchecked Sendable {
             case .incomplete where error == nil && !isComplete:
                 self.receive(on: connection, buffer: buffer, reading: reading)
             case .incomplete:
-                connection.cancel()
+                reading.cancel()
             case .invalid(let status):
                 reading.isDone = true
+                reading.cancelTimeouts()
                 self.send(HTTPResponse(status: status), on: connection)
             case .request(let request):
                 reading.isDone = true
+                reading.cancelTimeouts()
                 if let limit = self.maxRequestsPerCaller, let caller = request.headers["authorization"] {
                     guard self.connections.filter({ $0.caller == caller }).count < limit else {
                         self.send(HTTPResponse(status: 429), on: connection)
@@ -173,6 +209,9 @@ public final class HTTPServer: @unchecked Sendable {
                 let handler = self.handler
                 reading.task = Task {
                     let response = await handler(request)
+                    guard !Task.isCancelled else {
+                        return
+                    }
                     self.send(response, on: connection)
                     if let stream = response.stream {
                         await self.send(stream, on: connection)
