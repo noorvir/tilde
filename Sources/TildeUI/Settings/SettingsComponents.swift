@@ -356,3 +356,19 @@ func revealInFinder(_ url: URL) {
     }
 }
 
+extension Binding {
+    /// Toggles membership of `element` in a `Set` binding.
+    func contains<Element: Hashable>(_ element: Element) -> Binding<Bool> where Value == Set<Element> {
+        Binding<Bool>(
+            get: { wrappedValue.contains(element) },
+            set: { isIncluded in
+                if isIncluded {
+                    wrappedValue.insert(element)
+                } else {
+                    wrappedValue.remove(element)
+                }
+            }
+        )
+    }
+}
+

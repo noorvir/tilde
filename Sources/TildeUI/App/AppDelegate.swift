@@ -5,9 +5,9 @@ import Combine
 
 /// Status of the local MCP endpoint, shown in Settings.
 @MainActor
-final class ServerState {
+final class ServerState: ObservableObject {
     let port: UInt16
-    var status: HTTPServer.Status = .starting
+    @Published var status: HTTPServer.Status = .starting
 
     init(port: UInt16) {
         self.port = port

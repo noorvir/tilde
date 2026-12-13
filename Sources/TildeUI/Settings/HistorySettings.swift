@@ -117,7 +117,7 @@ struct HistorySettings: View {
                     if index > 0 {
                         SettingsDivider()
                     }
-                    HistoryRow(history: history, record: record, isExpanded: expandedBinding(record))
+                    HistoryRow(history: history, record: record, isExpanded: $history.expanded.contains(record.id))
                 }
             }
 
@@ -135,18 +135,6 @@ struct HistorySettings: View {
             Button("Clear History", role: .destructive, action: history.clear)
         } message: {
             Text("Their notes and images are deleted. Sent reports stay in the inbox.")
-        }
-    }
-
-    private func expandedBinding(_ record: SessionRecord) -> Binding<Bool> {
-        Binding {
-            history.expanded.contains(record.id)
-        } set: { isExpanded in
-            if isExpanded {
-                history.expanded.insert(record.id)
-            } else {
-                history.expanded.remove(record.id)
-            }
         }
     }
 }

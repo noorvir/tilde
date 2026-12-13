@@ -23,7 +23,7 @@ struct AgentSettings: View {
                     if index > 0 {
                         SettingsDivider()
                     }
-                    AgentRow(setup: setup, row: row, isExpanded: expandedBinding(row), onResult: onResult)
+                    AgentRow(setup: setup, row: row, isExpanded: $expanded.contains(row.id), onResult: onResult)
                 }
             } accessory: {
                 Button("Install everywhere") {
@@ -52,18 +52,6 @@ struct AgentSettings: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                 }
-            }
-        }
-    }
-
-    private func expandedBinding(_ row: AgentSetup.Row) -> Binding<Bool> {
-        Binding {
-            expanded.contains(row.id)
-        } set: { isExpanded in
-            if isExpanded {
-                expanded.insert(row.id)
-            } else {
-                expanded.remove(row.id)
             }
         }
     }

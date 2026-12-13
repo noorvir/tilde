@@ -4,11 +4,17 @@ import SwiftUI
 
 struct GeneralSettings: View {
     @ObservedObject var model: SettingsModel
+    @ObservedObject private var server: ServerState
     @State private var launchesAtLogin = SMAppService.mainApp.status == .enabled
     @State private var launchError: String?
 
+    init(model: SettingsModel) {
+        self.model = model
+        self.server = model.server
+    }
+
     private var address: String {
-        "http://127.0.0.1:\(model.server.port)/mcp"
+        "http://127.0.0.1:\(server.port)/mcp"
     }
 
     var body: some View {
@@ -67,7 +73,7 @@ struct GeneralSettings: View {
     }
 
     private var statusText: String {
-        switch model.server.status {
+        switch server.status {
         case .starting: "Starting"
         case .ready: "Running"
         case .failed: "Port in use"

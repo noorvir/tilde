@@ -28,6 +28,21 @@ final class CameraBubble: ObservableObject {
         }
     }
 
+    enum FeedStatus: Equatable {
+        case denied
+        case starting
+        case running
+        case failed
+
+        init(_ state: CameraCapture.State) {
+            switch state {
+            case .starting: self = .starting
+            case .running: self = .running
+            case .failed: self = .failed
+            }
+        }
+    }
+
     enum Menu {
         case camera, microphone, size
     }
@@ -43,16 +58,14 @@ final class CameraBubble: ObservableObject {
     @Published private(set) var shape: Shape
     @Published private(set) var sizeIndex: Int
     @Published private(set) var openMenu: Menu?
-    /// The camera may not be used: the bubble shows a crossed-out camera.
-    @Published private(set) var isDenied = false
-    /// A spinner until the first frame; a retry after a failure.
-    @Published private(set) var cameraState: CameraCapture.State = .starting
+    /// Unified permission and capture feed state for the bubble preview.
+    @Published private(set) var feedStatus: FeedStatus = .starting
 
     private let defaults: UserDefaults
     private let capture = CameraCapture()
     private var bubblePanel: BubblePanel?
     private var barPanel: BubblePanel?
-    private var bubbleObservers: [Any] = []
+    nonisolated(unsafe) private var bubbleObservers: [NSObjectProtocol] = []
     /// Recording mode, also while choosing a source; the bubble shows in it while `isOn`.
     private var isRecordMode = false
     private var showsBar = false
@@ -68,7 +81,14 @@ final class CameraBubble: ObservableObject {
         shape = defaults.string(forKey: "CameraShape").flatMap(Shape.init(rawValue:)) ?? .circle
         sizeIndex = min(max(defaults.object(forKey: "CameraSize") as? Int ?? 1, 0), Self.sizes.count - 1)
         capture.onState = { [weak self] state in
-            self?.cameraState = state
+            guard let self, self.feedStatus != .denied else { return }
+            self.feedStatus = FeedStatus(state)
+        }
+    }
+
+    deinit {
+        for observer in bubbleObservers {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 
@@ -231,7 +251,9 @@ final class CameraBubble: ObservableObject {
     private func startCamera() {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            isDenied = false
+            if feedStatus == .denied {
+                feedStatus = .starting
+            }
             capture.start(cameraID: currentCameraID)
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { granted in
@@ -240,13 +262,17 @@ final class CameraBubble: ObservableObject {
                 }
             }
         default:
-            isDenied = true
+            feedStatus = .denied
         }
     }
 
     private func accessAnswered(_ granted: Bool) {
-        isDenied = !granted
-        if granted, isShowing {
+        guard granted else {
+            feedStatus = .denied
+            return
+        }
+        feedStatus = .starting
+        if isShowing {
             capture.start(cameraID: currentCameraID)
         }
     }
@@ -277,7 +303,7 @@ final class CameraBubble: ObservableObject {
             CameraLog.debug("bubble drag \(ended ? "ended" : "began") at \(panel.map { NSStringFromPoint($0.frame.origin) } ?? "")")
         }
         panel.onClick = { [weak self] in
-            guard let self, cameraState == .failed else {
+            guard let self, feedStatus == .failed else {
                 return
             }
             capture.retry()
@@ -333,17 +359,17 @@ private final class BubblePanel: NSPanel {
     init(frame: NSRect, movesByDrag: Bool) {
         self.movesByDrag = movesByDrag
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        configureBorderlessChrome(level: .floating, collectionBehavior: [.canJoinAllSpaces, .fullScreenAuxiliary])
         isFloatingPanel = true
-        level = .floating
-        backgroundColor = .clear
-        isOpaque = false
-        hasShadow = false
         hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     }
 
     override var canBecomeKey: Bool { false }
+
+    override func orderOut(_ sender: Any?) {
+        press = nil
+        super.orderOut(sender)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         guard movesByDrag else {

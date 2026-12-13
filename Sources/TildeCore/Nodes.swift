@@ -139,18 +139,7 @@ public enum NodeDiscovery {
     }
 
     public static func address(ofAlias host: String) -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        process.arguments = ["-G", host]
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        guard (try? process.run()) != nil else {
-            return nil
-        }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return address(fromSSHSettings: String(decoding: data, as: UTF8.self))
+        captureOutput(tool: "/usr/bin/ssh", arguments: ["-G", host]).flatMap(address(fromSSHSettings:))
     }
 
     /// The machine's own name, when it answers quickly.
@@ -160,17 +149,21 @@ public enum NodeDiscovery {
     }
 
     public static func runningHosts() -> [String] {
+        captureOutput(tool: "/bin/ps", arguments: ["-axo", "command"]).map(sshHosts(inProcessList:)) ?? []
+    }
+
+    private static func captureOutput(tool: String, arguments: [String]) -> String? {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/ps")
-        process.arguments = ["-axo", "command"]
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else {
-            return []
+            return nil
         }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return sshHosts(inProcessList: String(decoding: data, as: UTF8.self))
+        return String(decoding: data, as: UTF8.self)
     }
 }

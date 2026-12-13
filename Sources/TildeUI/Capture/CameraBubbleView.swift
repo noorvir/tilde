@@ -11,35 +11,34 @@ struct CameraBubbleView: View {
         let clip = bubble.shape == .circle ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: bubble.shape.cornerRadius(side: bubble.side)))
         ZStack {
             Color.tildeInk
-            if bubble.isDenied {
+            switch bubble.feedStatus {
+            case .denied:
                 Image(systemName: "video.slash.fill")
                     .font(.system(size: bubble.side * 0.2))
                     .foregroundStyle(.white.opacity(0.6))
-            } else {
+            case .starting:
                 CameraPreview(display: display)
-                switch bubble.cameraState {
-                case .starting:
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.white)
-                case .failed:
-                    VStack(spacing: 4) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 16))
-                        Text("Camera did not start")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("Click to retry")
-                            .font(.system(size: 10.5))
-                            .opacity(0.7)
-                    }
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.tildeInk)
-                case .running:
-                    EmptyView()
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.white)
+            case .failed:
+                CameraPreview(display: display)
+                VStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 16))
+                    Text("Camera did not start")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("Click to retry")
+                        .font(.system(size: 10.5))
+                        .opacity(0.7)
                 }
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.tildeInk)
+            case .running:
+                CameraPreview(display: display)
             }
         }
         .frame(width: bubble.side, height: bubble.side)

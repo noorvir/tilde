@@ -82,6 +82,13 @@ struct ComposerCanvas: NSViewRepresentable {
             place()
         }
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                drag = nil
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
         private func place() {
             let frames = shown.frames(in: bounds.size, clip: clipSize)
             CATransaction.begin()
