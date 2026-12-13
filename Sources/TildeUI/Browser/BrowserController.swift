@@ -311,7 +311,9 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         if window?.isVisible == true || window?.isMiniaturized == true {
             window?.close()
         } else if isHidden {
-            // No window closes, so its pages stop and the Dock policy updates here.
+            // No window closes, so detach KVO observers, stop pages, and update the Dock policy here.
+            observations = []
+            observed = nil
             pages.park()
             NSApp.titledWindowWillClose(window)
         }

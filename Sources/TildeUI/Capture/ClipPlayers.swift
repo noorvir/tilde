@@ -124,6 +124,9 @@ final class ClipPlayers: ObservableObject {
     }
 
     private func startBoth() async {
+        guard !Task.isCancelled, case .starting = playback else {
+            return
+        }
         let players = [screen] + (camera.map { [$0] } ?? [])
         while players.contains(where: { $0.status == .unknown || $0.currentItem?.status == .unknown }) {
             try? await Task.sleep(for: .milliseconds(10))
@@ -139,6 +142,9 @@ final class ClipPlayers: ObservableObject {
         let time = screen.currentTime()
         for player in ready {
             _ = await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        guard !Task.isCancelled, case .starting = playback else {
+            return
         }
         for player in ready {
             _ = await player.preroll(atRate: 1)

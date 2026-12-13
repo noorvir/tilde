@@ -179,6 +179,8 @@ final class SessionSaver {
         if !isSameAsLast {
             // Prune removed notes' PNGs immediately on the archive queue, never blocked by captures.
             archive.saveImages([:], of: record.id, notes: noteIDs)
+            let keptNames = Set(noteIDs.flatMap { [SessionArchive.imageName($0), SessionArchive.contextImageName($0)] })
+            savedImageNames.formIntersection(keptNames)
         }
         let previousActive = activeSessionID
         activeSessionID = record.id

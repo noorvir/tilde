@@ -154,8 +154,8 @@ struct WireframeTests {
             let sentinel = UUID()
             controller.wireframe.shownNote = sentinel
             var readBeforeEnd = false
-            controller.wireframe.newShapes = { [controller] done in
-                readBeforeEnd = controller.wireframe.shownNote == sentinel
+            controller.wireframe.newShapes = { [weak controller] done in
+                readBeforeEnd = controller?.wireframe.shownNote == sentinel
                 let card = Fixtures.wireframeShapes[0]
                 done(DrawingPanel.Drawing(shapes: [card], ids: ["a"], bounds: DrawingShapes.bounds(of: [card])))
             }

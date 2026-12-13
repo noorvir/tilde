@@ -19,7 +19,7 @@ final class ClipRecorder {
         case idle
         case starting(op: Int, video: URL, cameraFile: URL?, endedEarly: Bool)
         case active(ActiveClip)
-        case finishing(op: Int)
+        case finishing(op: Int, cameraFile: URL?)
     }
 
     /// How long the clip in progress has recorded: `before` seconds until `since`, and on
@@ -139,26 +139,36 @@ final class ClipRecorder {
         guard case .active(let clip) = state else {
             return
         }
-        state = .finishing(op: operation)
+        state = .finishing(op: operation, cameraFile: clip.cameraFile)
         Task {
             defer {
-                if case .finishing(let op) = state, op == operation {
+                if case .finishing(let op, _) = state, op == operation {
                     state = .idle
                 }
             }
             do {
                 let finished = try await clip.recorder.stop()
-                guard case .finishing(let op) = state, op == operation else {
+                guard case .finishing(let op, _) = state, op == operation else {
                     try? FileManager.default.removeItem(at: finished.video)
-                    if let cameraFile = clip.cameraFile {
-                        await stopAndDeleteCamera(expectedFile: cameraFile)
-                    }
+                    discardCamera(clip.cameraFile)
                     return
                 }
                 // The camera file is finished, also one cut short by the camera going off, and
                 // put on the clip's time.
                 if let cameraFile = clip.cameraFile, let recording = await camera?.stopRecording(file: cameraFile) {
+                    guard case .finishing(let op, _) = state, op == operation else {
+                        try? FileManager.default.removeItem(at: finished.video)
+                        try? FileManager.default.removeItem(at: recording.file)
+                        return
+                    }
                     await CameraAlignment.align(recording, toClipStartingAt: finished.start)
+                }
+                guard case .finishing(let op, _) = state, op == operation else {
+                    try? FileManager.default.removeItem(at: finished.video)
+                    if let cameraFile = clip.cameraFile {
+                        try? FileManager.default.removeItem(at: cameraFile)
+                    }
+                    return
                 }
                 let target = Target.recording(video: finished.video, seconds: finished.seconds, source: clip.name)
                 let annotation = Annotation(comment: "", target: target, frame: clip.frame, image: finished.poster, contextImage: nil)
@@ -171,10 +181,8 @@ final class ClipRecorder {
                 log.notice("recorded \(Int(finished.seconds), privacy: .public) s")
             } catch {
                 log.error("could not finish recording: \(String(describing: error), privacy: .public)")
-                if let cameraFile = clip.cameraFile {
-                    await stopAndDeleteCamera(expectedFile: cameraFile)
-                }
-                if case .finishing(let op) = state, op == operation {
+                discardCamera(clip.cameraFile)
+                if case .finishing(let op, _) = state, op == operation {
                     dispatch(.clipFailed(operation), [:])
                 }
             }
@@ -186,20 +194,16 @@ final class ClipRecorder {
         switch state {
         case .idle:
             return
-        case .finishing:
+        case .finishing(_, let cameraFile):
             state = .idle
-            return
+            discardCamera(cameraFile)
         case .starting(_, _, let cameraFile, _):
             state = .idle
-            if let cameraFile {
-                Task { await stopAndDeleteCamera(expectedFile: cameraFile) }
-            }
+            discardCamera(cameraFile)
         case .active(let clip):
             state = .idle
             clip.recorder.discard()
-            if let cameraFile = clip.cameraFile {
-                Task { await stopAndDeleteCamera(expectedFile: cameraFile) }
-            }
+            discardCamera(clip.cameraFile)
         }
     }
 
@@ -209,16 +213,17 @@ final class ClipRecorder {
             return
         }
         state = .idle
-        if let currentFile {
-            Task { await stopAndDeleteCamera(expectedFile: currentFile) }
-        }
+        discardCamera(currentFile)
     }
 
-    private func stopAndDeleteCamera(expectedFile: URL) async {
-        if let recording = await camera?.stopRecording(file: expectedFile) {
-            try? FileManager.default.removeItem(at: recording.file)
+    private func discardCamera(_ file: URL?) {
+        guard let file else {
+            return
+        }
+        if let camera {
+            camera.discardRecording(file: file)
         } else {
-            try? FileManager.default.removeItem(at: expectedFile)
+            try? FileManager.default.removeItem(at: file)
         }
     }
 

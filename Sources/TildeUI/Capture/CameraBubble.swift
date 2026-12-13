@@ -152,6 +152,11 @@ final class CameraBubble: ObservableObject {
         await capture.stopRecording(file: file)
     }
 
+    /// Stops and deletes `file`, ordered synchronously before any later `startRecording(to:)`.
+    func discardRecording(file: URL) {
+        capture.discardRecording(file: file)
+    }
+
     // MARK: - Choices
 
     func toggle() {

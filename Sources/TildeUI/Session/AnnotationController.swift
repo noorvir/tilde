@@ -129,7 +129,6 @@ final class AnnotationController: ObservableObject {
     }
     /// A saved session waiting to populate the exact session ID started for it.
     struct PendingRestore {
-        let id: String
         let record: SessionRecord
         let keepsCreated: Bool
     }
@@ -212,6 +211,8 @@ final class AnnotationController: ObservableObject {
     var liveDrawToken = UUID()
     /// Keeps Draw's shapes as a draft after Draw ends; Send waits for it.
     var keepingDraw: Task<Void, Never>?
+    /// Identifies the latest `keepingDraw` task so an older save never hides the canvas early.
+    var keepingDrawToken = UUID()
     /// Draw's canvas is on its way to the pointer's screen.
     var movingDraw: Task<Void, Never>?
     /// Draw's shapes that ↩ has not finished, as the canvas counted them at the last Esc.
@@ -607,7 +608,7 @@ final class AnnotationController: ObservableObject {
                 drawSaveTime.cancel()
                 liveDrawGroup = nil
                 liveDrawToken = UUID()
-                if hasShapes || wireframeDraft != nil {
+                if hasShapes || wireframeDraft != nil || keepingDraw != nil {
                     let sessionID = session?.id
                     var takenStream: AsyncStream<DrawingPanel.Drawing?>?
                     if hasShapes {
@@ -622,6 +623,8 @@ final class AnnotationController: ObservableObject {
                         drawing.panel.holdNewShapes()
                     }
                     let previousDraw = keepingDraw
+                    let token = UUID()
+                    keepingDrawToken = token
                     keepingDraw = Task {
                         await previousDraw?.value
                         await wireframeDraft?.value
@@ -635,8 +638,11 @@ final class AnnotationController: ObservableObject {
                                 }
                             }
                         }
-                        if !isDrawing {
-                            drawing.panel.hide()
+                        if keepingDrawToken == token {
+                            keepingDraw = nil
+                            if !isDrawing {
+                                drawing.panel.hide()
+                            }
                         }
                     }
                 } else {

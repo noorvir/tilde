@@ -34,9 +34,11 @@ extension AnnotationController {
         liveDrawGroup = nil
         liveDrawToken = UUID()
         guard let note = await drawing.takeNote() else {
-            drawing.panel.endEditing()
-            if session?.id == sessionID, isDrawing, !isWireframe, !isDrawingPaused, commentBox.pending == nil, flowGeneration == generation {
-                drawing.panel.resumeDrawing()
+            if session?.id == sessionID, flowGeneration == generation, commentBox.pending == nil {
+                drawing.panel.endEditing()
+                if isDrawing, !isWireframe, !isDrawingPaused {
+                    drawing.panel.resumeDrawing()
+                }
             }
             return
         }
@@ -218,14 +220,15 @@ extension AnnotationController {
             return
         }
         let sessionID = session?.id
+        let activation = wireframeActivation
         wireframeSaveTime.start(0.5) { [weak self] in
-            guard let self, self.session?.id == sessionID, isWireframe, !wireframe.isTaking else {
+            guard let self, self.session?.id == sessionID, isWireframe, !wireframe.isTaking, wireframeActivation == activation else {
                 return
             }
             let id = wireframe.shownNote
             wireframe.readDraft { [weak self] note in
                 // Done, another note edit, or the mode's end came before the page's answer.
-                guard let self, self.session?.id == sessionID, isWireframe, !wireframe.isTaking, wireframe.shownNote == id else {
+                guard let self, self.session?.id == sessionID, isWireframe, !wireframe.isTaking, wireframeActivation == activation, wireframe.shownNote == id else {
                     return
                 }
                 // Every component deleted: a draft goes; a sent or finished note waits for Done.
