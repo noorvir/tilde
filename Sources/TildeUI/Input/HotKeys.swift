@@ -63,13 +63,30 @@ final class HotKeys {
     }
 
     deinit {
-        for reference in references {
-            UnregisterEventHotKey(reference)
-        }
-        if let handler {
-            RemoveEventHandler(handler)
-        }
+        let refs = references
+        let eventHandler = handler
         menuObservers.forEach(NotificationCenter.default.removeObserver)
+        guard !refs.isEmpty || eventHandler != nil else {
+            return
+        }
+        if Thread.isMainThread {
+            for reference in refs {
+                UnregisterEventHotKey(reference)
+            }
+            if let eventHandler {
+                RemoveEventHandler(eventHandler)
+            }
+        } else {
+            let box = CarbonHotKeyBox(references: refs, handler: eventHandler)
+            DispatchQueue.main.async {
+                for reference in box.references {
+                    UnregisterEventHotKey(reference)
+                }
+                if let eventHandler = box.handler {
+                    RemoveEventHandler(eventHandler)
+                }
+            }
+        }
     }
 
     private func registerAll() {
@@ -102,4 +119,9 @@ final class HotKeys {
             references.append(reference)
         }
     }
+}
+
+private struct CarbonHotKeyBox: @unchecked Sendable {
+    let references: [EventHotKeyRef]
+    let handler: EventHandlerRef?
 }

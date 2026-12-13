@@ -38,8 +38,25 @@ final class EventMonitorBag {
     }
 
     deinit {
-        for monitor in monitors {
-            NSEvent.removeMonitor(monitor)
+        let toRemove = monitors
+        guard !toRemove.isEmpty else {
+            return
+        }
+        if Thread.isMainThread {
+            for monitor in toRemove {
+                NSEvent.removeMonitor(monitor)
+            }
+        } else {
+            let box = MonitorBox(items: toRemove)
+            DispatchQueue.main.async {
+                for monitor in box.items {
+                    NSEvent.removeMonitor(monitor)
+                }
+            }
         }
     }
+}
+
+private struct MonitorBox: @unchecked Sendable {
+    let items: [Any]
 }

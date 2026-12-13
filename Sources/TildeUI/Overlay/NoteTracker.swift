@@ -91,8 +91,18 @@ final class NoteTracker: ObservableObject {
     }
 
     deinit {
-        trackingTimer?.invalidate()
-        contentTimer?.invalidate()
+        let timers = [trackingTimer, contentTimer].compactMap { $0 }
+        guard !timers.isEmpty else {
+            return
+        }
+        if Thread.isMainThread {
+            timers.forEach { $0.invalidate() }
+        } else {
+            let box = TimerBox(timers: timers)
+            DispatchQueue.main.async {
+                box.timers.forEach { $0.invalidate() }
+            }
+        }
     }
 
     /// Something happened that can change what the notes' windows show: input, a window that
@@ -574,4 +584,8 @@ final class NoteTracker: ObservableObject {
             contentGone = gone
         }
     }
+}
+
+private struct TimerBox: @unchecked Sendable {
+    let timers: [Timer]
 }
