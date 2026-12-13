@@ -28,14 +28,19 @@ extension AnnotationController {
 
     /// Makes a note of what was just drawn. Nothing drawn: nothing happens.
     func addDrawingNote() async {
+        let sessionID = session?.id
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
         guard let note = await drawing.takeNote() else {
             drawing.panel.endEditing()
-            if isDrawing {
+            if session?.id == sessionID, isDrawing {
                 drawing.panel.resumeDrawing()
             }
+            return
+        }
+        guard session?.id == sessionID, isDrawing, !isWireframe else {
+            drawing.panel.remove(note.drawingIDs)
             return
         }
         openComposer(note)
@@ -105,15 +110,16 @@ extension AnnotationController {
               let from = drawing.panel.activeScreenFrame, from != screen.frame else {
             return
         }
+        let sessionID = session?.id
         movingDraw = Task {
             // The canvas moves at once; the note of the shapes left behind, whose pictures take
             // time, is made after.
             let left = drawing.panel.hasGroup ? await drawing.panel.takeNewShapes() : nil
-            if isDrawing, !isWireframe, pauses.isEmpty, commentBox.pending == nil {
+            if session?.id == sessionID, isDrawing, !isWireframe, pauses.isEmpty, commentBox.pending == nil {
                 drawing.start()
                 updateOverlayInput()
             }
-            if let left, !left.ids.isEmpty {
+            if session?.id == sessionID, let left, !left.ids.isEmpty {
                 await keepDrawingDraft(of: left)
             }
             movingDraw = nil
@@ -153,8 +159,17 @@ extension AnnotationController {
     /// own comment; or they replace the note that they were shown from. Then the mode ends.
     /// Nothing drawn: the mode only ends.
     func takeWireframe() async {
+        let sessionID = session?.id
+        let replaces = wireframe.shownNote
         wireframeSaveTime.cancel()
-        if let taken = await wireframe.take() {
+        let taken = await wireframe.take(replacing: replaces)
+        guard session?.id == sessionID, isWireframe else {
+            if let taken {
+                drawing.panel.remove(taken.note.drawingIDs)
+            }
+            return
+        }
+        if let taken {
             keepWireframe(taken.note, replacing: taken.replaces, isUnfinished: false)
         }
         dispatch(.wireframeTaken)
@@ -163,16 +178,24 @@ extension AnnotationController {
     /// The mode ends: the components that Done did not take stay as the wireframe's draft. The
     /// canvas shows them until their pictures are made.
     func keepWireframeAtEnd() {
+        let sessionID = session?.id
         let id = wireframe.shownNote
-        let (kept, keeping) = AsyncStream.makeStream(of: Void.self)
-        wireframe.readDraft(taking: true) { [weak self] note in
-            if let note {
-                self?.keepWireframe(note, replacing: id, isUnfinished: true)
-            }
-            keeping.finish()
-        }
+        let previous = keepingWireframe
         keepingWireframe = Task {
-            for await _ in kept {}
+            await previous?.value
+            let note: NewNote? = await withCheckedContinuation { continuation in
+                wireframe.readDraft(taking: true) { note in
+                    continuation.resume(returning: note)
+                }
+            }
+            guard let note else {
+                return
+            }
+            guard session?.id == sessionID else {
+                drawing.panel.remove(note.drawingIDs)
+                return
+            }
+            keepWireframe(note, replacing: id, isUnfinished: true)
         }
     }
 
@@ -182,14 +205,15 @@ extension AnnotationController {
         guard isWireframe, !wireframe.isTaking else {
             return
         }
+        let sessionID = session?.id
         wireframeSaveTime.start(0.5) { [weak self] in
-            guard let self, isWireframe, !wireframe.isTaking else {
+            guard let self, self.session?.id == sessionID, isWireframe, !wireframe.isTaking else {
                 return
             }
             let id = wireframe.shownNote
             wireframe.readDraft { [weak self] note in
-                // Done or the mode's end came before the page's answer: theirs are newer.
-                guard let self, isWireframe, !wireframe.isTaking else {
+                // Done, another note edit, or the mode's end came before the page's answer.
+                guard let self, self.session?.id == sessionID, isWireframe, !wireframe.isTaking, wireframe.shownNote == id else {
                     return
                 }
                 // Every component deleted: a draft goes; a sent or finished note waits for Done.
@@ -227,7 +251,7 @@ extension AnnotationController {
         }
         // The note keeps its id, and so the names of its saved pictures: the old ones go.
         if let session, note.captures != nil {
-            archive.forgetImages(of: id, in: session.id)
+            saver.forgetImages(of: id, in: session.id)
         }
         drafts[index] = drafts[index].redrawn(as: note)
         drafts[index].isUnfinished = isUnfinished

@@ -41,8 +41,15 @@ extension AnnotationController {
     /// A stopped clip goes to the list, and the preview opens on it once the flow is done with
     /// the stop.
     func keepClip(_ draft: Draft) {
+        let sessionID = session?.id
+        let generation = dispatchCount
         drafts.append(draft)
         Task { @MainActor in
+            guard self.session?.id == sessionID, self.dispatchCount == generation,
+                  self.drafts.contains(where: { $0.id == draft.id })
+            else {
+                return
+            }
             self.preview(draft.id)
             self.onboarding.did(.clipSaved)
         }

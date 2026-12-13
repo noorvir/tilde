@@ -93,6 +93,67 @@ struct SessionArchiveTests {
         #expect(archive.closeUp(of: gone, in: record.id) == nil)
     }
 
+    /// Overlapping `SessionSaver.save()` calls serialize image writes so an older slow snapshot
+    /// cannot prune a newer note's PNG, and `forgetImages` clears the in-memory saved cache.
+    @Test func overlappingSavesPreserveNewerImagesAndForgetRewrites() async throws {
+        let archive = Fixtures.archive()
+        let saver = SessionSaver(archive: archive)
+        let session = Fixtures.session()
+
+        var releaseFirstCapture: CheckedContinuation<Captures, Never>?
+        let firstDraft = Draft(
+            annotation: Annotation(comment: "first", target: .region, frame: CGRect(x: 0, y: 0, width: 10, height: 10), image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task {
+                await withCheckedContinuation { continuation in
+                    releaseFirstCapture = continuation
+                }
+            }
+        )
+        let secondDraft = Draft(
+            annotation: Annotation(comment: "second", target: .region, frame: CGRect(x: 0, y: 0, width: 10, height: 10), image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task { Captures(image: Data([2]), contextImage: Data([20])) }
+        )
+
+        var currentDrafts = [firstDraft]
+        saver.snapshot = { SessionSaver.Snapshot(session: session, drafts: currentDrafts, pageURL: nil, scopeApp: nil) }
+        saver.start(created: Date())
+        saver.save()
+
+        // Second note arrives while the first capture is still in flight.
+        currentDrafts = [firstDraft, secondDraft]
+        saver.save()
+
+        while releaseFirstCapture == nil {
+            await Task.yield()
+        }
+        releaseFirstCapture?.resume(returning: Captures(image: Data([1]), contextImage: Data([10])))
+
+        await saver.flushPendingImageSaves(timeout: .seconds(2))
+        archive.flush()
+
+        let saved = try #require(archive.record(session.id))
+        let note1 = try #require(saved.notes.first { $0.id == firstDraft.id })
+        let note2 = try #require(saved.notes.first { $0.id == secondDraft.id })
+        #expect(archive.closeUp(of: note1, in: session.id) == Data([1]))
+        #expect(archive.closeUp(of: note2, in: session.id) == Data([2]))
+
+        // Forgetting a redrawn note's images clears the cache so the replacement image is written.
+        saver.forgetImages(of: secondDraft.id, in: session.id)
+        let redrawnSecond = Draft(
+            annotation: Annotation(id: secondDraft.id, comment: "second-v2", target: .region, frame: CGRect(x: 0, y: 0, width: 10, height: 10), image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task { Captures(image: Data([99]), contextImage: Data([99])) }
+        )
+        currentDrafts = [firstDraft, redrawnSecond]
+        saver.save()
+        await saver.flushPendingImageSaves(timeout: .seconds(2))
+        archive.flush()
+
+        #expect(archive.closeUp(of: note2, in: session.id) == Data([99]))
+    }
+
     @Test func restoredNotesHaveTheirSavedImages() async throws {
         let archive = Fixtures.archive()
         let record = Fixtures.record(isLocal: true, notes: 1, pageURL: nil)

@@ -199,7 +199,7 @@ final class WindowStack {
 
     /// Tilde's windows, but not its overlays, which take the pointer only to pass it on.
     private static var tildeWindows: Set<Int> {
-        Set(NSApp.windows.filter { !($0 is OverlayWindow) }.map(\.windowNumber))
+        Set((NSApp?.windows ?? []).filter { !($0 is OverlayWindow) }.map(\.windowNumber))
     }
 
     private static var overlayLevel: Int {

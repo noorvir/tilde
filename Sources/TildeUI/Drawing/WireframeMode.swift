@@ -277,7 +277,8 @@ final class WireframeMode: ObservableObject {
 
     /// Takes the components off the canvas's list of new shapes, as one note with the screen
     /// as it is with the wireframe on it and as it is under it. Nil when nothing was drawn.
-    func take() async -> Taken? {
+    func take(replacing replaces: Draft.ID? = nil) async -> Taken? {
+        let targetNote = replaces ?? shownNote
         isTaking = true
         defer {
             isTaking = false
@@ -290,12 +291,11 @@ final class WireframeMode: ObservableObject {
         try? await Task.sleep(for: .milliseconds(100))
 
         let chosen = window.flatMap { picker.currentWindow(number: $0.number) }
-        let replaces = shownNote
         let place = place(of: drawn.bounds, chosen: chosen, scope: scope())
 
         let captures = await pictures(place.area)
         let note = Self.note(of: drawn, chosen: chosen, place: place, captures: captures, ids: drawn.ids)
-        return Taken(note: note, replaces: replaces)
+        return Taken(note: note, replaces: targetNote)
     }
 
     /// The components as they are, as a note; nil when there are none. The page gets the calls

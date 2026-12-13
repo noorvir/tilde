@@ -119,6 +119,8 @@ extension AnnotationController {
             return
         }
 
+        let sessionID = session?.id
+        let generation = dispatchCount
         Task {
             var picked = hover
             if let existing = picked, existing.frame.contains(point) {
@@ -126,9 +128,13 @@ extension AnnotationController {
             } else {
                 picked = await picker.pick(at: point, in: scope.window)
             }
-            if let picked {
-                openComposer(NewNote(picked, at: point))
+            guard self.session?.id == sessionID, self.dispatchCount == generation,
+                  isOpen, !isDrawing, !isPickingWindow, pauses.isEmpty, commentBox.pending == nil,
+                  let picked
+            else {
+                return
             }
+            openComposer(NewNote(picked, at: point))
         }
     }
 
@@ -151,8 +157,15 @@ extension AnnotationController {
         let marker = CGPoint(x: rect.maxX, y: rect.minY)
         let window = scope.window ?? picker.window(at: CGPoint(x: rect.midX, y: rect.midY))
         let isOverBrowser = window?.number == browser.windowNumber
+        let sessionID = session?.id
+        let generation = dispatchCount
         Task {
             let anchor = isOverBrowser ? await browser.regionAnchor(for: rect) : nil
+            guard self.session?.id == sessionID, self.dispatchCount == generation,
+                  isOpen, !isDrawing, !isPickingWindow, pauses.isEmpty, commentBox.pending == nil
+            else {
+                return
+            }
             openComposer(NewNote(target: .region, frame: rect, marker: marker, chip: "Region", window: window, anchor: anchor))
         }
     }

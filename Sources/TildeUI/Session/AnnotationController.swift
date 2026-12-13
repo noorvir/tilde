@@ -108,10 +108,18 @@ final class AnnotationController: ObservableObject {
             saver.saveSoon()
         }
     }
+    /// A saved session waiting to populate the next matching session that begins.
+    enum PendingRestore {
+        /// Started locally by `restore(_:)`: consumed only by a local session.
+        case nextLocal(SessionRecord)
+        /// Queued for a specific agent session by `reattach(_:node:)`: consumed only by that ID.
+        case matching(id: String, SessionRecord)
+    }
+
     /// The saved session that the restore question offers.
     var restoreRecord: SessionRecord?
-    /// A saved session whose notes the next session starts with.
-    var pendingRestore: SessionRecord?
+    /// A saved session whose notes the next matching session starts with.
+    var pendingRestore: PendingRestore?
 
     // MARK: - The HUD
 
@@ -535,7 +543,9 @@ final class AnnotationController: ObservableObject {
                 let wireframeDraft = keepingWireframe
                 keepingWireframe = nil
                 if hasShapes || wireframeDraft != nil {
+                    let previousDraw = keepingDraw
                     keepingDraw = Task {
+                        await previousDraw?.value
                         await wireframeDraft?.value
                         if hasShapes {
                             await keepDrawingDraft()
@@ -642,28 +652,36 @@ final class AnnotationController: ObservableObject {
         // In Draw, Esc depends on how many shapes ↩ has not finished: the canvas counts them
         // first, so that the flow decides with the number as it is now.
         if isDrawing, !isWireframe, drawing.panel.hasGroup, confirmation == nil, commentBox.pending == nil {
+            let sessionID = session?.id
+            let generation = dispatchCount
             drawing.panel.newShapes { [weak self] drawn in
-                self?.countedShapes = drawn.map { DrawingShapes.count(of: $0.shapes) } ?? 0
-                self?.dispatch(.escape)
+                guard let self, self.session?.id == sessionID, self.dispatchCount == generation, isDrawing, !isWireframe else {
+                    return
+                }
+                self.countedShapes = drawn.map { DrawingShapes.count(of: $0.shapes) } ?? 0
+                self.dispatch(.escape)
             }
             return
         }
         dispatch(.escape)
     }
 
-    /// A draft save waits for changes to stop.
+    /// A draft save or image write waits for completion.
     var hasWaitingDraftSave: Bool {
-        drawSaveTime.isPending || wireframeSaveTime.isPending
+        drawSaveTime.isPending || wireframeSaveTime.isPending || saver.hasPendingImageSave
     }
 
-    /// Before Tilde quits: the draft saves that wait for changes to stop run now. `done` comes
-    /// once their shapes are read.
+    /// Before Tilde quits: flushes pending draft reads and awaits in-flight image saves.
     func saveWaitingDrafts(_ done: @escaping @MainActor () -> Void) {
+        let hadDraftTimer = drawSaveTime.isPending || wireframeSaveTime.isPending
         drawSaveTime.runNow()
         wireframeSaveTime.runNow()
-        // The page answers within a few frames.
         Task {
-            try? await Task.sleep(for: .milliseconds(300))
+            if hadDraftTimer {
+                // Allow the canvas JS round-trip to queue its `saver.save()`.
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            await saver.flushPendingImageSaves(timeout: .milliseconds(500))
             done()
         }
     }

@@ -35,12 +35,16 @@ extension AnnotationController {
         log.notice("session \(session.id, privacy: .public) started for \(session.client, privacy: .public)")
 
         var created = Date()
-        if let record = pendingRestore {
+        switch pendingRestore {
+        case .nextLocal(let record) where session.isLocal:
             pendingRestore = nil
-            if record.id == session.id {
-                created = record.created
-            }
             drafts = SessionSaver.drafts(from: record, archive: archive, into: session.id)
+        case .matching(let id, let record) where id == session.id:
+            pendingRestore = nil
+            created = record.created
+            drafts = SessionSaver.drafts(from: record, archive: archive, into: session.id)
+        default:
+            break
         }
         liveDrawGroup = nil
         // The drafts that the last Send left come into this session.
@@ -303,7 +307,7 @@ extension AnnotationController {
             return
         }
         saver.markRestored(record)
-        pendingRestore = record
+        pendingRestore = .nextLocal(record)
         _ = store.start(client: "You", url: record.pageURL.flatMap(URL.init(string:)), isLocal: true)
     }
 
@@ -325,7 +329,7 @@ extension AnnotationController {
         guard let record = archive.record(id), record.state == .active, !record.isLocal, record.node == node else {
             return false
         }
-        pendingRestore = record
+        pendingRestore = .matching(id: record.id, record)
         _ = store.start(id: record.id, client: record.client, node: record.node, url: record.pageURL.flatMap(URL.init(string:)))
         return true
     }

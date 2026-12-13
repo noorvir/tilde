@@ -99,8 +99,9 @@ final class SessionArchive: @unchecked Sendable {
         }
     }
 
-    /// Saves a session's images not on disk yet, keyed by file name.
-    func saveImages(_ images: [String: Data], of id: String, notes: [UUID]) {
+    /// Saves a session's images not on disk yet, keyed by file name. When `notes` is non-nil,
+    /// PNGs belonging to removed notes are pruned; nil writes missing files without pruning.
+    func saveImages(_ images: [String: Data], of id: String, notes: [UUID]?) {
         queue.async { [self] in
             let folder = folder(id)
             for (name, data) in images {
@@ -110,6 +111,9 @@ final class SessionArchive: @unchecked Sendable {
                 }
                 try? createPrivateFolder(folder)
                 try? writePrivate(data, to: url)
+            }
+            guard let notes else {
+                return
             }
             // The pictures of a comment box that closed, or that became a note of its own.
             let kept = Set(notes.flatMap { [Self.imageName($0), Self.contextImageName($0)] })

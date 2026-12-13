@@ -37,6 +37,16 @@ final class SessionSaver {
     private var sleepObserver: NSObjectProtocol?
     private var lastSavedRecord: SessionRecord?
     private var savedImageNames: Set<String> = []
+    /// Increments on every `start`/`stop`, scoping `savedImageNames` to the active run.
+    private var sessionRun = 0
+    /// Per-session monotonic save revision; only the latest revision prunes removed PNGs.
+    private var revisions: [String: Int] = [:]
+    /// Per-session serialized image-save chain so older snapshots never overwrite newer ones.
+    private var pendingImageSaves: [String: Task<Void, Never>] = [:]
+
+    var hasPendingImageSave: Bool {
+        !pendingImageSaves.isEmpty
+    }
 
     init(archive: SessionArchive) {
         self.archive = archive
@@ -45,6 +55,7 @@ final class SessionSaver {
     /// Saves a session that started at `created` from now on, until `stop()`.
     func start(created: Date) {
         self.created = created
+        sessionRun += 1
         lastSavedRecord = nil
         savedImageNames = []
         checkpointTimer?.invalidate()
@@ -69,8 +80,37 @@ final class SessionSaver {
         checkpointTimer?.invalidate()
         checkpointTimer = nil
         saveTime.cancel()
+        sessionRun += 1
         lastSavedRecord = nil
         savedImageNames = []
+    }
+
+    /// Removes a note's saved images from disk and from the in-memory cache so the next save
+    /// writes the replacement pictures.
+    func forgetImages(of note: UUID, in id: String) {
+        savedImageNames.remove(SessionArchive.imageName(note))
+        savedImageNames.remove(SessionArchive.contextImageName(note))
+        archive.forgetImages(of: note, in: id)
+    }
+
+    /// Waits for in-flight image-save tasks up to `timeout` (used during quit).
+    func flushPendingImageSaves(timeout: Duration = .milliseconds(500)) async {
+        let tasks = Array(pendingImageSaves.values)
+        guard !tasks.isEmpty else {
+            return
+        }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for task in tasks {
+                    await task.value
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(for: timeout)
+            }
+            _ = await group.next()
+            group.cancelAll()
+        }
     }
 
     /// Saves half a second after the last change, so a burst of changes is one write.
@@ -100,9 +140,14 @@ final class SessionSaver {
         lastSavedRecord = record
         archive.save(record)
         let archive = self.archive
-        let alreadySaved = savedImageNames
+        let run = sessionRun
+        let revision = (revisions[record.id] ?? 0) + 1
+        revisions[record.id] = revision
+        let previous = pendingImageSaves[record.id]
         let noteIDs = record.notes.map(\.id)
-        Task { [weak self] in
+        let task = Task { [weak self] in
+            await previous?.value
+            let alreadySaved = (self?.sessionRun == run) ? (self?.savedImageNames ?? []) : []
             var images: [String: Data] = [:]
             for draft in snapshot.drafts {
                 let imgKey = SessionArchive.imageName(draft.id)
@@ -131,13 +176,18 @@ final class SessionSaver {
                     images[ctxKey] = ctx
                 }
             }
-            if !images.isEmpty || !isSameAsLast {
-                archive.saveImages(images, of: record.id, notes: noteIDs)
-                if let self, !images.isEmpty {
+            let isLatest = self?.revisions[record.id] == revision
+            if !images.isEmpty || (isLatest && !isSameAsLast) {
+                archive.saveImages(images, of: record.id, notes: isLatest ? noteIDs : nil)
+                if let self, self.sessionRun == run, !images.isEmpty {
                     self.savedImageNames.formUnion(images.keys)
                 }
             }
+            if let self, self.revisions[record.id] == revision {
+                self.pendingImageSaves.removeValue(forKey: record.id)
+            }
         }
+        pendingImageSaves[record.id] = task
     }
 
     /// Saves what is on screen at once, without images still being captured, such as when
