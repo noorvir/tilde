@@ -90,7 +90,7 @@ extension AnnotationController {
             // In a session limited to Tilde's browser, the browser's window has the keys, as
             // after a click on its toolbar: the overlay does not take them from it. The canvas
             // and an open comment take them as usual.
-            if hud.isInBrowser, !isDrawing, !isRecordMode, commentBox.pending == nil, let window = browser.window {
+            if hud.isInBrowser, !isDrawing, !isRecordMode, commentBox.pending == nil, previewCard.id == nil, let window = browser.window {
                 NSApp.activate(ignoringOtherApps: true)
                 window.makeKeyAndOrderFront(nil)
                 return

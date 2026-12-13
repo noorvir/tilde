@@ -61,6 +61,8 @@ A step's `title` and `text` can name a value in braces. The app puts the user's 
 | `{clipShortcut}` | Shortcut that starts and pauses a clip, as key caps. |
 | `{returnKey}` | Return key (`↩`), as a key cap. |
 | `{sendKey}` | Send/Copy shortcut (`⌘↩`), as a key cap. |
+| `{sendAction}` | Primary send button label (`Copy` in local sessions, `Send` in agent sessions). |
+| `{sendDetail}` | Sentence explaining how to copy or send notes for the current session kind. |
 
 Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 

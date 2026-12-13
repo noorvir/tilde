@@ -38,8 +38,8 @@
       },
       {
         "anchor": "send",
-        "title": "Copy {sendKey}",
-        "text": "Copy your notes and paste them into your agent.",
+        "title": "{sendAction} {sendKey}",
+        "text": "{sendDetail}",
         "advance": "reportSent"
       },
       {

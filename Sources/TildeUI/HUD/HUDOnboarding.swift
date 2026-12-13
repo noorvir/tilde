@@ -37,6 +37,8 @@ final class HUDOnboarding {
         case clipShortcut
         case returnKey
         case sendKey
+        case sendAction
+        case sendDetail
     }
 
     /// User actions that can auto-advance a step via its `advance` field.
@@ -49,7 +51,7 @@ final class HUDOnboarding {
     }
 
     private var values: [String: String] {
-        controller.map { Self.values(with: $0.shortcuts) } ?? [:]
+        controller.map { Self.values(with: $0.shortcuts, isLocal: $0.session?.isLocal ?? true) } ?? [:]
     }
 
     private var keyNames: Set<String> {
@@ -63,7 +65,7 @@ final class HUDOnboarding {
         return Set(actions.filter { shortcuts.shortcut(for: $0.value) != nil }.map(\.key.rawValue)).union(fixed)
     }
 
-    static func values(with shortcuts: ShortcutStore) -> [String: String] {
+    static func values(with shortcuts: ShortcutStore, isLocal: Bool = true) -> [String: String] {
         func chip(_ action: ShortcutStore.Action, or text: String = "") -> String {
             shortcuts.shortcut(for: action)?.chip ?? text
         }
@@ -75,6 +77,8 @@ final class HUDOnboarding {
             Value.clipShortcut.rawValue: chip(.pauseOrResume, or: "the record button"),
             Value.returnKey.rawValue: "↩",
             Value.sendKey.rawValue: "⌘↩",
+            Value.sendAction.rawValue: isLocal ? "Copy" : "Send",
+            Value.sendDetail.rawValue: isLocal ? "Copy your notes and paste them into your agent." : "Send your notes directly to your agent.",
         ]
     }
 
@@ -183,10 +187,7 @@ final class HUDOnboarding {
         } else {
             mode = .noMode
         }
-        let clipBusy: Bool = switch controller.recording {
-        case .starting, .finishing: true
-        default: false
-        }
+        let clipBusy = controller.recording != nil && controller.recording != .ready
         let hasQuestion = controller.flow.session?.question != nil
         let canSwitchMode = !clipBusy && !hasQuestion && controller.flow.session?.panel != .preview
         return HUDTourMachine.Snapshot(
@@ -283,21 +284,30 @@ final class HUDOnboarding {
     }
 
     private var placedStackHeight: CGFloat = 0
+    private var placedStep: Int?
     private var shrinkWait: Task<Void, Never>?
     private static let shrinkTime = Duration.milliseconds(300)
 
     private func placeTour(beside hud: NSWindow) {
         let stackHeight = lowerEdge
-        guard case .coachMark = machine.phase, let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame, verifiedVisible: true) else {
+        guard case .coachMark(let stepNumber, _) = machine.phase, let screen = controller?.hud.screen,
+              let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame, verifiedVisible: true)
+        else {
             shrinkWait?.cancel()
             shrinkWait = nil
             placedStackHeight = stackHeight
+            placedStep = nil
             panel?.orderOut(nil)
             pulse?.orderOut(nil)
             return
         }
-        // Wait for a collapsing bar under the pill to fade out before sliding the coach mark up.
-        if stackHeight < placedStackHeight - 0.5 {
+        let targetPulse = clickPoint(hudFrame: hud.frame)
+        if targetPulse == nil {
+            pulse?.orderOut(nil)
+        }
+        // Only delay sliding up when the same step stays on screen while a bar fades out;
+        // a step change updates immediately so the previous step's card is never stale.
+        if placedStep == stepNumber, stackHeight < placedStackHeight - 0.5 {
             if shrinkWait == nil {
                 shrinkWait = Task { [weak self, weak hud] in
                     try? await Task.sleep(for: Self.shrinkTime)
@@ -314,6 +324,7 @@ final class HUDOnboarding {
         shrinkWait?.cancel()
         shrinkWait = nil
         placedStackHeight = stackHeight
+        placedStep = stepNumber
         let tourPanel = panel ?? {
             let made = TourPanel()
             panel = made
@@ -323,15 +334,13 @@ final class HUDOnboarding {
         if tourPanel.containsChrome(NSEvent.mouseLocation) {
             controller?.mouseMoved(to: NSEvent.mouseLocation.flipped)
         }
-        if let point = clickPoint(hudFrame: hud.frame) {
+        if let point = targetPulse {
             let pulsePanel = pulse ?? {
                 let made = PulsePanel()
                 pulse = made
                 return made
             }()
             pulsePanel.show(at: point)
-        } else {
-            pulse?.orderOut(nil)
         }
     }
 

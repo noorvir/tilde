@@ -742,7 +742,9 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         guard frame.maxY > top else {
             return frame
         }
-        return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: max(400, top - frame.minY))
+        let height = max(400, top - frame.minY)
+        let y = max(screen.minY, min(frame.minY, top - height))
+        return CGRect(x: frame.minX, y: y, width: frame.width, height: height)
     }
 
     /// `frame`, or, when it is not mostly on a screen, the same size moved and shrunk onto the

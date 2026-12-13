@@ -155,7 +155,11 @@ extension AnnotationController {
     /// While a session is on screen, brings the HUD forward instead.
     func startLocal() {
         if session != nil {
-            hud.show()
+            if isInactive {
+                dispatch(.startShortcut)
+            } else {
+                hud.show()
+            }
             return
         }
         _ = store.start(client: "You", url: nil, isLocal: true)

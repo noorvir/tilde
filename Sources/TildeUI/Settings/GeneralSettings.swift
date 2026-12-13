@@ -361,11 +361,11 @@ private struct ImportSheet: View {
             defer { importing = nil }
             do {
                 let read = await Task.detached { Result { try BrowserCookies.cookies(of: profile) } }.value
+                try Task.checkCancellation()
                 // The Keychain's question is another app's window, and macOS may bring a third
                 // app forward after it: Tilde's windows come in front again.
                 NSApp.activate(ignoringOtherApps: true)
                 let result = try read.get()
-                try Task.checkCancellation()
                 await browser.add(result.cookies)
                 await spinner.waitForMinimum()
                 let time = Date().formatted(date: .abbreviated, time: .shortened)
