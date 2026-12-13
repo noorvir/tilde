@@ -340,6 +340,9 @@ final class OverlayView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if case .idle = dragState {
+            return
+        }
         let finishedRect = dragState.rect
         defer {
             dragState = .idle

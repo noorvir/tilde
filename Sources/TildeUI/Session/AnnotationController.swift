@@ -32,7 +32,7 @@ final class AnnotationController: ObservableObject {
     private(set) var dispatchCount = 0
     /// Incremented only when `flow.mode` changes (background `.editNote` does not invalidate picks).
     private(set) var flowGeneration = 0
-    private var isDispatching = false
+    private(set) var isDispatching = false
     private var pendingDispatches: [(SessionFlow.Event, [SessionFlow.Effect: () -> Void])] = []
     /// The count after a press made the inactive session active, until the press ends.
     var countAtHUDPress: Int?

@@ -29,6 +29,7 @@ extension AnnotationController {
     /// Makes a note of what was just drawn. Nothing drawn: nothing happens.
     func addDrawingNote() async {
         let sessionID = session?.id
+        let generation = flowGeneration
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
@@ -39,8 +40,14 @@ extension AnnotationController {
             }
             return
         }
-        guard session?.id == sessionID, isDrawing, !isWireframe else {
+        guard session?.id == sessionID else {
             drawing.panel.remove(note.drawingIDs)
+            return
+        }
+        guard isDrawing, !isWireframe, flowGeneration == generation else {
+            // Mode switched while taking the shapes: keep them as an unfinished draft rather than dropping them.
+            add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: true)
+            saver.save()
             return
         }
         openComposer(note)
@@ -160,10 +167,11 @@ extension AnnotationController {
     /// Nothing drawn: the mode only ends.
     func takeWireframe() async {
         let sessionID = session?.id
+        let generation = flowGeneration
         let replaces = wireframe.shownNote
         wireframeSaveTime.cancel()
         let taken = await wireframe.take(replacing: replaces)
-        guard session?.id == sessionID, isWireframe else {
+        guard session?.id == sessionID else {
             if let taken {
                 drawing.panel.remove(taken.note.drawingIDs)
             }
@@ -172,7 +180,9 @@ extension AnnotationController {
         if let taken {
             keepWireframe(taken.note, replacing: taken.replaces, isUnfinished: false)
         }
-        dispatch(.wireframeTaken)
+        if isWireframe, flowGeneration == generation {
+            dispatch(.wireframeTaken)
+        }
     }
 
     /// The mode ends: the components that Done did not take stay as the wireframe's draft. The

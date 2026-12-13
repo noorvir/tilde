@@ -40,7 +40,7 @@ final class NoteTracker: ObservableObject {
             }
             if notes.isEmpty {
                 stopContentTimer()
-            } else if contentTimer == nil {
+            } else if contentTimer == nil || notes.count > oldValue.count {
                 isChanged = true
                 refreshCovers()
                 startContentChecks()
@@ -88,13 +88,6 @@ final class NoteTracker: ObservableObject {
     init(windows: WindowStack, browser: BrowserController) {
         self.windows = windows
         self.browser = browser
-    }
-
-    /// Notes were added: their windows and content are checked from now on.
-    func notesAdded() {
-        isChanged = true
-        refreshCovers()
-        startContentChecks()
     }
 
     /// Something happened that can change what the notes' windows show: input, a window that

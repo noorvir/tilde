@@ -35,19 +35,22 @@ extension AnnotationController {
         log.notice("session \(session.id, privacy: .public) started for \(session.client, privacy: .public)")
 
         var created = Date()
+        var restoredRecordID: String?
         if let pending = pendingRestore, pending.id == session.id {
             pendingRestore = nil
+            restoredRecordID = pending.record.id
             if pending.keepsCreated {
                 created = pending.record.created
             }
             drafts = SessionSaver.drafts(from: pending.record, archive: archive, into: session.id)
         }
         liveDrawGroup = nil
-        // The drafts that the last Send left come into this session.
+        // The drafts that the last Send left come into this session (skip if already restored above).
         if let carried = defaults.string(forKey: Self.carriedDraftsKey), carried != session.id {
             defaults.removeObject(forKey: Self.carriedDraftsKey)
-            if var record = archive.record(carried) {
-                record.notes = record.notes.filter { $0.isUnfinished == true }
+            if carried != restoredRecordID, var record = archive.record(carried) {
+                let existing = Set(drafts.map(\.id))
+                record.notes = record.notes.filter { $0.isUnfinished == true && !existing.contains($0.id) }
                 drafts += SessionSaver.drafts(from: record, archive: archive, into: session.id)
             }
         }

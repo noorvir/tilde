@@ -194,7 +194,7 @@ extension AnnotationController {
     /// The frontmost app changed: pause or resume, and put the overlay back above its window.
     func frontmostAppChanged(to pid: pid_t?) {
         let waits = SessionScope.autoPauses(frontmost: pid, scopePID: scope.window?.pid, ownPID: ProcessInfo.processInfo.processIdentifier)
-        if waits != pauses.contains(.otherApp) {
+        if isDispatching || waits != pauses.contains(.otherApp) {
             log.notice("\(waits ? "auto-paused" : "auto-resumed", privacy: .public) for frontmost pid \(pid ?? 0, privacy: .public)")
             dispatch(waits ? .otherAppInFront : .scopeAppInFront)
         }

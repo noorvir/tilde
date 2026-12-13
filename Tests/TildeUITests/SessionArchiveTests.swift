@@ -268,6 +268,64 @@ struct SessionArchiveTests {
         #expect(elapsed < 0.5)
     }
 
+    /// A redraw of note A while save 1 awaits note B's slow capture must not write stale v1,
+    /// and a stalled deleted note must not block a newer save's images or pruning.
+    @Test func redrawDuringLaterAwaitAndDeletedStalledNoteDoNotCorruptOrBlock() async throws {
+        let archive = Fixtures.archive()
+        let saver = SessionSaver(archive: archive)
+        let session = Fixtures.session()
+        let idA = UUID()
+
+        var releaseSlowB: CheckedContinuation<Captures, Never>?
+        let draftAv1 = Draft(
+            annotation: Annotation(id: idA, comment: "A-v1", target: .region, frame: .zero, image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task { Captures(image: Data([1]), contextImage: nil) }
+        )
+        let draftSlowB = Draft(
+            annotation: Annotation(comment: "B-slow", target: .region, frame: .zero, image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task {
+                await withCheckedContinuation { continuation in
+                    releaseSlowB = continuation
+                }
+            }
+        )
+        defer { releaseSlowB?.resume(returning: Captures(image: nil, contextImage: nil)) }
+
+        var currentDrafts = [draftAv1, draftSlowB]
+        saver.snapshot = { SessionSaver.Snapshot(session: session, drafts: currentDrafts, pageURL: nil, scopeApp: nil) }
+        saver.start(created: Date())
+        saver.save()
+
+        while releaseSlowB == nil {
+            await Task.yield()
+        }
+
+        // Redraw A (v2) and delete slow B while save 1 is suspended on B.
+        saver.forgetImages(of: idA, in: session.id)
+        let draftAv2 = Draft(
+            annotation: Annotation(id: idA, comment: "A-v2", target: .region, frame: .zero, image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task { Captures(image: Data([2]), contextImage: nil) }
+        )
+        currentDrafts = [draftAv2]
+        saver.save()
+
+        // Release save 1 AFTER v2 is queued; save 1 must drop both stale A-v1 and deleted B.
+        releaseSlowB?.resume(returning: Captures(image: Data([9]), contextImage: nil))
+        releaseSlowB = nil
+
+        await saver.flushPendingImageSaves(timeout: .seconds(2))
+        archive.flush()
+
+        let saved = try #require(archive.record(session.id))
+        let noteA = try #require(saved.notes.first { $0.id == idA })
+        let noteB = SessionRecord.Note(id: draftSlowB.id, comment: "B-slow", target: .region, frame: .zero, marker: .zero, chip: "Region", anchor: nil, isUnfinished: nil)
+        #expect(archive.closeUp(of: noteA, in: session.id) == Data([2]))
+        #expect(archive.closeUp(of: noteB, in: session.id) == nil)
+    }
+
     @Test func restoredNotesHaveTheirSavedImages() async throws {
         let archive = Fixtures.archive()
         let record = Fixtures.record(isLocal: true, notes: 1, pageURL: nil)

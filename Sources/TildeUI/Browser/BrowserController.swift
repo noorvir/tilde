@@ -643,9 +643,12 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     /// Finds the anchors of the current page in it again. Runs one lookup at a time; changes
     /// during a lookup run one more.
     private var resolveNumber = 0
+    /// Incremented only on explicit teardown/close so slow (>500 ms) page answers still apply.
+    private var resolveCancelGeneration = 0
 
     private func cancelAnchorResolution() {
         resolveNumber += 1
+        resolveCancelGeneration += 1
         resolveWatchdog?.cancel()
         resolveWatchdog = nil
         isResolving = false
@@ -657,19 +660,19 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             resolvesAgain = true
             return
         }
-        guard let activeWebView = observed else {
-            return
-        }
         let onPage = anchors.filter { $0.value.url == pageURL }
         guard !onPage.isEmpty else {
             if !anchorRects.isEmpty {
                 anchorRects = [:]
             }
-            if activeWebView.url != nil, activeWebView.url != BrowserPages.blank {
+            if let activeWebView = observed, activeWebView.url != nil, activeWebView.url != BrowserPages.blank {
                 Task {
                     _ = try? await activeWebView.callAsyncJavaScript("if (window.__tilde && window.__tilde.setAnchors) window.__tilde.setAnchors([])", arguments: [:], contentWorld: .page)
                 }
             }
+            return
+        }
+        guard let activeWebView = observed else {
             return
         }
 
@@ -677,6 +680,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         // A page coming back from memory can leave the question unanswered: ask again.
         resolveNumber += 1
         let number = resolveNumber
+        let cancelGen = resolveCancelGeneration
+        let expectedPage = pageURL
         resolveWatchdog?.cancel()
         resolveWatchdog = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500))
@@ -712,8 +717,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
                 arguments: ["anchors": list],
                 contentWorld: .page
             )
-            // Drop stale responses from superseded generations or inactive tabs.
-            guard resolveNumber == number, activeWebView === self.observed, let json = result as? String else {
+            // Drop responses only after explicit cancel/close, tab switch, or navigation.
+            guard resolveCancelGeneration == cancelGen, activeWebView === self.observed, pageURL == expectedPage, let json = result as? String else {
                 return
             }
             applyResolvedAnchors(json)

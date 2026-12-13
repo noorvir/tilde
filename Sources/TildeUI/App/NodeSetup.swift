@@ -187,6 +187,8 @@ final class NodeSetup: ObservableObject {
     /// Serves the nodes' sockets; links start once it is set.
     var mcp: MCPServer?
     private var linkStates: [String: LinkState] = [:]
+    /// Per-host in-flight detached preparation so reconnect never runs two `prepare()` calls at once.
+    private var preparingHosts: [String: Task<Void, Never>] = [:]
     private var sockets: [String: NodeSocket] = [:]
     private var isLinking = false
     private var isFixed = false
@@ -653,7 +655,11 @@ final class NodeSetup: ObservableObject {
             return
         }
 
+        let previousPrepare = preparingHosts[host]
         let task = Task {
+            if let previousPrepare {
+                await previousPrepare.value
+            }
             guard !Task.isCancelled, isLinking else {
                 return
             }
@@ -663,7 +669,15 @@ final class NodeSetup: ObservableObject {
                     local.start()
                     sockets[host] = local
                 }
-                try await Task.detached { try await Self.prepare(host, socket: socket) }.value
+                let run = Task.detached { try await Self.prepare(host, socket: socket) }
+                let tracker = Task { _ = try? await run.value }
+                preparingHosts[host] = tracker
+                defer {
+                    if preparingHosts[host] == tracker {
+                        preparingHosts[host] = nil
+                    }
+                }
+                try await run.value
                 guard !Task.isCancelled, case .preparing = linkStates[host] else {
                     return
                 }

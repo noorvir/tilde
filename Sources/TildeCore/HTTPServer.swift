@@ -41,6 +41,7 @@ public final class HTTPServer: @unchecked Sendable {
     private let handler: Handler
     private let queue = DispatchQueue(label: "tilde.http")
     private let maxBodySize = 10 * 1024 * 1024
+    private var isStopped = false
     /// Open connections at most. A new one past it closes the oldest that has not sent its
     /// request yet, so idle sockets cannot lock agents out; long polls keep theirs.
     private let maxConnections = 64
@@ -88,6 +89,7 @@ public final class HTTPServer: @unchecked Sendable {
     public func stop() {
         listener.cancel()
         queue.async { [self] in
+            isStopped = true
             for reading in connections {
                 reading.cancel()
             }
@@ -96,6 +98,10 @@ public final class HTTPServer: @unchecked Sendable {
     }
 
     private func accept(_ connection: NWConnection) {
+        guard !isStopped else {
+            connection.cancel()
+            return
+        }
         if connections.count >= maxConnections {
             guard let oldest = connections.first(where: { !$0.isDone && !$0.isCancelled }) else {
                 connection.cancel()
@@ -113,15 +119,15 @@ public final class HTTPServer: @unchecked Sendable {
             }
         }
         connection.start(queue: queue)
-        let headerWork = DispatchWorkItem {
-            if !reading.hasHeader, !reading.isCancelled {
+        let headerWork = DispatchWorkItem { [weak reading] in
+            if let reading, !reading.hasHeader, !reading.isCancelled {
                 reading.cancel()
             }
         }
         reading.headerTimeoutWork = headerWork
         queue.asyncAfter(deadline: .now() + headerTimeout, execute: headerWork)
-        let readWork = DispatchWorkItem {
-            if !reading.isDone, !reading.isCancelled {
+        let readWork = DispatchWorkItem { [weak reading] in
+            if let reading, !reading.isDone, !reading.isCancelled {
                 reading.cancel()
             }
         }

@@ -424,10 +424,6 @@ public struct SessionFlow: Equatable, Sendable {
         self.lastOperation = lastOperation
     }
 
-    public static func == (lhs: SessionFlow, rhs: SessionFlow) -> Bool {
-        lhs.mode == rhs.mode && lhs.choosesInPicker == rhs.choosesInPicker && lhs.lastOperation == rhs.lastOperation
-    }
-
     private mutating func nextOperation() -> Int {
         lastOperation += 1
         return lastOperation

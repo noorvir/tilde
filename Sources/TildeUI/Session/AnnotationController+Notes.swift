@@ -127,7 +127,6 @@ extension AnnotationController {
         var draft = Draft(pending, comment: comment, capture: capture)
         draft.isUnfinished = isUnfinished
         drafts.append(draft)
-        tracker.notesAdded()
         if let tracked = pending.tracked {
             tracker.follow(draft.id, element: tracked)
         }

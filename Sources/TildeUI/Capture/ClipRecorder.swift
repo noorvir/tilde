@@ -77,11 +77,9 @@ final class ClipRecorder {
                 )
                 dispatch(.clipStarted(operation), [
                     .adoptClip: { [self] in
-                        let endedEarly: Bool
-                        if case .starting(let op, let startingVideo, _, let ended) = state, op == operation, startingVideo == video {
-                            endedEarly = ended
-                        } else {
-                            endedEarly = false
+                        guard case .starting(let op, let startingVideo, _, let endedEarly) = state, op == operation, startingVideo == video else {
+                            started.discard()
+                            return
                         }
                         state = .active(ActiveClip(recorder: started, name: name, frame: frame, cameraFile: startedCamera, isPaused: false))
                         clock = (Date(), 0)
