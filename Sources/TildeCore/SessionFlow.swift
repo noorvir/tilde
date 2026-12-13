@@ -662,6 +662,7 @@ public struct SessionFlow: Equatable, Sendable {
             if open.panel == .comment, facts.commentHasText {
                 return leaveComment(&open)
             }
+            open.isInactive = false
             return finishDrawingAndPanel(&open) + [.openBrowser]
 
         case .deleteNote:

@@ -341,20 +341,21 @@ struct OnboardingTests {
         var machine = HUDTourMachine()
         func snap(
             mode: HUDTourMachine.Mode = .noMode, isInactive: Bool = false, isPausedForOtherApp: Bool = false,
-            hasOpenPreview: Bool = false, sessionOpen: Bool = true, canSwitchMode: Bool? = nil
+            hasOpenPreview: Bool = false, hasQuestion: Bool = false, sessionOpen: Bool = true, canSwitchMode: Bool? = nil
         ) -> HUDTourMachine.Snapshot {
             HUDTourMachine.Snapshot(
                 sessionOpen: sessionOpen, mode: mode, isInactive: isInactive, isPausedForOtherApp: isPausedForOtherApp,
-                hasOpenComment: false, commentHasText: false, hasOpenPreview: hasOpenPreview,
-                hasRoomForOnboarding: true, canSwitchMode: canSwitchMode ?? !hasOpenPreview
+                hasOpenComment: false, commentHasText: false, hasOpenPreview: hasOpenPreview, hasQuestion: hasQuestion,
+                hasRoomForOnboarding: true, canSwitchMode: canSwitchMode ?? (!hasOpenPreview && !hasQuestion)
             )
         }
 
-        // While mode switches are blocked (e.g., confirmation question), entering Step 1 waits
+        // While a confirmation question is open, the coach mark hides and entering Step 1 waits
         // without advancing preparedStep or poisoning requestedMode.
-        let blocked = machine.reconcile(flow: flow, snapshot: snap(mode: .noMode, canSwitchMode: false))
+        let blocked = machine.reconcile(flow: flow, snapshot: snap(mode: .noMode, hasQuestion: true))
         #expect(blocked.isEmpty)
         #expect(machine.preparedStep == nil)
+        #expect(machine.phase == .waiting(step: 1, anchor: "annotate"))
 
         // Entering Step 1 (annotate) once unblocked dispatches .toggleAnnotating.
         let enter1 = machine.reconcile(flow: flow, snapshot: snap(mode: .noMode))

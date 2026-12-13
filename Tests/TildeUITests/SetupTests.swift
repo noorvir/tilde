@@ -173,6 +173,7 @@ struct SetupTests {
         await model.refresh()
         #expect(polls == 1)
         #expect(model.screenRecording == .action("Restart"))
-        #expect(window.reopensAfterQuit)
+        // Quitting with ⌘Q while waiting for restart must not relaunch Tilde; only Restart does.
+        #expect(!window.reopensAfterQuit)
     }
 }

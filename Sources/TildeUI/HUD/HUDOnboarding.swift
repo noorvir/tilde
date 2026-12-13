@@ -95,8 +95,14 @@ final class HUDOnboarding {
     private var hudChanges: AnyCancellable?
     private var tourChanges: AnyCancellable?
     private var noteChanges: AnyCancellable?
-    private var hudMoves: NSObjectProtocol?
+    nonisolated(unsafe) private var hudMoves: NSObjectProtocol?
     private var endTask: Task<Void, Never>?
+
+    deinit {
+        if let hudMoves {
+            NotificationCenter.default.removeObserver(hudMoves)
+        }
+    }
 
     private struct SizeKey: Equatable {
         let step: TourStep
@@ -163,7 +169,7 @@ final class HUDOnboarding {
         guard let controller else {
             return HUDTourMachine.Snapshot(
                 sessionOpen: false, mode: .noMode, isInactive: false, isPausedForOtherApp: false,
-                hasOpenComment: false, commentHasText: false, hasOpenPreview: false,
+                hasOpenComment: false, commentHasText: false, hasOpenPreview: false, hasQuestion: false,
                 hasRoomForOnboarding: false, canSwitchMode: false
             )
         }
@@ -181,7 +187,8 @@ final class HUDOnboarding {
         case .starting, .finishing: true
         default: false
         }
-        let canSwitchMode = !clipBusy && controller.flow.session?.question == nil && controller.flow.session?.panel != .preview
+        let hasQuestion = controller.flow.session?.question != nil
+        let canSwitchMode = !clipBusy && !hasQuestion && controller.flow.session?.panel != .preview
         return HUDTourMachine.Snapshot(
             sessionOpen: controller.session != nil,
             mode: mode,
@@ -190,6 +197,7 @@ final class HUDOnboarding {
             hasOpenComment: controller.commentBox.pending != nil,
             commentHasText: controller.commentBox.hasText,
             hasOpenPreview: controller.flow.session?.panel == .preview,
+            hasQuestion: hasQuestion,
             hasRoomForOnboarding: controller.hasRoomForOnboarding,
             canSwitchMode: canSwitchMode
         )
@@ -280,7 +288,7 @@ final class HUDOnboarding {
 
     private func placeTour(beside hud: NSWindow) {
         let stackHeight = lowerEdge
-        guard case .coachMark = machine.phase, let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame) else {
+        guard case .coachMark = machine.phase, let screen = controller?.hud.screen, let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame, verifiedVisible: true) else {
             shrinkWait?.cancel()
             shrinkWait = nil
             placedStackHeight = stackHeight
@@ -356,8 +364,10 @@ final class HUDOnboarding {
     }
 
     /// Places the active tour step's coach mark relative to `hudFrame` within `bounds`.
-    func coachMark(hudFrame: NSRect, bounds: NSRect) -> PlacedCoachMark? {
-        guard let (shown, number, count) = model.flow.step, let labels = model.labels, let target = target(of: shown, hudFrame: hudFrame) else {
+    func coachMark(hudFrame: NSRect, bounds: NSRect, verifiedVisible: Bool = false) -> PlacedCoachMark? {
+        guard let (shown, number, count) = model.flow.step, let labels = model.labels,
+              let target = target(of: shown, hudFrame: hudFrame, verifiedVisible: verifiedVisible)
+        else {
             return nil
         }
         let values = values
@@ -401,10 +411,13 @@ final class HUDOnboarding {
         anchors.frames[Self.stackAnchor]?.maxY ?? 0
     }
 
-    private func target(of step: TourStep, hudFrame: NSRect) -> NSRect? {
-        guard case .coachMark = HUDTourMachine.presentation(flow: model.flow, snapshot: snapshot()),
-              let pill = anchors.frames[Anchor.hud.rawValue]
-        else {
+    private func target(of step: TourStep, hudFrame: NSRect, verifiedVisible: Bool) -> NSRect? {
+        if !verifiedVisible {
+            guard case .coachMark = HUDTourMachine.presentation(flow: model.flow, snapshot: snapshot()) else {
+                return nil
+            }
+        }
+        guard let pill = anchors.frames[Anchor.hud.rawValue] else {
             return nil
         }
         let stack = anchors.frames[Self.stackAnchor] ?? pill
@@ -451,6 +464,7 @@ struct HUDTourMachine: Equatable {
         var hasOpenComment: Bool
         var commentHasText: Bool
         var hasOpenPreview: Bool
+        var hasQuestion: Bool
         var hasRoomForOnboarding: Bool
         var canSwitchMode: Bool
     }
@@ -483,7 +497,7 @@ struct HUDTourMachine: Equatable {
         if step.isEnd {
             return .ended
         }
-        if isHiddenForPause(step: step, snapshot: snapshot) || snapshot.hasOpenPreview || snapshot.hasOpenComment {
+        if isHiddenForPause(step: step, snapshot: snapshot) || snapshot.hasOpenPreview || snapshot.hasOpenComment || snapshot.hasQuestion {
             return .waiting(step: number, anchor: step.anchor)
         }
         if !flow.isWelcome, !snapshot.hasRoomForOnboarding {

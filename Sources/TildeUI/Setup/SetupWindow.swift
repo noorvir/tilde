@@ -3,7 +3,7 @@ import SwiftUI
 import TildeInstaller
 
 /// A permission of macOS that Tilde needs.
-enum Permission {
+enum Permission: String {
     case screenRecording, accessibility
 
     /// Tilde has it. macOS gives Screen Recording to a process from its start only.
@@ -150,10 +150,8 @@ final class SetupModel: ObservableObject {
         return defaults.bool(forKey: pendingKey)
     }
 
-    @Published private(set) var steps: [Permission: PermissionStep] = [
-        .accessibility: PermissionStep(),
-        .screenRecording: PermissionStep(),
-    ]
+    @Published private(set) var accessibilityStep = PermissionStep()
+    @Published private(set) var screenRecordingStep = PermissionStep()
     let setup: AgentSetup
     /// The start shortcut as key caps, such as "⌃⌃".
     let startShortcut: () -> String
@@ -207,7 +205,7 @@ final class SetupModel: ObservableObject {
         }
         // Only poll ScreenCaptureKit after the user pressed Grant in this launch: on a new
         // launch, calling it before a press can show macOS's Screen Recording dialog unprompted.
-        let state = steps[.screenRecording]!.state
+        let state = screenRecordingStep.state
         guard (state == .asked || state == .waitingForRestart), await isSwitchedOn() else {
             return .off
         }
@@ -215,16 +213,11 @@ final class SetupModel: ObservableObject {
     }
 
     var accessibility: SetupState {
-        steps[.accessibility]!.row
+        accessibilityStep.row
     }
 
     var screenRecording: SetupState {
-        steps[.screenRecording]!.row
-    }
-
-    /// Screen Recording is toggled on in System Settings and only needs a restart of Tilde.
-    var isWaitingForRestart: Bool {
-        steps[.screenRecording]!.state == .waitingForRestart
+        screenRecordingStep.row
     }
 
     /// Done when one agent app has Tilde; the user can go on without.
@@ -250,10 +243,20 @@ final class SetupModel: ObservableObject {
     }
 
     private func send(_ event: PermissionStep.Event, to permission: Permission) {
-        var step = steps[permission]!
-        let effect = step.handle(event)
-        if step != steps[permission] {
-            steps[permission] = step
+        let effect: PermissionStep.Effect?
+        switch permission {
+        case .accessibility:
+            var step = accessibilityStep
+            effect = step.handle(event)
+            if step != accessibilityStep {
+                accessibilityStep = step
+            }
+        case .screenRecording:
+            var step = screenRecordingStep
+            effect = step.handle(event)
+            if step != screenRecordingStep {
+                screenRecordingStep = step
+            }
         }
 
         switch effect {
@@ -266,7 +269,7 @@ final class SetupModel: ObservableObject {
     }
 
     private func ask(for permission: Permission) {
-        let name = String(describing: permission)
+        let name = permission.rawValue
         let asked = defaults.stringArray(forKey: Self.askedKey) ?? []
         request(permission, asked.contains(name))
         if !asked.contains(name) {
@@ -412,10 +415,10 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         NSApp.terminate(nil)
     }
 
-    /// Reopens Tilde on quit only when the user explicitly clicked Restart, or when Screen
-    /// Recording is already toggled on and System Settings' Quit & Reopen terminates Tilde.
+    /// Reopens Tilde on quit only when the user explicitly clicked Setup's Restart button,
+    /// never on an intentional Quit command (`⌘Q`).
     var reopensAfterQuit: Bool {
-        restartRequested || (model.isWaitingForRestart && !wasDismissed)
+        restartRequested
     }
 
     /// Opens Tilde again when this process has ended. An app that macOS has opened again by

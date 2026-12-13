@@ -82,11 +82,6 @@ final class HUDPlacement: ObservableObject {
     func resetPosition() {
         panel.resetPosition()
     }
-
-    /// Whether an AppKit screen point is over the visible content of the floating HUD.
-    func contains(_ point: NSPoint) -> Bool {
-        panel.contains(point)
-    }
 }
 
 #if DEBUG

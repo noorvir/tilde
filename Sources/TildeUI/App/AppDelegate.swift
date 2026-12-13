@@ -59,7 +59,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if controller.onboarding.model.flow.end != nil {
             controller.onboarding.model.send(.interrupt)
         }
-        if setupWindow?.reopensAfterQuit == true, updates?.isReadyToInstall != true {
+        if setupWindow?.reopensAfterQuit == true {
             SetupWindow.reopenAfterQuit()
         }
         nodes?.stopLinks()

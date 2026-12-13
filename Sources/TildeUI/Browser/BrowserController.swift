@@ -242,7 +242,7 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
 
     /// Closes the window. Its tabs stay for the next time it opens.
     func close() {
-        if window?.isVisible == true {
+        if window?.isVisible == true || window?.isMiniaturized == true {
             window?.close()
         } else if isHidden {
             // No window closes, so its pages stop and the Dock policy updates here.
@@ -327,6 +327,9 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     func closeTab(_ id: BrowserTabs.ID) {
         guard tabs.ids.count > 1 else {
             pages.remove(id)
+            pageURL = nil
+            address = ""
+            anchorRects = [:]
             close()
             return
         }

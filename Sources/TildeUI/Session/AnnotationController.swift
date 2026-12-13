@@ -596,6 +596,7 @@ final class AnnotationController: ObservableObject {
         case .enterRecording:
             hover = nil
             scope.enterRecording()
+            takeKeyboard()
         case .exitRecording:
             clips.discard()
             scope.exitRecording()

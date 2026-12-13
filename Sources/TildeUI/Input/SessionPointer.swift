@@ -15,9 +15,9 @@ extension AnnotationController {
     }
 
     /// Whether an AppKit screen point is over any visible floating Tilde panel at or above the
-    /// overlay level (HUD, tour, comment box, preview, camera bubble, or any future overlay-level
-    /// panel). Normal-level Tilde windows such as Settings and Setup are handled in z-order by
-    /// `WindowStack.isOverTildeWindow(_:)`.
+    /// overlay level (HUD, tour, comment box, preview, or any future overlay-level panel).
+    /// Lower-level Tilde windows such as Settings, Setup, toasts, and the camera bubble are
+    /// handled in z-order by `WindowStack.isOverTildeWindow(_:)`.
     func isOverTildeChrome(_ appKitPoint: NSPoint) -> Bool {
         let browserWindow = browser.window
         for window in NSApp?.windows ?? [] {
