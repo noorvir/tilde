@@ -62,9 +62,7 @@ extension UXSpecs {
             let hud = try await waitToShow(app, "Annotating")
             #expect(display.frame.contains(hud.frame), "The HUD is at \(hud.frame), not on the display at \(display.frame)")
             try await app.key(.r)
-            try await app.waitToSeeText(containing: "Ready to record")
-            let source = try await app.waitToSeeText(containing: "Display")
-            try await app.click(at: CGPoint(x: source.frame.midX, y: source.frame.midY))
+            try await openSourceDropdown(in: app)
             try await waitToShow(app, "Choose a window")
             try await app.click(at: CGPoint(x: display.frame.midX, y: display.frame.midY))
             try await app.waitToSeeText(containing: "tilde-ux-fixture")
@@ -123,9 +121,7 @@ extension UXSpecs {
             try await app.doubleTap("control")
             try await app.waitToSee("Annotating")
             try await app.key(.r)
-            try await app.waitToSeeText(containing: "Ready to record")
-            let source = try await app.waitToSeeText(containing: "Display")
-            try await app.click(at: CGPoint(x: source.frame.midX, y: source.frame.midY))
+            try await openSourceDropdown(in: app)
             try await app.waitToSee("Choose a window")
             try await app.press("Use window picker")
             try await app.press("Windows")
@@ -221,6 +217,24 @@ extension UXSpecs {
         await app.saveFailure(named: "not-drawn-\(sourceLocation.line)")
         Issue.record("\"\(name)\" is in the accessibility tree but not drawn on screen (\(drawn) places)", sourceLocation: sourceLocation)
         return element
+    }
+
+    /// Opens the source dropdown from the recording bar while ready on a display.
+    func openSourceDropdown(in app: TildeApp, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        try await app.waitToSeeText(containing: "Ready to record", sourceLocation: sourceLocation)
+        let screenNames = await MainActor.run { NSScreen.screens.map(\.localizedName) }
+        let names = Set(screenNames + ["Tilde UX Display", "Screen"])
+        let end = Date().addingTimeInterval(10)
+        while Date() < end {
+            if let source = try await app.seen().first(where: { $0.role == "AXButton" && $0.name.map(names.contains) == true }) {
+                try await app.click(at: CGPoint(x: source.frame.midX, y: source.frame.midY))
+                return
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let seen = try await app.seen().compactMap(\.name)
+        Issue.record("No display source button on screen. Expected one of \(names.sorted()). On screen: \(seen.prefix(40))", sourceLocation: sourceLocation)
+        throw UXFailure(description: "Display source button is not on screen")
     }
 
     /// The session's one clip, once it is saved.

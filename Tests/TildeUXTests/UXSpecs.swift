@@ -665,9 +665,7 @@ struct UXSpecs {
 
             // Record starts ready; clicking the source button chooses a window for the next clip.
             try await app.press("Record screen")
-            try await app.waitToSeeText(containing: "Ready to record")
-            let source = try await app.waitToSeeText(containing: "Display")
-            try await app.click(at: CGPoint(x: source.frame.midX, y: source.frame.midY))
+            try await openSourceDropdown(in: app)
             try await app.waitToSee("Choose a window")
             // The source dropdown under the source button opens the window picker in its
             // place, and Esc goes back to clicking on screen with the dropdown.
