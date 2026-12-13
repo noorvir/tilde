@@ -423,6 +423,44 @@ struct OnboardingTests {
         #expect(placement.frame.minX == 8)
         #expect(placement.arrow.x == CoachMarkShape.arrowInset)
     }
+
+    @Test func upgradeNoticeAnnouncesOnceOnUpgradeOnly() {
+        let content = OnboardingContent(
+            labels: .init(offer: "", welcome: "", takeTour: "", dismiss: "", progress: "", skip: "", back: "", next: "", done: ""),
+            releases: [
+                Release(version: ReleaseVersion("0.3.13")!, improvements: ["Faster sessions."]),
+                Release(version: ReleaseVersion("0.3.12")!, improvements: ["Setup checklist."]),
+            ]
+        )
+
+        // New install records version without showing the upgrade toast.
+        let fresh = MemoryDefaults()
+        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: true, content: content, defaults: fresh) == nil)
+        #expect(fresh.string(forKey: UpgradeNotice.lastVersionKey) == "0.3.13")
+
+        // Existing user upgrading from 0.3.12 sees 0.3.13 once, then nil.
+        let upgraded = MemoryDefaults()
+        upgraded.set("0.3.12", forKey: UpgradeNotice.lastVersionKey)
+        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, content: content, defaults: upgraded) == ReleaseVersion("0.3.13"))
+        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, content: content, defaults: upgraded) == nil)
+
+        // Existing user upgrading from a pre-tracking install (no LastLaunchedVersion) sees it once.
+        let legacy = MemoryDefaults()
+        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, content: content, defaults: legacy) == ReleaseVersion("0.3.13"))
+        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13 (dev)", isNewInstall: false, content: content, defaults: legacy) == nil)
+
+        // Silent background relaunch defers until the next interactive launch.
+        let silent = MemoryDefaults()
+        silent.set("0.3.12", forKey: UpgradeNotice.lastVersionKey)
+        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, isSilentRelaunch: true, content: content, defaults: silent) == nil)
+        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, isSilentRelaunch: false, content: content, defaults: silent) == ReleaseVersion("0.3.13"))
+
+        // Version without changelog notes or downgrade shows nothing.
+        let unlisted = MemoryDefaults()
+        unlisted.set("0.3.12", forKey: UpgradeNotice.lastVersionKey)
+        #expect(UpgradeNotice.upgradedVersion(running: "9.9.9", isNewInstall: false, content: content, defaults: unlisted) == nil)
+        #expect(UpgradeNotice.upgradedVersion(running: "0.3.12", isNewInstall: false, content: content, defaults: upgraded) == nil)
+    }
 }
 
 /// User defaults in memory: a test changes no domain of this Mac.
