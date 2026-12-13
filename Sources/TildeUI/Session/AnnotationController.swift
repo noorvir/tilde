@@ -223,8 +223,6 @@ final class AnnotationController: ObservableObject {
     var deleteAsked: Draft.ID?
     /// The id that the open comment has in the saved record, until it is a note.
     var composerNoteID = UUID()
-    /// The sent session whose unfinished drafts the next session takes.
-    static let carriedDraftsKey = "CarriedDraftsSession"
     /// The double tap, the hold key and the answers to a question.
     let keyMonitors: KeyMonitors
     let picker: ElementPicker
@@ -445,6 +443,7 @@ final class AnnotationController: ObservableObject {
                 self?.drawChanged()
             }
         }
+        canvas.onGroupChanged = { [weak self] in self?.objectWillChange.send() }
         canvas.onAddComment = { [weak self] in _ = self?.endDrawingGroup() }
         canvas.onClickAway = { [weak self] in
             self?.dispatch(.clickAway)
@@ -463,7 +462,6 @@ final class AnnotationController: ObservableObject {
     /// What the flow's rules read of the notes and the comment being written, as they are now.
     var facts: SessionFlow.Facts {
         var facts = SessionFlow.Facts(notes: drafts.count)
-        facts.unfinished = drafts.filter(\.isUnfinished).count
         facts.commentHasText = commentBox.hasText
         facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false
         facts.wireframesOn = wireframes.isOn

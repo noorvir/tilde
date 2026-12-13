@@ -1114,15 +1114,14 @@ struct BehaviourTests {
         #expect(action(.control, nil, nil, false) == nil)
     }
 
-    /// Drafts are not sent: with only drafts there is nothing to send, and Send is off.
-    @Test func onlyDraftsLeaveNothingToSend() {
+    /// Autosaved drafts can be sent without explicitly clicking Done; only an empty list disables Send.
+    @Test func autosavedDraftsCanBeSent() {
+        open(drafts: [])
+        #expect(!controller.canSend)
+
         var drafts = Fixtures.drafts(2)
         drafts[0].isUnfinished = true
         drafts[1].isUnfinished = true
-        open(drafts: drafts)
-        #expect(!controller.canSend)
-
-        drafts[1].isUnfinished = false
         open(drafts: drafts)
         #expect(controller.canSend)
     }

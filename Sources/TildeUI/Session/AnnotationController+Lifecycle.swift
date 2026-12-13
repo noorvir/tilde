@@ -35,24 +35,13 @@ extension AnnotationController {
         log.notice("session \(session.id, privacy: .public) started for \(session.client, privacy: .public)")
 
         var created = Date()
-        var restoredRecordID: String?
         if let pending = pendingRestores.removeValue(forKey: session.id) {
-            restoredRecordID = pending.record.id
             if pending.keepsCreated {
                 created = pending.record.created
             }
             drafts = SessionSaver.drafts(from: pending.record, archive: archive, into: session.id)
         }
         liveDrawGroup = nil
-        // The drafts that the last Send left come into this session (skip if already restored above).
-        if let carried = defaults.string(forKey: Self.carriedDraftsKey), carried != session.id {
-            defaults.removeObject(forKey: Self.carriedDraftsKey)
-            if carried != restoredRecordID, var record = archive.record(carried) {
-                let existing = Set(drafts.map(\.id))
-                record.notes = record.notes.filter { $0.isUnfinished == true && !existing.contains($0.id) }
-                drafts += SessionSaver.drafts(from: record, archive: archive, into: session.id)
-            }
-        }
         saver.start(created: created)
         keyMonitors.startHold()
         picker.windows.start()
@@ -200,12 +189,11 @@ extension AnnotationController {
             return
         }
         Task {
-            // Draw's shapes become a draft first, so the next session takes them.
+            // Draw and Wireframe shapes finish capturing first so Send includes them.
             await keepingDraw?.value
-            // A draft is not sent until Done or its comment finishes it.
-            let notes = drafts.filter { !$0.isUnfinished }
+            let notes = drafts
             guard !notes.isEmpty else {
-                log.error("nothing to send: every note is a draft")
+                log.error("nothing to send")
                 dispatch(.sendFailed(operation))
                 return
             }
@@ -233,10 +221,6 @@ extension AnnotationController {
             notices.showSent(onboarding.sentNotice(base: "Sent to \(session.client)"), status: .done)
         }
         saver.save(state: .sent, reportFolder: report.folder)
-        // Drafts were not sent: the next session takes them.
-        if drafts.contains(where: \.isUnfinished) {
-            defaults.set(session.id, forKey: Self.carriedDraftsKey)
-        }
         store.finish(session.id, with: .sent(report.feedback, folder: report.folder))
         end()
 

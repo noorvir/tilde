@@ -69,7 +69,13 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     }
 
     /// Draw has shapes that no comment has taken yet.
-    private(set) var hasGroup = false
+    private(set) var hasGroup = false {
+        didSet {
+            if hasGroup != oldValue {
+                owner?.onGroupChanged()
+            }
+        }
+    }
 
     var windowNumber: Int? {
         panel?.windowNumber

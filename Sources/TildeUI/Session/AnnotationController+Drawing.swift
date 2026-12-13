@@ -47,8 +47,8 @@ extension AnnotationController {
             return
         }
         guard isDrawing, !isWireframe, flowGeneration == generation else {
-            // Mode switched while taking the shapes: keep them as an unfinished draft rather than dropping them.
-            add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: true)
+            // Mode switched while taking the shapes: keep them as a note rather than dropping them.
+            add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: false)
             saver.save()
             return
         }
@@ -100,7 +100,7 @@ extension AnnotationController {
         guard sessionID != nil, let note = await drawing.note(of: taken), session?.id == sessionID else {
             return
         }
-        add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: true)
+        add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: false)
         saver.save()
     }
 
@@ -209,7 +209,7 @@ extension AnnotationController {
                 drawing.panel.remove(note.drawingIDs)
                 return
             }
-            keepWireframe(note, replacing: id, isUnfinished: true)
+            keepWireframe(note, replacing: id, isUnfinished: false)
         }
     }
 

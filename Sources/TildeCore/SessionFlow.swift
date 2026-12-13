@@ -20,8 +20,6 @@ public struct SessionFlow: Equatable, Sendable {
     public struct Facts: Equatable, Sendable {
         /// The number of notes.
         public var notes = 0
-        /// How many of them are drafts, which Send leaves.
-        public var unfinished = 0
         /// The comment being written has text, and is on a drawing.
         public var commentHasText = false
         public var commentIsOnDrawing = false
@@ -39,11 +37,10 @@ public struct SessionFlow: Equatable, Sendable {
         public var inBrowser = false
 
         public init(
-            notes: Int = 0, unfinished: Int = 0, commentHasText: Bool = false, commentIsOnDrawing: Bool = false,
+            notes: Int = 0, commentHasText: Bool = false, commentIsOnDrawing: Bool = false,
             wireframesOn: Bool = true, toolIsDown: Bool = false
         ) {
             self.notes = notes
-            self.unfinished = unfinished
             self.commentHasText = commentHasText
             self.commentIsOnDrawing = commentIsOnDrawing
             self.wireframesOn = wireframesOn
@@ -406,7 +403,7 @@ public struct SessionFlow: Equatable, Sendable {
         }
         switch open.activity {
         case .recording(.starting), .recording(.finishing): return false
-        default: return facts.notes > facts.unfinished || holdsClip || open.panel == .comment
+        default: return facts.notes > 0 || facts.shapes > 0 || holdsClip || open.panel == .comment
         }
     }
 
@@ -1223,7 +1220,7 @@ public struct SessionFlow: Equatable, Sendable {
             open.activity = .recording(.finishing(operation: nextOperation(), then: .send))
             return effects + [.finishClip]
         }
-        guard facts.notes > 0 else {
+        guard facts.notes > 0 || facts.shapes > 0 else {
             return effects
         }
         effects += finishDrawingAndPanel(&open)
