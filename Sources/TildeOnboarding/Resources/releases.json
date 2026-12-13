@@ -52,6 +52,23 @@
   },
   "releases": [
     {
+      "version": "0.3.14",
+      "date": "2026-12-14",
+      "changes": [
+        {
+          "title": "Submit wireframes and drawings directly",
+          "text": "Copy or send wireframes and drawings right away without clicking Done first. Autosave still protects work in progress if Tilde quits or crashes."
+        }
+      ],
+      "improvements": [
+        "More reliable mode switching, screen and camera recording, and Tilde Browser window handling.",
+        "Cleaner teardown of hot keys, event monitors, and background connections between sessions."
+      ],
+      "fixes": [
+        "Fixed edge cases where rapid mode switches, clip stops, or slow screenshots could drop or overwrite work."
+      ]
+    },
+    {
       "version": "0.3.13",
       "date": "2026-12-13",
       "changes": [
