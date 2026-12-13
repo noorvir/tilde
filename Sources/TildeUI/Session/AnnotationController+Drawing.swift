@@ -181,14 +181,16 @@ extension AnnotationController {
         let sessionID = session?.id
         let id = wireframe.shownNote
         let previous = keepingWireframe
+        let (stream, continuation) = AsyncStream.makeStream(of: NewNote?.self)
+        // Must execute synchronously before `wireframe.end()` queues `setWireframe(null)`.
+        wireframe.readDraft(taking: true) { note in
+            continuation.yield(note)
+            continuation.finish()
+        }
         keepingWireframe = Task {
             await previous?.value
-            let note: NewNote? = await withCheckedContinuation { continuation in
-                wireframe.readDraft(taking: true) { note in
-                    continuation.resume(returning: note)
-                }
-            }
-            guard let note else {
+            var iterator = stream.makeAsyncIterator()
+            guard let note = await iterator.next() ?? nil else {
                 return
             }
             guard session?.id == sessionID else {

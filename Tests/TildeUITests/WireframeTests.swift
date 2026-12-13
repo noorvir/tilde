@@ -150,7 +150,12 @@ struct WireframeTests {
         for event in [SessionFlow.Event.toggleAnnotating, .startDrawing] {
             open(Open(canvas: .wireframe))
             // The canvas has one card that no note has taken, and the screen gives its picture.
-            controller.wireframe.newShapes = { done in
+            // `readDraft(taking: true)` must run synchronously before `wireframe.end()` clears `shownNote`.
+            let sentinel = UUID()
+            controller.wireframe.shownNote = sentinel
+            var readBeforeEnd = false
+            controller.wireframe.newShapes = { [controller] done in
+                readBeforeEnd = controller.wireframe.shownNote == sentinel
                 let card = Fixtures.wireframeShapes[0]
                 done(DrawingPanel.Drawing(shapes: [card], ids: ["a"], bounds: DrawingShapes.bounds(of: [card])))
             }
@@ -159,6 +164,7 @@ struct WireframeTests {
 
             // The canvas's window is not opened here.
             controller.dispatch(event, with: [.showCanvas: {}])
+            #expect(readBeforeEnd)
             #expect(!controller.isWireframe)
             try await until { controller.drafts.first?.annotation.image != nil }
 

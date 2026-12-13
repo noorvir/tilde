@@ -191,7 +191,7 @@ final class ClipPlayers: ObservableObject {
     }
 
     func scrub(to seconds: Double) {
-        guard case .scrubbing = playback else {
+        if case .stopped = playback {
             return
         }
         let time = CMTime(seconds: seconds, preferredTimescale: 600)

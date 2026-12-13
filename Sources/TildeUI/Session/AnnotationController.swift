@@ -30,6 +30,8 @@ final class AnnotationController: ObservableObject {
     nonisolated(unsafe) private var keyboardObservers: [NSObjectProtocol] = []
     /// Counts the events sent to the flow: tells whether a press on the HUD did anything.
     private(set) var dispatchCount = 0
+    /// Incremented only when `flow.mode` changes (background `.editNote` does not invalidate picks).
+    private(set) var flowGeneration = 0
     private var isDispatching = false
     private var pendingDispatches: [(SessionFlow.Event, [SessionFlow.Effect: () -> Void])] = []
     /// The count after a press made the inactive session active, until the press ends.
@@ -123,12 +125,11 @@ final class AnnotationController: ObservableObject {
             saver.saveSoon()
         }
     }
-    /// A saved session waiting to populate the next matching session that begins.
-    enum PendingRestore {
-        /// Started locally by `restore(_:)`: consumed only by a local session.
-        case nextLocal(SessionRecord)
-        /// Queued for a specific agent session by `reattach(_:node:)`: consumed only by that ID.
-        case matching(id: String, SessionRecord)
+    /// A saved session waiting to populate the exact session ID started for it.
+    struct PendingRestore {
+        let id: String
+        let record: SessionRecord
+        let keepsCreated: Bool
     }
 
     /// The saved session that the restore question offers.
@@ -519,6 +520,9 @@ final class AnnotationController: ObservableObject {
         if let startMode = next.startMode, startMode != flow.startMode {
             defaults.set(startMode.rawValue, forKey: "LastMode")
         }
+        if next.mode != flow.mode {
+            flowGeneration += 1
+        }
         flow = next
         if flow.session?.isDrawing == true {
             usedCanvas = true
@@ -703,9 +707,9 @@ final class AnnotationController: ObservableObject {
         // first, so that the flow decides with the number as it is now.
         if isDrawing, !isWireframe, drawing.panel.hasGroup, confirmation == nil, commentBox.pending == nil {
             let sessionID = session?.id
-            let generation = dispatchCount
+            let generation = flowGeneration
             drawing.panel.newShapes { [weak self] drawn in
-                guard let self, self.session?.id == sessionID, self.dispatchCount == generation, isDrawing, !isWireframe else {
+                guard let self, self.session?.id == sessionID, self.flowGeneration == generation, isDrawing, !isWireframe else {
                     return
                 }
                 self.countedShapes = drawn.map { DrawingShapes.count(of: $0.shapes) } ?? 0

@@ -1,8 +1,9 @@
 import AppKit
 
 /// Owns AppKit global and local `NSEvent` monitors and removes every one on `clear()` or `deinit`.
+@MainActor
 final class EventMonitorBag {
-    private var monitors: [Any] = []
+    nonisolated(unsafe) private var monitors: [Any] = []
 
     var isEmpty: Bool {
         monitors.isEmpty
@@ -37,6 +38,8 @@ final class EventMonitorBag {
     }
 
     deinit {
-        clear()
+        for monitor in monitors {
+            NSEvent.removeMonitor(monitor)
+        }
     }
 }

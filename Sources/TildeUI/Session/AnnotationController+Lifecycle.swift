@@ -35,16 +35,12 @@ extension AnnotationController {
         log.notice("session \(session.id, privacy: .public) started for \(session.client, privacy: .public)")
 
         var created = Date()
-        switch pendingRestore {
-        case .nextLocal(let record) where session.isLocal:
+        if let pending = pendingRestore, pending.id == session.id {
             pendingRestore = nil
-            drafts = SessionSaver.drafts(from: record, archive: archive, into: session.id)
-        case .matching(let id, let record) where id == session.id:
-            pendingRestore = nil
-            created = record.created
-            drafts = SessionSaver.drafts(from: record, archive: archive, into: session.id)
-        default:
-            break
+            if pending.keepsCreated {
+                created = pending.record.created
+            }
+            drafts = SessionSaver.drafts(from: pending.record, archive: archive, into: session.id)
         }
         liveDrawGroup = nil
         // The drafts that the last Send left come into this session.
@@ -307,8 +303,9 @@ extension AnnotationController {
             return
         }
         saver.markRestored(record)
-        pendingRestore = .nextLocal(record)
-        _ = store.start(client: "You", url: record.pageURL.flatMap(URL.init(string:)), isLocal: true)
+        let id = SessionStore.newID()
+        pendingRestore = PendingRestore(id: id, record: record, keepsCreated: false)
+        _ = store.start(id: id, client: "You", url: record.pageURL.flatMap(URL.init(string:)), isLocal: true)
     }
 
     /// The session on screen takes a saved session's notes, in their order, and its page in
@@ -329,7 +326,7 @@ extension AnnotationController {
         guard let record = archive.record(id), record.state == .active, !record.isLocal, record.node == node else {
             return false
         }
-        pendingRestore = .matching(id: record.id, record)
+        pendingRestore = PendingRestore(id: record.id, record: record, keepsCreated: true)
         _ = store.start(id: record.id, client: record.client, node: record.node, url: record.pageURL.flatMap(URL.init(string:)))
         return true
     }

@@ -160,10 +160,8 @@ final class NodeSetup: ObservableObject {
         case retrying(Task<Void, Never>)
 
         var isLive: Bool {
-            switch self {
-            case .verifying, .linked: true
-            case .preparing, .retrying: false
-            }
+            if case .linked = self { return true }
+            return false
         }
 
         func holds(_ process: Process) -> Bool {
@@ -666,7 +664,11 @@ final class NodeSetup: ObservableObject {
                     sockets[host] = local
                 }
                 try await Task.detached { try await Self.prepare(host, socket: socket) }.value
-                guard !Task.isCancelled, isLinking, store.load().contains(node), case .preparing = linkStates[host] else {
+                guard !Task.isCancelled, case .preparing = linkStates[host] else {
+                    return
+                }
+                guard isLinking, store.load().contains(node) else {
+                    linkStates[host] = nil
                     return
                 }
                 startTunnel(host, forward: "\(socket):\(local.path)", attempt: attempt)

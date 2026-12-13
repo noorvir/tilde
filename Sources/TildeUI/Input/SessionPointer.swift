@@ -120,7 +120,7 @@ extension AnnotationController {
         }
 
         let sessionID = session?.id
-        let generation = dispatchCount
+        let generation = flowGeneration
         Task {
             var picked = hover
             if let existing = picked, existing.frame.contains(point) {
@@ -128,7 +128,7 @@ extension AnnotationController {
             } else {
                 picked = await picker.pick(at: point, in: scope.window)
             }
-            guard self.session?.id == sessionID, self.dispatchCount == generation,
+            guard self.session?.id == sessionID, self.flowGeneration == generation,
                   isOpen, !isDrawing, !isPickingWindow, pauses.isEmpty, commentBox.pending == nil,
                   let picked
             else {
@@ -158,10 +158,10 @@ extension AnnotationController {
         let window = scope.window ?? picker.window(at: CGPoint(x: rect.midX, y: rect.midY))
         let isOverBrowser = window?.number == browser.windowNumber
         let sessionID = session?.id
-        let generation = dispatchCount
+        let generation = flowGeneration
         Task {
             let anchor = isOverBrowser ? await browser.regionAnchor(for: rect) : nil
-            guard self.session?.id == sessionID, self.dispatchCount == generation,
+            guard self.session?.id == sessionID, self.flowGeneration == generation,
                   isOpen, !isDrawing, !isPickingWindow, pauses.isEmpty, commentBox.pending == nil
             else {
                 return

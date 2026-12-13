@@ -277,8 +277,7 @@ final class WireframeMode: ObservableObject {
 
     /// Takes the components off the canvas's list of new shapes, as one note with the screen
     /// as it is with the wireframe on it and as it is under it. Nil when nothing was drawn.
-    func take(replacing replaces: Draft.ID? = nil) async -> Taken? {
-        let targetNote = replaces ?? shownNote
+    func take(replacing targetNote: Draft.ID?) async -> Taken? {
         isTaking = true
         defer {
             isTaking = false

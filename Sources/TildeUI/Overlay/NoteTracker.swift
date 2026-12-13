@@ -40,6 +40,10 @@ final class NoteTracker: ObservableObject {
             }
             if notes.isEmpty {
                 stopContentTimer()
+            } else if contentTimer == nil {
+                isChanged = true
+                refreshCovers()
+                startContentChecks()
             }
         }
     }

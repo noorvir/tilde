@@ -167,7 +167,7 @@ public final class SessionStore: ObservableObject {
         text.wholeMatch(of: #/[0-9a-f]{8}/#) != nil
     }
 
-    private static func newID() -> String {
+    public static func newID() -> String {
         String(UUID().uuidString.prefix(8)).lowercased()
     }
 }

@@ -153,9 +153,9 @@ final class HUDOnboarding {
     }
 
     /// How long the tour's end chip shows under the HUD.
-    static let endDuration = Duration.seconds(3)
+    static let endDuration: TimeInterval = 3
     /// Slightly longer when the end chip offers a Changelog button.
-    static let releaseEndDuration = Duration.seconds(5)
+    static let releaseEndDuration: TimeInterval = 5
 
     /// The title of the tour's end chip, while it shows on an open session.
     var endTitle: String? {
@@ -258,7 +258,7 @@ final class HUDOnboarding {
     }
 
     private func startEndTimer() {
-        let seconds: TimeInterval = model.flow.isWelcome ? 3 : 5
+        let seconds = model.flow.isWelcome ? Self.endDuration : Self.releaseEndDuration
         endTimer.start(seconds) { [weak self] in
             guard self?.model.flow.end != nil else {
                 return

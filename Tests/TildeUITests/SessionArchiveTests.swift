@@ -154,6 +154,120 @@ struct SessionArchiveTests {
         #expect(archive.closeUp(of: note2, in: session.id) == Data([99]))
     }
 
+    /// A slow capture that resolves after `forgetImages` must not write stale bytes or poison
+    /// `savedImageNames`, so the replacement save writes the fresh PNG.
+    @Test func concurrentForgetDiscardsStaleCaptureAndWritesReplacement() async throws {
+        let archive = Fixtures.archive()
+        let saver = SessionSaver(archive: archive)
+        let session = Fixtures.session()
+        let sharedID = UUID()
+
+        var releaseOldCapture: CheckedContinuation<Captures, Never>?
+        let oldDraft = Draft(
+            annotation: Annotation(id: sharedID, comment: "v1", target: .region, frame: CGRect(x: 0, y: 0, width: 10, height: 10), image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task {
+                await withCheckedContinuation { continuation in
+                    releaseOldCapture = continuation
+                }
+            }
+        )
+        let newDraft = Draft(
+            annotation: Annotation(id: sharedID, comment: "v2", target: .region, frame: CGRect(x: 0, y: 0, width: 10, height: 10), image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task { Captures(image: Data([2]), contextImage: Data([20])) }
+        )
+
+        var currentDrafts = [oldDraft]
+        saver.snapshot = { SessionSaver.Snapshot(session: session, drafts: currentDrafts, pageURL: nil, scopeApp: nil) }
+        saver.start(created: Date())
+        saver.save()
+
+        while releaseOldCapture == nil {
+            await Task.yield()
+        }
+
+        // Redraw forgets images and queues v2 BEFORE v1 capture resolves.
+        saver.forgetImages(of: sharedID, in: session.id)
+        currentDrafts = [newDraft]
+        saver.save()
+
+        releaseOldCapture?.resume(returning: Captures(image: Data([1]), contextImage: Data([10])))
+
+        await saver.flushPendingImageSaves(timeout: .seconds(2))
+        archive.flush()
+
+        let saved = try #require(archive.record(session.id))
+        let note = try #require(saved.notes.first { $0.id == sharedID })
+        #expect(archive.closeUp(of: note, in: session.id) == Data([2]))
+    }
+
+    /// A duplicate save queued behind a deletion save still prunes removed notes' PNGs.
+    @Test func duplicateSaveAfterDeletionStillPrunesDeletedPNG() async throws {
+        let archive = Fixtures.archive()
+        let saver = SessionSaver(archive: archive)
+        let session = Fixtures.session()
+
+        let kept = Draft(
+            annotation: Annotation(comment: "kept", target: .region, frame: CGRect(x: 0, y: 0, width: 10, height: 10), image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task { Captures(image: Data([1]), contextImage: nil) }
+        )
+        let deleted = Draft(
+            annotation: Annotation(comment: "deleted", target: .region, frame: CGRect(x: 0, y: 0, width: 10, height: 10), image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task { Captures(image: Data([2]), contextImage: nil) }
+        )
+
+        var currentDrafts = [kept, deleted]
+        saver.snapshot = { SessionSaver.Snapshot(session: session, drafts: currentDrafts, pageURL: nil, scopeApp: nil) }
+        saver.start(created: Date())
+        saver.save()
+        await saver.flushPendingImageSaves(timeout: .seconds(2))
+        archive.flush()
+
+        let deletedNote = SessionRecord.Note(id: deleted.id, comment: "deleted", target: .region, frame: .zero, marker: .zero, chip: "Region", anchor: nil, isUnfinished: nil)
+        #expect(archive.closeUp(of: deletedNote, in: session.id) == Data([2]))
+
+        // Deletion save immediately followed by an identical non-skipped save.
+        currentDrafts = [kept]
+        saver.save()
+        saver.save()
+
+        await saver.flushPendingImageSaves(timeout: .seconds(2))
+        archive.flush()
+
+        #expect(archive.closeUp(of: deletedNote, in: session.id) == nil)
+    }
+
+    /// `flushPendingImageSaves` must return at its timeout even if an in-flight capture stalls.
+    @Test func flushPendingImageSavesReturnsAtTimeoutWhenCaptureStalls() async {
+        let archive = Fixtures.archive()
+        let saver = SessionSaver(archive: archive)
+        let session = Fixtures.session()
+
+        var releaseStalled: CheckedContinuation<Captures, Never>?
+        let stalledDraft = Draft(
+            annotation: Annotation(comment: "stalled", target: .region, frame: CGRect(x: 0, y: 0, width: 10, height: 10), image: nil, contextImage: nil),
+            marker: .zero, chip: "Region",
+            capture: Task {
+                await withCheckedContinuation { continuation in
+                    releaseStalled = continuation
+                }
+            }
+        )
+        defer { releaseStalled?.resume(returning: Captures(image: nil, contextImage: nil)) }
+
+        saver.snapshot = { SessionSaver.Snapshot(session: session, drafts: [stalledDraft], pageURL: nil, scopeApp: nil) }
+        saver.start(created: Date())
+        saver.save()
+
+        let started = Date()
+        await saver.flushPendingImageSaves(timeout: .milliseconds(80))
+        let elapsed = Date().timeIntervalSince(started)
+        #expect(elapsed < 0.5)
+    }
+
     @Test func restoredNotesHaveTheirSavedImages() async throws {
         let archive = Fixtures.archive()
         let record = Fixtures.record(isLocal: true, notes: 1, pageURL: nil)

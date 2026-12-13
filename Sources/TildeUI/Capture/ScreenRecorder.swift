@@ -349,15 +349,15 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         let buffer: CMSampleBuffer
     }
 
-    /// A busy encoder can refuse the picture; it is offered again up to 60 times (3 s) until
-    /// it is written, a newer frame is, or its stretch of recording ended.
-    private func writeUntilAccepted(_ still: Still, interval: Int, attempt: Int = 0) {
-        guard attempt < 60, state.activeInterval == interval, let time = videoTime(of: still.buffer.presentationTimeStamp), lastTime.map({ time > $0 }) ?? true else {
+    /// A busy encoder can refuse the picture; it is offered again until it is written, a newer
+    /// frame is, or its stretch of recording ended.
+    private func writeUntilAccepted(_ still: Still, interval: Int) {
+        guard state.activeInterval == interval, let time = videoTime(of: still.buffer.presentationTimeStamp), lastTime.map({ time > $0 }) ?? true else {
             return
         }
         guard write(still.buffer, at: time) else {
             queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                self?.writeUntilAccepted(still, interval: interval, attempt: attempt + 1)
+                self?.writeUntilAccepted(still, interval: interval)
             }
             return
         }

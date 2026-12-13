@@ -41,6 +41,10 @@ final class SessionSaver {
     private var sessionRun = 0
     /// Per-session monotonic save revision; only the latest revision prunes removed PNGs.
     private var revisions: [String: Int] = [:]
+    /// Per-note monotonic forget revision; drops stale in-flight captures after a redraw.
+    private var imageRevisions: [UUID: Int] = [:]
+    /// Sessions with record changes whose removed PNGs still need pruning by the latest save.
+    private var needsPrune: Set<String> = []
     /// Per-session serialized image-save chain so older snapshots never overwrite newer ones.
     private var pendingImageSaves: [String: Task<Void, Never>] = [:]
 
@@ -88,6 +92,7 @@ final class SessionSaver {
     /// Removes a note's saved images from disk and from the in-memory cache so the next save
     /// writes the replacement pictures.
     func forgetImages(of note: UUID, in id: String) {
+        imageRevisions[note, default: 0] += 1
         savedImageNames.remove(SessionArchive.imageName(note))
         savedImageNames.remove(SessionArchive.contextImageName(note))
         archive.forgetImages(of: note, in: id)
@@ -99,17 +104,27 @@ final class SessionSaver {
         guard !tasks.isEmpty else {
             return
         }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var resumed = false
+            var waiter: Task<Void, Never>?
+            var timer: Task<Void, Never>?
+            let finish: @MainActor () -> Void = {
+                guard !resumed else { return }
+                resumed = true
+                timer?.cancel()
+                waiter?.cancel()
+                continuation.resume()
+            }
+            waiter = Task { @MainActor in
                 for task in tasks {
                     await task.value
                 }
+                finish()
             }
-            group.addTask {
+            timer = Task { @MainActor in
                 try? await Task.sleep(for: timeout)
+                finish()
             }
-            _ = await group.next()
-            group.cancelAll()
         }
     }
 
@@ -139,12 +154,16 @@ final class SessionSaver {
         }
         lastSavedRecord = record
         archive.save(record)
+        if !isSameAsLast {
+            needsPrune.insert(record.id)
+        }
         let archive = self.archive
         let run = sessionRun
         let revision = (revisions[record.id] ?? 0) + 1
         revisions[record.id] = revision
         let previous = pendingImageSaves[record.id]
         let noteIDs = record.notes.map(\.id)
+        let capturedImageRevisions = Dictionary(uniqueKeysWithValues: noteIDs.map { ($0, imageRevisions[$0] ?? 0) })
         let task = Task { [weak self] in
             await previous?.value
             let alreadySaved = (self?.sessionRun == run) ? (self?.savedImageNames ?? []) : []
@@ -156,6 +175,9 @@ final class SessionSaver {
                     continue
                 }
                 let captures = await draft.capture.value
+                if let self, (self.imageRevisions[draft.id] ?? 0) != capturedImageRevisions[draft.id] {
+                    continue
+                }
                 if let img = captures.image, !alreadySaved.contains(imgKey) {
                     images[imgKey] = img
                 }
@@ -165,6 +187,9 @@ final class SessionSaver {
             }
             for unfinished in snapshot.unfinished {
                 guard let captures = await unfinished.capture?.value else {
+                    continue
+                }
+                if let self, (self.imageRevisions[unfinished.note.id] ?? 0) != capturedImageRevisions[unfinished.note.id] {
                     continue
                 }
                 let imgKey = SessionArchive.imageName(unfinished.note.id)
@@ -177,8 +202,12 @@ final class SessionSaver {
                 }
             }
             let isLatest = self?.revisions[record.id] == revision
-            if !images.isEmpty || (isLatest && !isSameAsLast) {
-                archive.saveImages(images, of: record.id, notes: isLatest ? noteIDs : nil)
+            let shouldPrune = isLatest && (self?.needsPrune.contains(record.id) ?? !isSameAsLast)
+            if !images.isEmpty || shouldPrune {
+                archive.saveImages(images, of: record.id, notes: shouldPrune ? noteIDs : nil)
+                if shouldPrune {
+                    self?.needsPrune.remove(record.id)
+                }
                 if let self, self.sessionRun == run, !images.isEmpty {
                     self.savedImageNames.formUnion(images.keys)
                 }

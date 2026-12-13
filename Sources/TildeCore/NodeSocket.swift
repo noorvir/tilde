@@ -58,6 +58,7 @@ public final class NodeSocket: @unchecked Sendable {
         listener.cancel()
         unlink(path)
         Task { @MainActor in
+            isStopped = true
             let current = activeConnections
             activeConnections = [:]
             for (_, entry) in current {
@@ -77,6 +78,7 @@ public final class NodeSocket: @unchecked Sendable {
         var queued = 0
     }
 
+    @MainActor private var isStopped = false
     @MainActor private var activeConnections: [ObjectIdentifier: (connection: NWConnection, session: Session)] = [:]
 
     /// The MCP session of each tproxy, newest last, so that an agent whose link dropped gets
@@ -94,31 +96,36 @@ public final class NodeSocket: @unchecked Sendable {
 
     private func accept(_ connection: NWConnection) {
         let key = ObjectIdentifier(connection)
-        connection.stateUpdateHandler = { [weak self] state in
-            if case .cancelled = state {
-                Task { @MainActor in
-                    guard let self, let entry = self.activeConnections.removeValue(forKey: key) else {
-                        return
-                    }
-                    entry.session.calls.values.forEach { $0.cancel() }
-                }
-            } else if case .failed = state {
+        Task { @MainActor [weak self] in
+            guard let self, !self.isStopped else {
                 connection.cancel()
+                return
             }
-        }
-        connection.start(queue: queue)
-        Task { @MainActor in
             let session = Session()
-            activeConnections[key] = (connection, session)
-            receive(on: connection, buffer: Data(), session: session)
+            self.activeConnections[key] = (connection, session)
+            connection.stateUpdateHandler = { [weak self] state in
+                if case .cancelled = state {
+                    Task { @MainActor in
+                        guard let self, let entry = self.activeConnections.removeValue(forKey: key) else {
+                            return
+                        }
+                        entry.session.calls.values.forEach { $0.cancel() }
+                    }
+                } else if case .failed = state {
+                    connection.cancel()
+                }
+            }
+            connection.start(queue: self.queue)
+            self.receive(on: connection, buffer: Data(), session: session)
         }
     }
 
     /// Each line is handled at once, so a ping still gets its answer during a long wait.
     @MainActor private func receive(on connection: NWConnection, buffer: Data, session: Session) {
+        let key = ObjectIdentifier(connection)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             Task { @MainActor in
-                guard let self else {
+                guard let self, !self.isStopped, self.activeConnections[key] != nil else {
                     return
                 }
 
