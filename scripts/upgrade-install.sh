@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds Tilde.app as a release upgrade and installs it in /Applications, keeping permissions,
-# browser data, agent setup, shortcuts, and sessions intact while resetting version-upgrade state
-# so you see what an existing user upgrading from the previous release sees (changelog toast,
-# release tour offer if any, and updated Changelog page).
+# browser data, agent setup, shortcuts, and sessions intact while resetting seen-release state
+# so you see what an existing user upgrading from the previous release sees (the compact HUD
+# chip for the tour or changelog, plus the updated Changelog page).
 #   scripts/upgrade-install.sh              upgrades to the newest version in releases.json
 #   scripts/upgrade-install.sh 0.3.13       upgrades to that version
 #   scripts/upgrade-install.sh --force      installs even if a session is in progress
@@ -83,7 +83,6 @@ if ! defaults read "$bundle_id" LastMode >/dev/null 2>&1; then
 fi
 defaults write "$bundle_id" SetupPending -bool false
 defaults write "$bundle_id" OnboardingWelcomePending -bool false
-defaults write "$bundle_id" LastLaunchedVersion -string "$prev_version"
 
 # Clear any seen-release entries for target_version (or newer) so release tours also replay.
 python3 - "$bundle_id" "$target_version" <<'PY'

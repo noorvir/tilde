@@ -53,6 +53,11 @@ public struct Release: Equatable, Decodable, Sendable {
         steps = try container.decodeIfPresent([TourStep].self, forKey: .steps) ?? []
     }
 
+    /// Whether this release has any changelog entries to show.
+    public var hasChangelog: Bool {
+        !changes.isEmpty || !improvements.isEmpty || !fixes.isEmpty
+    }
+
     /// The date as "Dec 9, 2026"; nil with no valid date.
     public var dateText: String? {
         let parts = (date ?? "").split(separator: "-").compactMap { Int($0) }

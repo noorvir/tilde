@@ -1,6 +1,5 @@
 import TildeCore
 import TildeInstaller
-import TildeOnboarding
 import AppKit
 import Combine
 
@@ -33,7 +32,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var restoreToast: RestoreToast?
     private var updates: Updates?
     private var updateToast: UpdateToast?
-    private var changelogToast: ChangelogToast?
     private var updateSession: AnyCancellable?
     private var updateUse: Any?
     private var historyRestore: AnyCancellable?
@@ -104,8 +102,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         // After a silent update the user was not here: the toast waits for the next launch.
         let archive = controller.archive
         let silentRelaunch = updates?.isSilentRelaunch == true
-        let isNewInstall = SetupModel.isNewInstall(in: .standard)
-        let runningVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         Task {
             let saved = await Task.detached { archive.all() }.value
             let unfinished = saved.filter { $0.state == .active && $0.id != controller.session?.id }
@@ -114,12 +110,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if !silentRelaunch, let newest = unfinished.first(where: { !$0.notes.isEmpty }) {
                 toast.show(newest)
-            } else if controller.flow.mode == .idle,
-                      let upgraded = UpgradeNotice.upgradedVersion(
-                          running: runningVersion, isNewInstall: isNewInstall, isSilentRelaunch: silentRelaunch, defaults: .standard
-                      )
-            {
-                changelogToast?.show(version: upgraded.description)
             }
         }
     }
@@ -188,20 +178,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return event
         }
         let updateToast = UpdateToast { [updates] in updates.restart() }
-        let changelogToast = ChangelogToast { [weak self] in self?.settings?.show(.changelog) }
         updates.onReady = { updateToast.show(version: $0) }
         updateSession = controller.$flow
             .map { $0.mode != .idle }
             .removeDuplicates()
-            .sink { [weak updates, weak changelogToast] isActive in
-                updates?.isSessionActive = isActive
-                if isActive {
-                    changelogToast?.hide()
-                }
-            }
+            .sink { [weak updates] isActive in updates?.isSessionActive = isActive }
         self.updates = updates
         self.updateToast = updateToast
-        self.changelogToast = changelogToast
         let setupModel = SetupModel(
             setup: setup, startShortcut: { HUDOnboarding.values(with: shortcuts)[HUDOnboarding.Value.startShortcut.rawValue] ?? "" }, defaults: .standard,
             onResult: onResult, onRestart: { [weak self] in self?.setupWindow?.requestRestart() },
@@ -219,6 +202,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             onResult: onResult, onResetHUD: { [controller] in controller.hud.resetPosition() }, onOpenSetup: { setupWindow.show() }
         )
         let settings = SettingsWindow(model: model)
+        controller.onboarding.onOpenChangelog = { [weak settings] in
+            settings?.show(.changelog)
+        }
         controller.clientIcon = { setup.icon(forClient: $0) }
         controller.machineDot = { host in setup.nodes.rows.first { $0.host == host }?.dot ?? .grey }
         self.toast = toast

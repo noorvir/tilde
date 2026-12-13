@@ -92,6 +92,8 @@ final class HUDOnboarding {
 
     let model: Onboarding
     let anchors = OnboardingAnchors()
+    /// Opens Settings directly to the Changelog page.
+    var onOpenChangelog: () -> Void = {}
     private weak var controller: AnnotationController?
     private weak var tourHUD: NSWindow?
     private var panel: TourPanel?
@@ -145,8 +147,15 @@ final class HUDOnboarding {
         model.send(.takeTour)
     }
 
+    func openChangelog() {
+        model.send(.openChangelog)
+        onOpenChangelog()
+    }
+
     /// How long the tour's end chip shows under the HUD.
     static let endDuration = Duration.seconds(3)
+    /// Slightly longer when the end chip offers a Changelog button.
+    static let releaseEndDuration = Duration.seconds(5)
 
     /// The title of the tour's end chip, while it shows on an open session.
     var endTitle: String? {
@@ -246,8 +255,9 @@ final class HUDOnboarding {
 
     private func startEndTimer() {
         endTask?.cancel()
+        let duration = model.flow.isWelcome ? Self.endDuration : Self.releaseEndDuration
         endTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.endDuration)
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled, self?.model.flow.end != nil else {
                 return
             }
@@ -665,11 +675,17 @@ struct HUDReleaseChip: View {
     var body: some View {
         VStack(spacing: 0) {
             if let title = onboarding.endTitle {
-                TourEndChip(title: title, chrome: HUDOnboarding.chrome)
+                let changelogLabel = model.flow.isWelcome ? nil : model.labels?.changelog
+                TourEndChip(
+                    title: title, changelogLabel: changelogLabel, chrome: HUDOnboarding.chrome,
+                    onChangelog: changelogLabel == nil ? nil : { withAnimation(Self.motion) { onboarding.openChangelog() } }
+                )
                     .transition(.asymmetric(insertion: Self.fromThePill, removal: .scale(scale: 0.5, anchor: .top).combined(with: .opacity)))
             } else if isOut, let offer = model.flow.offer(mayShow: hasRoom), let labels = model.labels {
                 ReleaseChip(release: offer, isWelcome: model.flow.isWelcome, labels: labels, chrome: HUDOnboarding.chrome) {
                     withAnimation(Self.motion) { onboarding.takeTour() }
+                } onChangelog: {
+                    withAnimation(Self.motion) { onboarding.openChangelog() }
                 } onDismiss: {
                     withAnimation(Self.motion) { model.send(.dismiss) }
                 }

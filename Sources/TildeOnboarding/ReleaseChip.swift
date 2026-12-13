@@ -1,20 +1,27 @@
 import SwiftUI
 
-/// The offer of a release's tour: a dot that pulses, the release's name, the tour's button
-/// and a dismiss button.
+/// The offer of a release's tour or changelog: a dot that pulses, the release's name, an action
+/// button ("Take the tour" when the release has steps, otherwise "Changelog"), and a dismiss button.
 public struct ReleaseChip: View {
     let title: String
+    let hasTour: Bool
     let labels: OnboardingContent.Labels
     let chrome: OnboardingChrome
     let onTour: () -> Void
+    let onChangelog: () -> Void
     let onDismiss: () -> Void
 
     /// `isWelcome`: the offer is of the walkthrough of a new install.
-    public init(release: Release, isWelcome: Bool = false, labels: OnboardingContent.Labels, chrome: OnboardingChrome, onTour: @escaping () -> Void, onDismiss: @escaping () -> Void) {
+    public init(
+        release: Release, isWelcome: Bool = false, labels: OnboardingContent.Labels, chrome: OnboardingChrome,
+        onTour: @escaping () -> Void, onChangelog: @escaping () -> Void = {}, onDismiss: @escaping () -> Void
+    ) {
         title = labels.offer(of: release, isWelcome: isWelcome)
+        hasTour = !release.steps.isEmpty
         self.labels = labels
         self.chrome = chrome
         self.onTour = onTour
+        self.onChangelog = onChangelog
         self.onDismiss = onDismiss
     }
 
@@ -30,37 +37,49 @@ public struct ReleaseChip: View {
                 }
                 .padding(.trailing, 6)
                 .accessibilityElement(children: .combine)
-                chrome.button(labels.takeTour, help: "See what is new", action: onTour)
+                if hasTour {
+                    chrome.button(labels.takeTour, help: "See what is new", action: onTour)
+                } else {
+                    chrome.button(labels.changelog, help: "Read the full changelog", action: onChangelog)
+                }
                 chrome.button(symbol: "xmark", help: labels.dismiss, action: onDismiss)
             }
         ))
     }
 }
 
-/// The end of a tour: a green check and one line. It has no controls; the app takes it away.
+/// The end of a tour: a green check, one line, and an optional Changelog button for release tours.
 public struct TourEndChip: View {
     let title: String
+    let changelogLabel: String?
     let chrome: OnboardingChrome
+    let onChangelog: (() -> Void)?
 
-    public init(title: String, chrome: OnboardingChrome) {
+    public init(title: String, changelogLabel: String? = nil, chrome: OnboardingChrome, onChangelog: (() -> Void)? = nil) {
         self.title = title
+        self.changelogLabel = changelogLabel
         self.chrome = chrome
+        self.onChangelog = onChangelog
     }
 
     public var body: some View {
         chrome.bar(AnyView(
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.green)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .lineLimit(1)
+            HStack(spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.green)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .lineLimit(1)
+                }
+                .padding(.trailing, 6)
+                if let changelogLabel, let onChangelog {
+                    chrome.button(changelogLabel, help: "Read the full changelog", action: onChangelog)
+                }
             }
-            // The bar's trailing inset is a button's; a text needs the leading one.
-            .padding(.trailing, 6)
         ))
     }
 }

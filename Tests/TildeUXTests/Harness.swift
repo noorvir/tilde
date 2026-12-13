@@ -256,7 +256,6 @@ final class TildeApp {
             defaults["LastMode"] = defaults["LastMode"] ?? "annotating"
             defaults["OnboardingWelcomePending"] = "NO"
             defaults["SetupPending"] = "NO"
-            defaults["LastLaunchedVersion"] = defaults["LastLaunchedVersion"] ?? "999.0.0"
         }
         for (key, value) in defaults {
             let task = Process()

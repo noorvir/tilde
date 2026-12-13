@@ -12,6 +12,8 @@ public struct OnboardingFlow: Equatable, Sendable {
 
     public enum Event: Equatable, Sendable {
         case takeTour
+        /// Opens the changelog from a changelog-only offer or the end of a release tour.
+        case openChangelog
         case next
         /// To the step before; nothing at the first step.
         case back
@@ -90,6 +92,14 @@ public struct OnboardingFlow: Equatable, Sendable {
             }
             phase = .touring(release, step: 0)
             return nil
+
+        case (.offered(let release), .openChangelog):
+            phase = .idle
+            return (release, .toured)
+
+        case (.touring(let release, let index), .openChangelog) where release.steps[index].isEnd:
+            phase = .idle
+            return (release, .toured)
 
         case (.offered(let release), .dismiss):
             phase = .idle

@@ -8,6 +8,7 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
         let offer: String
         let welcome: String
         public let takeTour: String
+        public let changelog: String
         public let dismiss: String
         let progress: String
         public let skip: String
@@ -15,10 +16,11 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
         public let next: String
         public let done: String
 
-        public init(offer: String, welcome: String, takeTour: String, dismiss: String, progress: String, skip: String, back: String, next: String, done: String) {
+        public init(offer: String, welcome: String, takeTour: String, changelog: String = "Changelog", dismiss: String, progress: String, skip: String, back: String, next: String, done: String) {
             self.offer = offer
             self.welcome = welcome
             self.takeTour = takeTour
+            self.changelog = changelog
             self.dismiss = dismiss
             self.progress = progress
             self.skip = skip

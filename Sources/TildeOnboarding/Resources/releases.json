@@ -3,6 +3,7 @@
     "offer": "New in {version}",
     "welcome": "Welcome to Tilde",
     "takeTour": "Take the tour",
+    "changelog": "Changelog",
     "dismiss": "Dismiss",
     "progress": "{number} of {count}",
     "skip": "Skip",
@@ -66,7 +67,7 @@
       "improvements": [
         "Tilde Browser uses 70% less memory, releases closed and parked tabs, and scrolls smoothly with notes attached.",
         "The Draw bundle is 82% smaller and blurs backgrounds off the main thread.",
-        "After an update, a toast points you to this changelog."
+        "After an update, a compact chip under the HUD links directly to this changelog."
       ],
       "fixes": [
         "Idle note tracking and capture checks back off so Tilde stays quiet when you are not interacting.",

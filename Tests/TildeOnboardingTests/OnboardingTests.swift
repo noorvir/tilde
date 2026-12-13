@@ -286,7 +286,7 @@ struct OnboardingTests {
     }
 
     @Test func aFileWithAMissingKeyOrAVersionThatIsNoneIsRefused() throws {
-        let labels = #""labels":{"offer":"New in {version}","welcome":"w","takeTour":"a","dismiss":"b","progress":"{number} of {count}","skip":"c","back":"f","next":"d","done":"e"}"#
+        let labels = #""labels":{"offer":"New in {version}","welcome":"w","takeTour":"a","changelog":"g","dismiss":"b","progress":"{number} of {count}","skip":"c","back":"f","next":"d","done":"e"}"#
         func content(releases: String) throws -> OnboardingContent {
             try OnboardingContent(json: Data("{\(labels),\"releases\":\(releases)}".utf8))
         }
@@ -333,7 +333,7 @@ struct OnboardingTests {
         let labels = content.labels
         #expect(labels.offer(of: content.releases[0]).contains(content.releases[0].version.description))
         #expect(labels.progress(number: 7, count: 9).contains("7") && labels.progress(number: 7, count: 9).contains("9"))
-        var texts = [labels.offer(of: content.releases[0]), labels.offer(of: content.releases[0], isWelcome: true), labels.takeTour, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.back, labels.next, labels.done]
+        var texts = [labels.offer(of: content.releases[0]), labels.offer(of: content.releases[0], isWelcome: true), labels.takeTour, labels.changelog, labels.dismiss, labels.progress(number: 1, count: 2), labels.skip, labels.back, labels.next, labels.done]
         for release in content.releases {
             #expect(!(release.changes.isEmpty && release.improvements.isEmpty && release.fixes.isEmpty), "\(release.version)")
             #expect(release.dateText != nil, "\(release.version)")
@@ -364,7 +364,7 @@ struct OnboardingTests {
             #expect(Set(step.keys).isSubset(of: ["anchor", "title", "text", "advance", "waits", "end"]), "\(step.keys)")
         }
         let labels = try #require(json["labels"] as? [String: Any])
-        #expect(Set(labels.keys) == ["offer", "welcome", "takeTour", "dismiss", "progress", "skip", "back", "next", "done"])
+        #expect(Set(labels.keys) == ["offer", "welcome", "takeTour", "changelog", "dismiss", "progress", "skip", "back", "next", "done"])
         for release in try #require(json["releases"] as? [[String: Any]]) {
             #expect(Set(release.keys).isSubset(of: ["version", "date", "changelog", "changes", "improvements", "fixes", "steps", "page"]), "\(release.keys)")
             // A changelog that is no URL would decode as none.
@@ -424,42 +424,37 @@ struct OnboardingTests {
         #expect(placement.arrow.x == CoachMarkShape.arrowInset)
     }
 
-    @Test func upgradeNoticeAnnouncesOnceOnUpgradeOnly() {
-        let content = OnboardingContent(
-            labels: .init(offer: "", welcome: "", takeTour: "", dismiss: "", progress: "", skip: "", back: "", next: "", done: ""),
-            releases: [
-                Release(version: ReleaseVersion("0.3.13")!, improvements: ["Faster sessions."]),
-                Release(version: ReleaseVersion("0.3.12")!, improvements: ["Setup checklist."]),
-            ]
+    @Test func releaseWithoutTourOffersChangelogAndMarksSeenWhenOpened() {
+        let changelogOnly = Release(version: ReleaseVersion("0.3.13")!, improvements: ["Faster sessions."])
+        let content = OnboardingContent(labels: Self.labels, releases: [changelogOnly, releases[0]])
+        let defaults = MemoryDefaults()
+
+        // Existing user upgrading to a release without a tour gets the changelog offer.
+        let model = Onboarding(version: "0.3.13", isNewInstall: false, anchors: Self.anchors, content: content, defaults: defaults)
+        #expect(model.flow.phase == .offered(changelogOnly))
+        #expect(model.flow.offer(mayShow: true)?.steps.isEmpty == true)
+
+        model.send(.openChangelog)
+        #expect(model.flow.phase == .idle)
+        #expect(SeenReleases(defaults: defaults).hasSeen(changelogOnly.version))
+
+        // Next launch does not offer it again.
+        let again = Onboarding(version: "0.3.13", isNewInstall: false, anchors: Self.anchors, content: content, defaults: defaults)
+        #expect(again.flow.phase == .idle)
+
+        // Opening the changelog from the end step of a release tour finishes it and marks it seen.
+        let endTour = Release(
+            version: ReleaseVersion("0.3.14")!, improvements: ["New feature."],
+            steps: [TourStep(anchor: "control1", title: "Step", text: "Text."), TourStep(anchor: "control1", title: "Done", text: "", isEnd: true)]
         )
-
-        // New install records version without showing the upgrade toast.
-        let fresh = MemoryDefaults()
-        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: true, content: content, defaults: fresh) == nil)
-        #expect(fresh.string(forKey: UpgradeNotice.lastVersionKey) == "0.3.13")
-
-        // Existing user upgrading from 0.3.12 sees 0.3.13 once, then nil.
-        let upgraded = MemoryDefaults()
-        upgraded.set("0.3.12", forKey: UpgradeNotice.lastVersionKey)
-        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, content: content, defaults: upgraded) == ReleaseVersion("0.3.13"))
-        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, content: content, defaults: upgraded) == nil)
-
-        // Existing user upgrading from a pre-tracking install (no LastLaunchedVersion) sees it once.
-        let legacy = MemoryDefaults()
-        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, content: content, defaults: legacy) == ReleaseVersion("0.3.13"))
-        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13 (dev)", isNewInstall: false, content: content, defaults: legacy) == nil)
-
-        // Silent background relaunch defers until the next interactive launch.
-        let silent = MemoryDefaults()
-        silent.set("0.3.12", forKey: UpgradeNotice.lastVersionKey)
-        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, isSilentRelaunch: true, content: content, defaults: silent) == nil)
-        #expect(UpgradeNotice.upgradedVersion(running: "0.3.13", isNewInstall: false, isSilentRelaunch: false, content: content, defaults: silent) == ReleaseVersion("0.3.13"))
-
-        // Version without changelog notes or downgrade shows nothing.
-        let unlisted = MemoryDefaults()
-        unlisted.set("0.3.12", forKey: UpgradeNotice.lastVersionKey)
-        #expect(UpgradeNotice.upgradedVersion(running: "9.9.9", isNewInstall: false, content: content, defaults: unlisted) == nil)
-        #expect(UpgradeNotice.upgradedVersion(running: "0.3.12", isNewInstall: false, content: content, defaults: upgraded) == nil)
+        let tourDefaults = MemoryDefaults()
+        let tourModel = Onboarding(version: "0.3.14", isNewInstall: false, anchors: Self.anchors, content: OnboardingContent(labels: Self.labels, releases: [endTour]), defaults: tourDefaults)
+        tourModel.send(.takeTour)
+        tourModel.send(.next)
+        #expect(tourModel.flow.end != nil)
+        tourModel.send(.openChangelog)
+        #expect(tourModel.flow.phase == .idle)
+        #expect(SeenReleases(defaults: tourDefaults).hasSeen(endTour.version))
     }
 }
 

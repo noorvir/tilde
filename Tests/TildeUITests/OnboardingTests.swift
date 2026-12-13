@@ -196,18 +196,28 @@ struct OnboardingTests {
         #expect(!controller.onboarding.showsOffer)
     }
 
-    /// Updating from 0.3.11 to 0.3.12 offers no tour to existing users (0.3.12 has no new-feature tour).
-    @Test func updatingTo0312OffersNoTourToExistingUsers() throws {
+    /// Updating from 0.3.11 to 0.3.12 offers the compact changelog chip (no tour) and opens
+    /// Settings on Changelog when clicked.
+    @Test func updatingTo0312OffersChangelogChipOnlyToExistingUsers() throws {
         let defaults = MemoryDefaults()
         defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
         let prior = HUDOnboarding(controller: controller, version: "0.3.11", defaults: defaults)
         prior.model.send(.dismiss)
 
         let updated = HUDOnboarding(controller: controller, version: "0.3.12", defaults: defaults)
+        var openedChangelog = false
+        updated.onOpenChangelog = { openedChangelog = true }
         controller.onboarding = updated
         show(.open(root))
-        #expect(updated.model.flow.phase == .idle)
+        let offer = try #require(updated.model.flow.offer(mayShow: true))
+        #expect(offer.version == ReleaseVersion("0.3.12"))
+        #expect(offer.steps.isEmpty)
+        #expect(updated.showsOffer)
+
+        updated.openChangelog()
+        #expect(openedChangelog)
         #expect(!updated.showsOffer)
+        #expect(updated.model.flow.phase == .idle)
     }
 
     /// A session that closes in the walkthrough puts its offer back for the next one, and a
