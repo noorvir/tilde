@@ -6,66 +6,39 @@ import SwiftUI
 /// keeps it. Restart installs the update now.
 @MainActor
 final class UpdateToast {
-    private let panel: NSPanel
     private let state = UpdateToastState()
-    private var pendingDismiss: DispatchWorkItem?
-    private lazy var zoom = ZoomPresenter(panel: panel) { [state] isShown in
-        state.isShown = isShown
-    }
+    private let host: ToastHost
+    private let dismiss = HoverCountdown()
 
     private static let size = NSSize(width: 560, height: PillMetrics.height + 32)
 
     init(onRestart: @escaping () -> Void) {
-        panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = false
-        panel.isReleasedWhenClosed = false
-
+        host = ToastHost(size: Self.size) { [state] isShown in
+            state.isShown = isShown
+        }
         let view = UpdateToastView(state: state) { [weak self] in
             self?.hide()
             onRestart()
         } onLater: { [weak self] in
             self?.hide()
         } onHover: { [weak self] isHovered in
-            self?.hoverChanged(isHovered)
+            guard let self else { return }
+            self.dismiss.hoverChanged(isHovered, isShown: self.state.isShown)
         }
-        panel.contentView = FirstMouseHostingView(rootView: view)
+        host.setContent(view)
     }
 
     func show(version: String) {
         state.version = version
-        let pointer = NSEvent.mouseLocation
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.screens.first {
-            let top = HUDPanel.homeTop(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-            panel.setFrameOrigin(NSPoint(x: top.x - Self.size.width / 2, y: top.y - Self.size.height))
+        host.show()
+        dismiss.start(10) { [weak self] in
+            self?.hide()
         }
-        zoom.show()
-        scheduleDismiss()
     }
 
     func hide() {
-        pendingDismiss?.cancel()
-        zoom.hide()
-    }
-
-    private func scheduleDismiss() {
-        pendingDismiss?.cancel()
-        let dismiss = DispatchWorkItem { [weak self] in
-            self?.hide()
-        }
-        pendingDismiss = dismiss
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: dismiss)
-    }
-
-    private func hoverChanged(_ isHovered: Bool) {
-        if isHovered {
-            pendingDismiss?.cancel()
-        } else if state.isShown {
-            scheduleDismiss()
-        }
+        dismiss.cancel()
+        host.hide()
     }
 }
 
@@ -94,20 +67,8 @@ struct UpdateToastView: View {
 
     private func pill(_ version: String) -> some View {
         HStack(spacing: 12) {
-            HStack(spacing: PillMetrics.iconGap) {
-                Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.tildeBlue)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Tilde \(version) is ready")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                    Text("Installs when you quit Tilde")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-            }
-            .padding(.trailing, 8)
+            ToastLabel(symbol: "arrow.down.circle.fill", tint: .tildeBlue, title: "Tilde \(version) is ready", subtitle: "Installs when you quit Tilde")
+                .padding(.trailing, 8)
 
             PillTextButton(title: "Later", isDestructive: false, action: onLater)
             PillTextButton(title: "Restart", isDestructive: false, action: onRestart)

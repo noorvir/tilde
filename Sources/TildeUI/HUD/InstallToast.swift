@@ -7,74 +7,42 @@ import SwiftUI
 /// after a few seconds, after Esc, or after a click elsewhere. The pointer on it keeps it open.
 @MainActor
 final class InstallToast {
-    private let panel: NSPanel
     private let state = InstallToastState()
-    private var pendingDismiss: DispatchWorkItem?
-    private lazy var zoom = ZoomPresenter(panel: panel) { [state] isShown in
-        state.isShown = isShown
-    }
+    private let host: ToastHost
+    private let dismiss = HoverCountdown()
     private let monitors = EventMonitorBag()
 
     private static let size = NSSize(width: 760, height: PillMetrics.height + 32)
 
     init(onDetails: @escaping () -> Void) {
-        panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = false
-        panel.isReleasedWhenClosed = false
-
+        host = ToastHost(size: Self.size) { [state] isShown in
+            state.isShown = isShown
+        }
         let view = InstallToastView(state: state) { [weak self] in
             self?.hide()
             onDetails()
         } onHover: { [weak self] isHovered in
-            self?.hoverChanged(isHovered)
+            guard let self else { return }
+            self.dismiss.hoverChanged(isHovered, isShown: self.state.isShown)
         }
-        panel.contentView = FirstMouseHostingView(rootView: view)
+        host.setContent(view)
     }
 
     func show(_ result: InstallResult) {
         state.result = result
-        place()
-        zoom.show()
-        scheduleDismiss()
+        host.show()
+        // Errors and warnings stay longer, so there is time to open Details.
+        let seconds: TimeInterval = (result.failures + result.conflicts.count) > 0 ? 8 : 4
+        dismiss.start(seconds) { [weak self] in
+            self?.hide()
+        }
         watchForDismissal()
     }
 
     func hide() {
-        pendingDismiss?.cancel()
+        dismiss.cancel()
         monitors.clear()
-        zoom.hide()
-    }
-
-    private func place() {
-        let pointer = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.screens.first else {
-            return
-        }
-        let top = HUDPanel.homeTop(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-        panel.setFrameOrigin(NSPoint(x: top.x - Self.size.width / 2, y: top.y - Self.size.height))
-    }
-
-    /// Errors and warnings stay longer, so there is time to open Details.
-    private func scheduleDismiss() {
-        pendingDismiss?.cancel()
-        let dismiss = DispatchWorkItem { [weak self] in
-            self?.hide()
-        }
-        pendingDismiss = dismiss
-        let seconds: Double = (state.result.map { $0.failures + $0.conflicts.count } ?? 0) > 0 ? 8 : 4
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: dismiss)
-    }
-
-    private func hoverChanged(_ isHovered: Bool) {
-        if isHovered {
-            pendingDismiss?.cancel()
-        } else if state.isShown {
-            scheduleDismiss()
-        }
+        host.hide()
     }
 
     /// Esc anywhere, or a click outside the toast, closes it. Global monitors see other apps'

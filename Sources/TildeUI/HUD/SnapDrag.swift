@@ -59,7 +59,18 @@ final class SnapDrag {
         }
     }
 
+    /// Cancels any active drag and hides the home outline (e.g. when the panel hides mid-drag).
+    func cancel() {
+        current = nil
+        pressed = nil
+        isSnapped = false
+        outline.hide()
+    }
+
     private func handle(_ event: NSEvent) {
+        if current != nil, !window.isVisible {
+            cancel()
+        }
         let pointer = Self.screenLocation(of: event)
         switch event.type {
         case .leftMouseDown:

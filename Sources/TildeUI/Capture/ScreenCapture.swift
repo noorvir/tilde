@@ -82,16 +82,10 @@ enum ScreenCapture {
                 return nil
             }
 
-            let nativeScale = scaleOverride ?? CGFloat(filter.pointPixelScale)
-            let factor = maxSide.map { min(1, $0 / Double(max(area.width * nativeScale, area.height * nativeScale))) } ?? 1
-            let effectiveScale = nativeScale * CGFloat(factor)
-            let configuration = SCStreamConfiguration()
-            configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-            configuration.width = max(1, Int((area.width * effectiveScale).rounded()))
-            configuration.height = max(1, Int((area.height * effectiveScale).rounded()))
-            configuration.showsCursor = false
-            configuration.captureResolution = effectiveScale <= 1 ? .nominal : .best
-
+            let (configuration, effectiveScale) = makeConfiguration(
+                area: area, displayOrigin: display.frame.origin,
+                nativeScale: scaleOverride ?? CGFloat(filter.pointPixelScale), maxSide: maxSide
+            )
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
             return (image, area, effectiveScale)
         } catch {
@@ -119,16 +113,10 @@ enum ScreenCapture {
             guard !clamped.isNull, clamped.width >= 1, clamped.height >= 1 else {
                 return nil
             }
-            let nativeScale = CGFloat(filter.pointPixelScale)
-            let factor = maxSide.map { min(1, $0 / Double(max(clamped.width * nativeScale, clamped.height * nativeScale))) } ?? 1
-            let effectiveScale = nativeScale * CGFloat(factor)
-            let configuration = SCStreamConfiguration()
-            configuration.sourceRect = clamped.offsetBy(dx: -display.minX, dy: -display.minY)
-            configuration.width = max(1, Int((clamped.width * effectiveScale).rounded()))
-            configuration.height = max(1, Int((clamped.height * effectiveScale).rounded()))
-            configuration.showsCursor = false
-            configuration.captureResolution = effectiveScale <= 1 ? .nominal : .best
-
+            let (configuration, effectiveScale) = makeConfiguration(
+                area: clamped, displayOrigin: display.origin,
+                nativeScale: CGFloat(filter.pointPixelScale), maxSide: maxSide
+            )
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
             return (image, clamped, effectiveScale)
         } catch {
@@ -137,45 +125,29 @@ enum ScreenCapture {
         }
     }
 
+    private static func makeConfiguration(
+        area: CGRect, displayOrigin: CGPoint, nativeScale: CGFloat, maxSide: Double?
+    ) -> (SCStreamConfiguration, CGFloat) {
+        let factor = maxSide.map { min(1, $0 / Double(max(area.width * nativeScale, area.height * nativeScale))) } ?? 1
+        let effectiveScale = nativeScale * CGFloat(factor)
+        let configuration = SCStreamConfiguration()
+        configuration.sourceRect = area.offsetBy(dx: -displayOrigin.x, dy: -displayOrigin.y)
+        configuration.width = max(1, Int((area.width * effectiveScale).rounded()))
+        configuration.height = max(1, Int((area.height * effectiveScale).rounded()))
+        configuration.showsCursor = false
+        configuration.captureResolution = effectiveScale <= 1 ? .nominal : .best
+        return (configuration, effectiveScale)
+    }
+
     /// Captures `area` of one window without other apps' windows in front of it, with a blue outline
     /// around `outline`. Both rects are Quartz coordinates. The long side is at most `maxSide`
     /// pixels.
     static func png(ofWindow windowID: CGWindowID, area: CGRect, outline: CGRect, maxSide: Double) async -> Data? {
-        guard isAllowed else {
+        guard let captured = await windowImage(of: windowID, area: area, maxSide: maxSide) else {
             return nil
         }
-
-        do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
-                return nil
-            }
-
-            guard let (filter, display) = filter(showingAppOf: window, at: window.frame, content: content) else {
-                return nil
-            }
-            let area = area.intersection(window.frame).intersection(display)
-            guard !area.isNull, area.width >= 1, area.height >= 1 else {
-                return nil
-            }
-
-            let nativeScale = CGFloat(filter.pointPixelScale)
-            let factor = min(1, maxSide / Double(max(area.width * nativeScale, area.height * nativeScale)))
-            let effectiveScale = nativeScale * CGFloat(factor)
-            let configuration = SCStreamConfiguration()
-            configuration.sourceRect = area.offsetBy(dx: -display.minX, dy: -display.minY)
-            configuration.width = max(1, Int((area.width * effectiveScale).rounded()))
-            configuration.height = max(1, Int((area.height * effectiveScale).rounded()))
-            configuration.showsCursor = false
-            configuration.captureResolution = effectiveScale <= 1 ? .nominal : .best
-
-            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-            let box = outline.offsetBy(dx: -area.minX, dy: -area.minY)
-            return png(from: image, outline: box, scale: effectiveScale, maxSide: maxSide)
-        } catch {
-            Logger(subsystem: "dev.tilde.app", category: "capture").error("window capture failed: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
+        let box = outline.offsetBy(dx: -captured.area.minX, dy: -captured.area.minY)
+        return png(from: captured.image, outline: box, scale: captured.scale, maxSide: maxSide)
     }
 
     /// Draws the optional outline (rect in points, relative to the image), limits the long

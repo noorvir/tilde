@@ -22,12 +22,7 @@ final class CommentPanel {
     init(controller: AnnotationController) {
         self.controller = controller
         window = CommentCardPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        window.level = .screenSaver
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.hasShadow = false
-        window.isReleasedWhenClosed = false
+        window.configureBorderlessChrome(level: .screenSaver, collectionBehavior: [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle])
     }
 
     /// Shows the box to the right of `marker`, or below `target` when there is no room on the
@@ -215,6 +210,10 @@ private struct CommentEditor: NSViewRepresentable {
         container.lineFragmentPadding = 0
         manager.addTextContainer(container)
         storage.addLayoutManager(manager)
+        return measuredHeight(manager: manager, container: container, text: text)
+    }
+
+    static func measuredHeight(manager: NSLayoutManager, container: NSTextContainer, text: String) -> CGFloat {
         manager.ensureLayout(for: container)
         let line = ceil(manager.defaultLineHeight(for: font))
         var used = manager.usedRect(for: container).height
@@ -253,13 +252,7 @@ private struct CommentEditor: NSViewRepresentable {
         func updateHeight(of text: NSTextView) {
             let height: CGFloat
             if let manager = text.layoutManager, let container = text.textContainer {
-                manager.ensureLayout(for: container)
-                let line = ceil(manager.defaultLineHeight(for: CommentEditor.font))
-                var used = manager.usedRect(for: container).height
-                if text.string.hasSuffix("\n") {
-                    used = max(used, manager.extraLineFragmentRect.maxY)
-                }
-                height = min(max(line, ceil(used)), CommentEditor.maxHeight)
+                height = CommentEditor.measuredHeight(manager: manager, container: container, text: text.string)
             } else {
                 height = CommentEditor.height(of: text.string)
             }

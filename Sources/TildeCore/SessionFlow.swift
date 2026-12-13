@@ -424,6 +424,10 @@ public struct SessionFlow: Equatable, Sendable {
         self.lastOperation = lastOperation
     }
 
+    public static func == (lhs: SessionFlow, rhs: SessionFlow) -> Bool {
+        lhs.mode == rhs.mode && lhs.choosesInPicker == rhs.choosesInPicker && lhs.lastOperation == rhs.lastOperation
+    }
+
     private mutating func nextOperation() -> Int {
         lastOperation += 1
         return lastOperation
@@ -628,9 +632,8 @@ public struct SessionFlow: Equatable, Sendable {
             guard facts.notes > 0 else {
                 return []
             }
-            // A question never opens over a comment: one with text asks about it first.
-            if open.panel == .comment, facts.commentHasText {
-                return leaveComment(&open)
+            if let ask = guardOpenComment(&open) {
+                return ask
             }
             let closes = open.panel == .comment ? closePanel(&open) : []
             open.question = .clearAll
@@ -644,8 +647,8 @@ public struct SessionFlow: Equatable, Sendable {
             guard open.canPick else {
                 return []
             }
-            if open.panel == .comment, facts.commentHasText {
-                return leaveComment(&open)
+            if let ask = guardOpenComment(&open) {
+                return ask
             }
             let closes = finishDrawingAndPanel(&open)
             guard facts.notes > 0 else {
@@ -659,8 +662,8 @@ public struct SessionFlow: Equatable, Sendable {
             guard open.canPick else {
                 return []
             }
-            if open.panel == .comment, facts.commentHasText {
-                return leaveComment(&open)
+            if let ask = guardOpenComment(&open) {
+                return ask
             }
             open.isInactive = false
             return finishDrawingAndPanel(&open) + [.openBrowser]
@@ -670,7 +673,7 @@ public struct SessionFlow: Equatable, Sendable {
 
         case .requestDeleteNote:
             // Only the preview asks it.
-            guard facts.notes > 0, open.panel == .preview, !open.activity.isPicking else {
+            guard facts.notes > 0, open.panel == .preview else {
                 return []
             }
             open.question = .deleteNote
@@ -869,8 +872,8 @@ public struct SessionFlow: Equatable, Sendable {
             guard open.activity == .recording(.ready) else {
                 return []
             }
-            if open.panel == .comment, facts.commentHasText {
-                return leaveComment(&open)
+            if let ask = guardOpenComment(&open) {
+                return ask
             }
             return finishDrawingAndPanel(&open) + startPicking(&open)
 
@@ -932,9 +935,8 @@ public struct SessionFlow: Equatable, Sendable {
     }
 
     private func requestCancel(_ open: inout Open) -> [Effect] {
-        // A question never opens over a comment: one with text asks about it first.
-        if open.panel == .comment, facts.commentHasText {
-            return leaveComment(&open)
+        if let ask = guardOpenComment(&open) {
+            return ask
         }
         let closes = open.panel == .comment ? closePanel(&open) : []
         guard facts.notes > 0 || open.holdsClip else {
@@ -1042,9 +1044,8 @@ public struct SessionFlow: Equatable, Sendable {
     /// Draw and Wireframe are modes of their own: the canvas opens from annotation mode and
     /// from no mode.
     private func openCanvas(_ canvas: Canvas, _ open: inout Open) -> [Effect] {
-        // A comment with text asks first, like leaving it any other way.
-        if open.panel == .comment, facts.commentHasText {
-            return leaveComment(&open)
+        if let ask = guardOpenComment(&open) {
+            return ask
         }
         let closes = closePanel(&open)
         open.canvas = canvas
@@ -1070,9 +1071,8 @@ public struct SessionFlow: Equatable, Sendable {
         default:
             return []
         }
-        // A comment with text asks first, as leaving it any other way does.
-        if open.panel == .comment, facts.commentHasText {
-            return leaveComment(&open)
+        if let ask = guardOpenComment(&open) {
+            return ask
         }
         guard open.clipInProgress else {
             return exitRecording(&open) + enter(other, &open)
@@ -1142,9 +1142,8 @@ public struct SessionFlow: Equatable, Sendable {
         guard open.activity == .annotating else {
             return []
         }
-        // A comment with text asks first, as Draw does.
-        if open.panel == .comment, facts.commentHasText {
-            return leaveComment(&open)
+        if let ask = guardOpenComment(&open) {
+            return ask
         }
         let closes = finishDrawingAndPanel(&open)
         open.activity = .recording(.ready)
@@ -1161,9 +1160,8 @@ public struct SessionFlow: Equatable, Sendable {
     private func leaveRecording(_ open: inout Open) -> [Effect] {
         switch open.activity {
         case .recording(.recording), .recording(.paused):
-            // A question never opens over a comment: one with text asks about it first.
-            if open.panel == .comment, facts.commentHasText {
-                return leaveComment(&open)
+            if let ask = guardOpenComment(&open) {
+                return ask
             }
             let closes = open.panel == .comment ? closePanel(&open) : []
             open.question = .discardRecording
@@ -1244,6 +1242,14 @@ public struct SessionFlow: Equatable, Sendable {
         open.panel = nil
         open.question = nil
         return [.saveComment]
+    }
+
+    /// A question or mode switch never overwrites a comment with text: asks about it first.
+    private func guardOpenComment(_ open: inout Open) -> [Effect]? {
+        guard open.panel == .comment, facts.commentHasText else {
+            return nil
+        }
+        return leaveComment(&open)
     }
 
     /// Leaving a comment with text asks first, and pauses, so that the screen can be used

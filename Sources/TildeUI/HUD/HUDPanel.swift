@@ -17,7 +17,7 @@ final class HUDPanel {
     private unowned let controller: AnnotationController
     /// Where the HUD was before choosing moved it home for the picker's room.
     private var placeBeforePicking: NSPoint?
-    private var screenObserver: Any?
+    nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
     private lazy var zoom = ZoomPresenter(panel: window) { [controller] isShown in
         controller.hud.isShown = isShown
     }
@@ -41,12 +41,7 @@ final class HUDPanel {
         // Not key: clicks on the HUD leave keyboard focus with the overlay for Esc and ⌘↩.
         let panel = HUDChromePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         window = panel
-        window.level = .screenSaver
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.hasShadow = false
-        window.isReleasedWhenClosed = false
+        window.configureBorderlessChrome(level: .screenSaver)
         window.contentView = hosting
         // A click on the HUD gives Tilde the keyboard, for Esc and ↩.
         monitors.addLocal(matching: [.leftMouseDown, .leftMouseUp]) { [weak window, weak controller] event in
@@ -92,6 +87,12 @@ final class HUDPanel {
         controller.onboarding.showTours(beside: window)
     }
 
+    deinit {
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
+    }
+
     /// Shows the HUD on the screen that has the pointer, or with its top centre at `top`.
     func show(top: NSPoint? = nil) {
         place(top: top)
@@ -104,6 +105,8 @@ final class HUDPanel {
 
     /// Collapses the pill into its centre, then hides the panel.
     func hide() {
+        isSwallowingPress = false
+        snapDrag.cancel()
         zoom.hide()
     }
 

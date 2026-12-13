@@ -746,12 +746,7 @@ private final class TourPanel: NSPanel, TildeChromeWindow {
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        level = .screenSaver
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        backgroundColor = .clear
-        isOpaque = false
-        hasShadow = false
-        isReleasedWhenClosed = false
+        configureBorderlessChrome(level: .screenSaver)
         becomesKeyOnlyIfNeeded = true
         hosting.sizingOptions = []
         contentView = hosting
@@ -785,12 +780,7 @@ private final class PulsePanel: NSPanel {
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        level = .screenSaver
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        backgroundColor = .clear
-        isOpaque = false
-        hasShadow = false
-        isReleasedWhenClosed = false
+        configureBorderlessChrome(level: .screenSaver)
         ignoresMouseEvents = true
         contentView = NSHostingView(rootView: SonarDot(color: .green, size: Self.dot).frame(maxWidth: .infinity, maxHeight: .infinity))
     }

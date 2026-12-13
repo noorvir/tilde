@@ -506,29 +506,14 @@ struct HUDView: View {
     /// Replaces the pill's content, at the same size, with a question and two buttons.
     @ViewBuilder
     private func confirmContent(_ confirmation: SessionFlow.Question) -> some View {
-        let count = controller.drafts.count
-        let all = count == 1 ? "the note" : "all \(count) notes"
+        let details = confirmDetails(confirmation)
 
         HStack(spacing: PillMetrics.iconGap) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Color.red)
-            switch confirmation {
-            case .clearAll:
-                Text("Clear \(all)?")
-            case .cancelSession:
-                Text(cancelQuestion)
-            case .discardComment:
-                // Asked on the comment box itself.
-                EmptyView()
-            case .discardRecording:
-                Text("Discard the recording?")
-            case .restore:
-                Text("Replace \(count == 1 ? "the note" : "\(count) notes") with \(controller.restoreRecord?.notes.count ?? 0) saved?")
-            case .deleteNote:
-                Text(isAskedNoteAClip ? "Delete the clip?" : "Delete the note?")
-            case .discardShapes:
-                Text("Discard the drawing?")
+            if let details {
+                Text(details.prompt)
             }
         }
         .font(.system(size: 13, weight: .semibold))
@@ -541,39 +526,34 @@ struct HUDView: View {
         }
         .tildeTooltip(cancelHelp(confirmation))
 
+        if let details {
+            PillTextButton(title: details.actionTitle, key: "↩", isDestructive: true) {
+                controller.dispatch(.confirm)
+            }
+            .tildeTooltip(details.actionHelp)
+        }
+    }
+
+    private func confirmDetails(_ confirmation: SessionFlow.Question) -> (prompt: String, actionTitle: String, actionHelp: String)? {
+        let count = controller.drafts.count
         switch confirmation {
         case .clearAll:
-            PillTextButton(title: "Clear", key: "↩", isDestructive: true) {
-                controller.dispatch(.confirm)
-            }
-            .tildeTooltip("Delete all notes")
+            let all = count == 1 ? "the note" : "all \(count) notes"
+            return ("Clear \(all)?", "Clear", "Delete all notes")
         case .cancelSession:
-            PillTextButton(title: "Discard", key: "↩", isDestructive: true) {
-                controller.dispatch(.confirm)
-            }
-            .tildeTooltip("Discard and close")
+            return (cancelQuestion, "Discard", "Discard and close")
         case .discardComment:
-            EmptyView()
+            // Asked on the comment box itself.
+            return nil
         case .discardRecording:
-            PillTextButton(title: "Discard", key: "↩", isDestructive: true) {
-                controller.dispatch(.confirm)
-            }
-            .tildeTooltip("Discard the recording")
+            return ("Discard the recording?", "Discard", "Discard the recording")
         case .restore:
-            PillTextButton(title: "Replace", key: "↩", isDestructive: true) {
-                controller.dispatch(.confirm)
-            }
-            .tildeTooltip("Replace the notes")
+            let current = count == 1 ? "the note" : "\(count) notes"
+            return ("Replace \(current) with \(controller.restoreRecord?.notes.count ?? 0) saved?", "Replace", "Replace the notes")
         case .deleteNote:
-            PillTextButton(title: "Delete", key: "↩", isDestructive: true) {
-                controller.dispatch(.confirm)
-            }
-            .tildeTooltip(isAskedNoteAClip ? "Delete the clip" : "Delete the note")
+            return (isAskedNoteAClip ? "Delete the clip?" : "Delete the note?", "Delete", isAskedNoteAClip ? "Delete the clip" : "Delete the note")
         case .discardShapes:
-            PillTextButton(title: "Discard", key: "↩", isDestructive: true) {
-                controller.dispatch(.confirm)
-            }
-            .tildeTooltip("Discard the shapes of this drawing")
+            return ("Discard the drawing?", "Discard", "Discard the shapes of this drawing")
         }
     }
 

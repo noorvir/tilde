@@ -25,8 +25,7 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
             acceptsMouseMovedEvents = takesInput
             if !takesInput {
                 let overlay = contentView as? OverlayView
-                overlay?.stopHandCursor()
-                overlay?.resetHighlightAnimation()
+                overlay?.resetInteraction()
             }
             contentView?.updateTrackingAreas()
         }
@@ -37,13 +36,11 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
     init(frame: CGRect, level: NSWindow.Level, isWindowSized: Bool, controller: AnnotationController) {
         self.isWindowSized = isWindowSized
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        self.level = level
         // A window's overlay stays on that window's Space; screen overlays show on every Space.
-        collectionBehavior = isWindowSized ? [.fullScreenAuxiliary, .ignoresCycle] : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        backgroundColor = .clear
-        isOpaque = false
-        hasShadow = false
-        isReleasedWhenClosed = false
+        configureBorderlessChrome(
+            level: level,
+            collectionBehavior: isWindowSized ? [.fullScreenAuxiliary, .ignoresCycle] : NSPanel.chromeCollectionBehavior
+        )
         acceptsMouseMovedEvents = true
         // Fully transparent windows let clicks through unless this is set explicitly.
         ignoresMouseEvents = false
@@ -65,9 +62,7 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
 
     override func close() {
         passThrough.isActive = false
-        let overlay = contentView as? OverlayView
-        overlay?.stopHandCursor()
-        overlay?.resetHighlightAnimation()
+        (contentView as? OverlayView)?.resetInteraction()
         super.close()
     }
 
@@ -97,10 +92,20 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
 /// Draws the hover highlight, drafts with numbered markers, the pending target and the drag
 /// rectangle. Uses a flipped coordinate space so Quartz rects map by a plain offset.
 final class OverlayView: NSView {
+    private enum DragState {
+        case idle
+        case pending(start: CGPoint)
+        case dragging(start: CGPoint, rect: CGRect)
+
+        var rect: CGRect? {
+            if case .dragging(_, let rect) = self { return rect }
+            return nil
+        }
+    }
+
     private let controller: AnnotationController
     private var subscriptions: [AnyCancellable] = []
-    private var dragStart: CGPoint?
-    private var dragRect: CGRect?
+    private var dragState: DragState = .idle
     /// The part of the view that the highlight covered when the view was last drawn.
     private var drawnHighlight: CGRect?
     private var hoveredMarker: Draft.ID?
@@ -230,10 +235,20 @@ final class OverlayView: NSView {
         handCursorTimer = nil
     }
 
+    func resetInteraction() {
+        stopHandCursor()
+        resetHighlightAnimation()
+        if case .dragging = dragState {
+            dragState = .idle
+            needsDisplay = true
+        } else {
+            dragState = .idle
+        }
+    }
+
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
-            stopHandCursor()
-            resetHighlightAnimation()
+            resetInteraction()
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -300,33 +315,41 @@ final class OverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragStart = screenPoint(event)
-        dragRect = nil
+        dragState = .pending(start: screenPoint(event))
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = dragStart else {
+        let start: CGPoint
+        let isDragging: Bool
+        switch dragState {
+        case .idle:
             return
+        case .pending(let s):
+            start = s
+            isDragging = false
+        case .dragging(let s, _):
+            start = s
+            isDragging = true
         }
         let point = screenPoint(event)
         let rect = CGRect(x: min(start.x, point.x), y: min(start.y, point.y), width: abs(point.x - start.x), height: abs(point.y - start.y))
-        if dragRect != nil || rect.width > 6 || rect.height > 6 {
-            dragRect = rect
+        if isDragging || rect.width > 6 || rect.height > 6 {
+            dragState = .dragging(start: start, rect: rect)
             highlightChanged()
         }
     }
 
     override func mouseUp(with event: NSEvent) {
+        let finishedRect = dragState.rect
         defer {
-            dragStart = nil
-            dragRect = nil
+            dragState = .idle
             resetHighlightAnimation()
             needsDisplay = true
         }
 
         let point = screenPoint(event)
         let viewPoint = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
-        if let rect = dragRect, rect.width >= 8, rect.height >= 8 {
+        if let rect = finishedRect, rect.width >= 8, rect.height >= 8 {
             controller.dragEnded(with: rect)
         } else if let id = controller.tracker.label(at: point) {
             controller.preview(id)
@@ -412,7 +435,7 @@ final class OverlayView: NSView {
     /// The drag rectangle with its size, or else the hover highlight with its details, in view
     /// coordinates. It is the one thing on the overlay that changes at the pointer's rate.
     private var highlight: (rect: CGRect, lines: [String], isDrag: Bool)? {
-        if let rect = dragRect {
+        if let rect = dragState.rect {
             return (rect.offsetBy(dx: -origin.x, dy: -origin.y), ["\(Int(rect.width))×\(Int(rect.height))"], true)
         }
         if let hover = controller.hover {
@@ -546,11 +569,7 @@ final class OverlayView: NSView {
         notes = notes.filter { note in note.window.map { !controller.tracker.hiddenWindows.contains($0) } ?? true }
         notes.sort { (controller.tracker.windowDepth[$0.window ?? -1] ?? 0) > (controller.tracker.windowDepth[$1.window ?? -1] ?? 0) }
 
-        if !pageNotes.isEmpty {
-            noteCards = []
-        } else if !noteCards.isEmpty {
-            noteCards = []
-        }
+        noteCards.removeAll(keepingCapacity: true)
         for note in notes {
             let localFrame = note.frame.offsetBy(dx: -origin.x, dy: -origin.y)
             let localMarker = CGRect(x: note.marker.x - origin.x - 24, y: note.marker.y - origin.y - 24, width: 48, height: 48)
@@ -686,17 +705,7 @@ final class OverlayView: NSView {
             box.origin.y = overlap.maxY + 6
         }
 
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowBlurRadius = 12
-        shadow.shadowOffset = NSSize(width: 0, height: -2)
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
-        shadow.set()
-        let radius = min(12, box.height / 2)
-        NSColor.white.setFill()
-        NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
-        NSGraphicsContext.restoreGraphicsState()
-
+        drawWhiteCard(box)
         text.draw(with: NSRect(x: box.minX + 12, y: box.minY + 8, width: box.width - 24, height: box.height - 16), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         return box
     }
@@ -710,6 +719,11 @@ final class OverlayView: NSView {
         let anchor = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
         let box = NSRect(x: anchor.x + 16, y: anchor.y - size.height / 2 - 8, width: ceil(size.width) + 24, height: ceil(size.height) + 16)
 
+        drawWhiteCard(box)
+        text.draw(with: NSRect(x: box.minX + 12, y: box.minY + 8, width: ceil(size.width), height: ceil(size.height)), options: [.usesLineFragmentOrigin])
+    }
+
+    private func drawWhiteCard(_ box: NSRect) {
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowBlurRadius = 12
@@ -720,7 +734,5 @@ final class OverlayView: NSView {
         NSColor.white.setFill()
         NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
         NSGraphicsContext.restoreGraphicsState()
-
-        text.draw(with: NSRect(x: box.minX + 12, y: box.minY + 8, width: ceil(size.width), height: ceil(size.height)), options: [.usesLineFragmentOrigin])
     }
 }

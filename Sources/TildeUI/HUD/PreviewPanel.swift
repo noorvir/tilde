@@ -22,7 +22,7 @@ final class PreviewPanel {
     private let defaults: UserDefaults
     /// The screen to open on.
     private let screen: () -> NSScreen?
-    private var resizeObservers: [Any] = []
+    nonisolated(unsafe) private var resizeObservers: [NSObjectProtocol] = []
     private lazy var snapDrag = SnapDrag(window: window, outlineCornerRadius: 18, positionsKey: "PreviewPositions")
     /// The frame when a drag of the corner grip began.
     private var resizeStart: NSRect?
@@ -48,15 +48,11 @@ final class PreviewPanel {
         hosting.sizingOptions = []
 
         window = panel
-        window.level = .screenSaver
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        window.backgroundColor = .clear
-        window.isOpaque = false
+        window.configureBorderlessChrome(level: .screenSaver, collectionBehavior: [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle])
         // The window's own shadow, from the card's shape, so the card reaches its edges and
         // they resize it.
         window.hasShadow = true
         window.minSize = Self.minSize
-        window.isReleasedWhenClosed = false
         window.contentView = hosting
         hosting.rootView = PreviewView(controller: controller) { [weak self] in
             self?.drag()
@@ -126,7 +122,15 @@ final class PreviewPanel {
         window.makeFirstResponder(nil)
     }
 
+    deinit {
+        for observer in resizeObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
     func close() {
+        snapDrag.cancel()
+        resizeStart = nil
         window.orderOut(nil)
     }
 

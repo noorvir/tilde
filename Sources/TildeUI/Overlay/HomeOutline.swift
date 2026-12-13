@@ -14,13 +14,8 @@ final class HomeOutline {
 
     init(cornerRadius: CGFloat) {
         window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        window.level = .screenSaver
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        window.configureBorderlessChrome(level: .screenSaver)
         window.ignoresMouseEvents = true
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.hasShadow = false
-        window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: OutlineView(model: model, cornerRadius: cornerRadius))
     }
 

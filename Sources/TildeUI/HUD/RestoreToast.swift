@@ -6,23 +6,15 @@ import SwiftUI
 /// stays until Restore or Discard.
 @MainActor
 final class RestoreToast {
-    private let panel: NSPanel
     private let state = RestoreToastState()
-    private lazy var zoom = ZoomPresenter(panel: panel) { [state] isShown in
-        state.isShown = isShown
-    }
+    private let host: ToastHost
 
     private static let size = NSSize(width: 560, height: PillMetrics.height + 32)
 
     init(onRestore: @escaping (SessionRecord) -> Void, onDiscard: @escaping (SessionRecord) -> Void) {
-        panel = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.level = .statusBar
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = false
-        panel.isReleasedWhenClosed = false
-
+        host = ToastHost(size: Self.size) { [state] isShown in
+            state.isShown = isShown
+        }
         let view = RestoreToastView(state: state) { [weak self] record in
             self?.hide()
             onRestore(record)
@@ -30,21 +22,16 @@ final class RestoreToast {
             self?.hide()
             onDiscard(record)
         }
-        panel.contentView = FirstMouseHostingView(rootView: view)
+        host.setContent(view)
     }
 
     func show(_ record: SessionRecord) {
         state.record = record
-        let pointer = NSEvent.mouseLocation
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.screens.first {
-            let top = HUDPanel.homeTop(screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
-            panel.setFrameOrigin(NSPoint(x: top.x - Self.size.width / 2, y: top.y - Self.size.height))
-        }
-        zoom.show()
+        host.show()
     }
 
     func hide() {
-        zoom.hide()
+        host.hide()
     }
 }
 
