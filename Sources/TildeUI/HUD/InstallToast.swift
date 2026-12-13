@@ -13,7 +13,7 @@ final class InstallToast {
     private lazy var zoom = ZoomPresenter(panel: panel) { [state] isShown in
         state.isShown = isShown
     }
-    private var monitors: [Any] = []
+    private let monitors = EventMonitorBag()
 
     private static let size = NSSize(width: 760, height: PillMetrics.height + 32)
 
@@ -45,10 +45,7 @@ final class InstallToast {
 
     func hide() {
         pendingDismiss?.cancel()
-        for monitor in monitors {
-            NSEvent.removeMonitor(monitor)
-        }
-        monitors = []
+        monitors.clear()
         zoom.hide()
     }
 
@@ -86,21 +83,14 @@ final class InstallToast {
         guard monitors.isEmpty else {
             return
         }
-        let escape: (NSEvent) -> Void = { [weak self] event in
+        monitors.addBoth(matching: .keyDown) { [weak self] event in
             if Int(event.keyCode) == kVK_Escape {
                 self?.hide()
             }
         }
-        monitors = [
-            NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: escape),
-            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                escape(event)
-                return event
-            },
-            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                self?.hide()
-            },
-        ].compactMap { $0 }
+        monitors.addGlobal(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.hide()
+        }
     }
 }
 

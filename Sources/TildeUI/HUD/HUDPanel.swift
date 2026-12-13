@@ -27,9 +27,7 @@ final class HUDPanel {
     /// have a top-left origin. The hosting view has no sizing options, so its fitting size
     /// is zero and cannot give this.
     private var contentFrame: CGRect = .zero
-    private var clickMonitor: Any?
-    private var listMonitor: Any?
-    private var otherAppMonitor: Any?
+    private let monitors = EventMonitorBag()
     /// A press closed the list: the rest of it, up to its release, does nothing more.
     private var isSwallowingPress = false
 
@@ -51,7 +49,7 @@ final class HUDPanel {
         window.isReleasedWhenClosed = false
         window.contentView = hosting
         // A click on the HUD gives Tilde the keyboard, for Esc and ↩.
-        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak window, weak controller] event in
+        monitors.addLocal(matching: [.leftMouseDown, .leftMouseUp]) { [weak window, weak controller] event in
             let isDown = event.type == .leftMouseDown
             if event.window === window {
                 MainActor.assumeIsolated {
@@ -67,13 +65,13 @@ final class HUDPanel {
         // The list closes on a press outside it, as a popover does. A press on Tilde's overlay or
         // canvas only closes it: it starts no note or drawing. One on the rest of the HUD still
         // works; one in another app only closes it.
-        listMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseUp]) { [weak self] event in
+        monitors.addLocal(matching: [.leftMouseDown, .rightMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseUp]) { [weak self] event in
             let type = event.type
             let windowNumber = event.windowNumber
             let swallows = MainActor.assumeIsolated { self?.swallowsListPress(type, windowNumber: windowNumber) ?? false }
             return swallows ? nil : event
         }
-        otherAppMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        monitors.addGlobal(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated {
                 _ = self?.closeListOutside(at: NSEvent.mouseLocation)
             }

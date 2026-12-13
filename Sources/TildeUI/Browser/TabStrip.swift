@@ -88,16 +88,16 @@ private struct MiddleClick: NSViewRepresentable {
 
 private final class MiddleClickView: NSView {
     var action: () -> Void = {}
-    private var monitor: Any?
+    private let monitors = EventMonitorBag()
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        stop()
+        monitors.clear()
         guard window != nil else {
             return
         }
         // The views above this one take the mouse, so it reads the window's clicks.
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseUp) { [weak self] event in
+        monitors.addLocal(matching: .otherMouseUp) { [weak self] event in
             self?.takes(event) == true ? nil : event
         }
     }
@@ -108,12 +108,5 @@ private final class MiddleClickView: NSView {
         }
         action()
         return true
-    }
-
-    private func stop() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-        }
-        monitor = nil
     }
 }

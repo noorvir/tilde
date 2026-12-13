@@ -27,7 +27,7 @@ final class SnapDrag {
     private var pressed: (pointer: NSPoint, origin: NSPoint)?
     /// Sees the button's presses, moves and release, each where it happened. Events can reach
     /// Tilde late, so the pointer's and the button's state now can be ahead of them.
-    private var monitor: Any?
+    private let monitors = EventMonitorBag()
     private var isSnapped = false
     /// Called after each move of a drag, and with `true` once it is dropped.
     var moved: (_ ended: Bool) -> Void = { _ in }
@@ -36,7 +36,7 @@ final class SnapDrag {
         self.window = window
         self.positionsKey = positionsKey
         outline = HomeOutline(cornerRadius: outlineCornerRadius)
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+        monitors.addLocal(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
             MainActor.assumeIsolated {
                 self?.handle(event)
             }

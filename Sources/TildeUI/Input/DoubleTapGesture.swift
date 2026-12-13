@@ -140,7 +140,7 @@ struct DoubleTapDetector {
 @MainActor
 final class DoubleTapMonitor {
     private var detector = DoubleTapDetector()
-    private var monitors: [Any] = []
+    private let monitors = EventMonitorBag()
     private let keys: () -> Set<DoubleTapKey>
     private let onDoubleTap: (DoubleTapKey) -> Void
 
@@ -149,24 +149,21 @@ final class DoubleTapMonitor {
         self.keys = keys
         self.onDoubleTap = onDoubleTap
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown]
-        if global, let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+        let dispatch: (NSEvent) -> Void = { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
-        }) {
-            monitors.append(monitor)
         }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            MainActor.assumeIsolated { self?.handle(event) }
-            return event
-        }) {
-            monitors.append(local)
+        if global {
+            monitors.addBoth(matching: mask, handler: dispatch)
+        } else {
+            monitors.addLocal(matching: mask) { event in
+                dispatch(event)
+                return event
+            }
         }
     }
 
     func invalidate() {
-        for monitor in monitors {
-            NSEvent.removeMonitor(monitor)
-        }
-        monitors = []
+        monitors.clear()
     }
 
     private func handle(_ event: NSEvent) {
@@ -245,7 +242,7 @@ struct HoldGesture {
 @MainActor
 final class HoldMonitor {
     private var gesture = HoldGesture()
-    private var monitors: [Any] = []
+    private let monitors = EventMonitorBag()
     private var timer: Timer?
     private let key: DoubleTapKey
     private let onOutput: (HoldGesture.Output) -> Void
@@ -253,25 +250,13 @@ final class HoldMonitor {
     init(key: DoubleTapKey, onOutput: @escaping (HoldGesture.Output) -> Void) {
         self.key = key
         self.onOutput = onOutput
-        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown]
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+        monitors.addBoth(matching: [.flagsChanged, .keyDown]) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
-        }) {
-            monitors.append(global)
-        }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
-            MainActor.assumeIsolated { self?.handle(event) }
-            return event
-        }) {
-            monitors.append(local)
         }
     }
 
     func invalidate() {
-        for monitor in monitors {
-            NSEvent.removeMonitor(monitor)
-        }
-        monitors = []
+        monitors.clear()
         timer?.invalidate()
     }
 
@@ -316,7 +301,13 @@ enum PlainClickTap {
         state.withLock { $0.removed = removed }
         let types: [CGEventType] = [.leftMouseDown, .leftMouseUp, .leftMouseDragged]
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << CGEventMask($1.rawValue)) }
-        let callback: CGEventTapCallBack = { _, _, event, _ in
+        let callback: CGEventTapCallBack = { _, type, event, _ in
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let port = PlainClickTap.state.withLock({ $0.port }) {
+                    CGEvent.tapEnable(tap: port, enable: true)
+                }
+                return Unmanaged.passUnretained(event)
+            }
             let removed = PlainClickTap.state.withLock { $0.removed }
             event.flags.remove(removed)
             return Unmanaged.passUnretained(event)

@@ -15,14 +15,17 @@ final class WindowStack {
     /// A mouse button came up or a key went down, here or in another app.
     var onInput: () -> Void = {}
 
+    private enum ReadState {
+        case idle
+        case reading(rerun: Bool, waiters: [CheckedContinuation<[ElementPicker.WindowInfo], Never>])
+    }
+
     private let browserWindow: () -> Int?
     private let queue = DispatchQueue(label: "tilde.windows")
-    private var isReading = false
-    private var readsAgain = false
-    private var waiting: [CheckedContinuation<[ElementPicker.WindowInfo], Never>] = []
+    private var readState = ReadState.idle
     private var timer: Timer?
     private var activation: NSObjectProtocol?
-    private var monitors: [Any] = []
+    private let monitors = EventMonitorBag()
     private var lastDragRead = Date.distantPast
 
     init(browserWindow: @escaping () -> Int?) {
@@ -52,20 +55,11 @@ final class WindowStack {
             }
         }
         let events: NSEvent.EventTypeMask = [.leftMouseUp, .rightMouseUp, .otherMouseUp, .leftMouseDragged, .keyDown]
-        let handle: (NSEvent) -> Void = { [weak self] event in
+        monitors.addBoth(matching: events) { [weak self] event in
             let type = event.type
             MainActor.assumeIsolated {
                 self?.inputHappened(type)
             }
-        }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: handle) {
-            monitors.append(global)
-        }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { event in
-            handle(event)
-            return event
-        }) {
-            monitors.append(local)
         }
     }
 
@@ -76,9 +70,12 @@ final class WindowStack {
             NSWorkspace.shared.notificationCenter.removeObserver(activation)
         }
         activation = nil
-        monitors.forEach(NSEvent.removeMonitor)
-        monitors = []
+        monitors.clear()
         windows = []
+        if case .reading(_, let waiters) = readState {
+            readState = .reading(rerun: false, waiters: [])
+            waiters.forEach { $0.resume(returning: []) }
+        }
     }
 
     /// What is under a Quartz point, from the last read; read now outside a session.
@@ -127,11 +124,30 @@ final class WindowStack {
     /// Reads the windows again, off the main thread. Calls while a read is under way make one
     /// more read after it, not one each.
     func refresh() {
-        guard !isReading else {
-            readsAgain = true
-            return
+        switch readState {
+        case .idle:
+            readState = .reading(rerun: false, waiters: [])
+            startRead()
+        case .reading(_, let waiters):
+            readState = .reading(rerun: true, waiters: waiters)
         }
-        isReading = true
+    }
+
+    /// The windows from a read that starts now, such as for a click, which must not pick a
+    /// window from before it.
+    func refreshed() async -> [ElementPicker.WindowInfo] {
+        await withCheckedContinuation { continuation in
+            switch readState {
+            case .idle:
+                readState = .reading(rerun: false, waiters: [continuation])
+                startRead()
+            case .reading(_, let waiters):
+                readState = .reading(rerun: true, waiters: waiters + [continuation])
+            }
+        }
+    }
+
+    private func startRead() {
         let browserWindow = browserWindow()
         let tildeWindows = Self.tildeWindows
         let screenFrames = Self.screenFrames
@@ -146,32 +162,26 @@ final class WindowStack {
         }
     }
 
-    /// The windows from a read that starts now, such as for a click, which must not pick a
-    /// window from before it.
-    func refreshed() async -> [ElementPicker.WindowInfo] {
-        await withCheckedContinuation { continuation in
-            waiting.append(continuation)
-            if isReading {
-                readsAgain = true
-            } else {
-                refresh()
-            }
-        }
-    }
-
     private func apply(_ read: [ElementPicker.WindowInfo]) {
-        isReading = false
+        let rerun: Bool
+        let waiters: [CheckedContinuation<[ElementPicker.WindowInfo], Never>]
+        if case .reading(let again, let pending) = readState {
+            rerun = again
+            waiters = pending
+        } else {
+            rerun = false
+            waiters = []
+        }
+        readState = .idle
         let isChanged = read != windows
         if isRunning {
             windows = read
         }
-        if readsAgain {
-            readsAgain = false
-            refresh()
+        if rerun, isRunning {
+            readState = .reading(rerun: false, waiters: waiters)
+            startRead()
         } else {
-            let waiting = self.waiting
-            self.waiting = []
-            waiting.forEach { $0.resume(returning: read) }
+            waiters.forEach { $0.resume(returning: read) }
         }
         if isRunning {
             onRead(isChanged)

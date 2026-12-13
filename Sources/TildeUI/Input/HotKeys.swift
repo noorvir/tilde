@@ -11,13 +11,13 @@ import Combine
 final class HotKeys {
     private let actions: [UInt32: () -> Void]
     private let shortcuts: ShortcutStore
-    private var references: [EventHotKeyRef] = []
-    private var handler: EventHandlerRef?
+    nonisolated(unsafe) private var references: [EventHotKeyRef] = []
+    nonisolated(unsafe) private var handler: EventHandlerRef?
     private var subscription: AnyCancellable?
     private var holdsKeyboard = false
     /// Menus of Tilde that are open: a submenu opens inside its menu.
     private var openMenus = 0
-    private var menuObservers: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var menuObservers: [NSObjectProtocol] = []
 
     init(controller: AnnotationController, shortcuts: ShortcutStore) {
         self.shortcuts = shortcuts
@@ -60,6 +60,16 @@ final class HotKeys {
                 }
             }
         }
+    }
+
+    deinit {
+        for reference in references {
+            UnregisterEventHotKey(reference)
+        }
+        if let handler {
+            RemoveEventHandler(handler)
+        }
+        menuObservers.forEach(NotificationCenter.default.removeObserver)
     }
 
     private func registerAll() {

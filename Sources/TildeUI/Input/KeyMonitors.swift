@@ -15,7 +15,7 @@ final class KeyMonitors {
     private let shortcuts: ShortcutStore
     private var doubleTap: DoubleTapMonitor?
     private var hold: HoldMonitor?
-    private var questionMonitor: Any?
+    private let questionMonitor = EventMonitorBag()
 
     init(shortcuts: ShortcutStore) {
         self.shortcuts = shortcuts
@@ -47,16 +47,13 @@ final class KeyMonitors {
     /// keyboard, also from a text field. Keys typed in other apps never reach it.
     func watchQuestion(_ isAsking: Bool) {
         guard isAsking else {
-            if let questionMonitor {
-                NSEvent.removeMonitor(questionMonitor)
-            }
-            questionMonitor = nil
+            questionMonitor.clear()
             return
         }
-        guard questionMonitor == nil else {
+        guard questionMonitor.isEmpty else {
             return
         }
-        questionMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        questionMonitor.addLocal(matching: .keyDown) { [weak self] event in
             let keyCode = event.keyCode
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let isAnswer = MainActor.assumeIsolated {

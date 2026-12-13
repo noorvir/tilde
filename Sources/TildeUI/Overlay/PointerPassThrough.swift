@@ -25,7 +25,7 @@ final class PointerPassThrough {
     /// there went to the window behind.
     var onCameBack: (CGPoint) -> Void = { _ in }
 
-    private var monitors: [Any] = []
+    private let monitors = EventMonitorBag()
     /// The answer under way for the pointer's place.
     private var check: Task<Void, Never>?
     /// The newest place that came meanwhile, to check next.
@@ -50,24 +50,17 @@ final class PointerPassThrough {
         guard monitors.isEmpty else {
             return
         }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseUp, .leftMouseDown], handler: { [weak self] event in
+        monitors.addGlobal(matching: [.mouseMoved, .leftMouseUp, .leftMouseDown]) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
-        }) {
-            monitors.append(global)
         }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseUp], handler: { [weak self] event in
+        monitors.addLocal(matching: [.mouseMoved, .leftMouseUp]) { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
             return event
-        }) {
-            monitors.append(local)
         }
     }
 
     private func stopWatching() {
-        for monitor in monitors {
-            NSEvent.removeMonitor(monitor)
-        }
-        monitors = []
+        monitors.clear()
         check?.cancel()
         check = nil
         nextPoint = nil

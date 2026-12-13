@@ -33,11 +33,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var updates: Updates?
     private var updateToast: UpdateToast?
     private var updateSession: AnyCancellable?
-    private var updateUse: Any?
+    private let monitors = EventMonitorBag()
     private var historyRestore: AnyCancellable?
     private var permissionRequest: AnyCancellable?
     private var hotKeys: HotKeys?
-    private var browserEvents: Any?
 
     override public init() {
         super.init()
@@ -173,7 +172,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let idleTime = UserDefaults.standard.double(forKey: "updateIdleSeconds")
         let updates = Updates(engine: SparkleUpdates(feed: feed), idleTime: idleTime > 0 ? idleTime : 300)
         updates.showsWindow = { NSApp.windows.contains(where: \.isInUse) }
-        updateUse = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [updates] event in
+        monitors.addLocal(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { [updates] event in
             updates.noteUse()
             return event
         }
@@ -212,7 +211,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         menu = StatusMenu(browser: browser, controller: controller, settings: settings, setup: setup, version: version, onResult: onResult)
         hotKeys = HotKeys(controller: controller, shortcuts: shortcuts)
         NSApp.mainMenu = MainMenu.make(browser: browser, settings: settings)
-        browserEvents = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .keyDown]) { [browser] event in
+        monitors.addLocal(matching: [.otherMouseDown, .keyDown]) { [browser] event in
             browser.handle(event) ? nil : event
         }
         startServer()

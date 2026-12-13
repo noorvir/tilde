@@ -9,9 +9,9 @@ import os
 /// the window closed or the frame is unknown.
 @MainActor
 final class WindowObserver {
-    private var tokens: [NSObjectProtocol] = []
-    private var observer: AXObserver?
-    private var reader: FrameReader?
+    nonisolated(unsafe) private var tokens: [NSObjectProtocol] = []
+    nonisolated(unsafe) private var observer: AXObserver?
+    nonisolated(unsafe) private var reader: FrameReader?
     private weak var own: NSWindow?
     private let onChange: (CGRect?) -> Void
 
@@ -89,6 +89,16 @@ final class WindowObserver {
         reader = nil
     }
 
+    deinit {
+        for token in tokens {
+            NotificationCenter.default.removeObserver(token)
+        }
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
+        }
+        reader?.stop()
+    }
+
     /// The app's Accessibility window with the same frame as the Quartz window.
     nonisolated private static func element(for window: ElementPicker.WindowInfo) -> AXUIElement? {
         let app = AXUIElementCreateApplication(window.pid)
@@ -160,6 +170,10 @@ private final class FrameReader: @unchecked Sendable {
             let started = Date()
             let frame = element.frame
             let goesOn = state.withLock { state in
+                guard !state.isStopped else {
+                    state.isReading = false
+                    return false
+                }
                 if let frame, frame != state.latest {
                     state.latest = frame
                     if !state.isPosting {
@@ -167,7 +181,7 @@ private final class FrameReader: @unchecked Sendable {
                         DispatchQueue.main.async { [self] in post() }
                     }
                 }
-                guard !state.isStopped, started < state.readsUntil else {
+                guard started < state.readsUntil else {
                     state.isReading = false
                     return false
                 }

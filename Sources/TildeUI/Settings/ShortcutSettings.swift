@@ -38,6 +38,10 @@ struct ShortcutSettings: View {
         .onChange(of: recording, initial: true) { _, action in
             shortcuts.isRecording = action != nil
         }
+        .onDisappear {
+            recording = nil
+            shortcuts.isRecording = false
+        }
     }
 }
 
