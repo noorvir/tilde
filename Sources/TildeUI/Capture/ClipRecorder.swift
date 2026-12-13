@@ -184,7 +184,10 @@ final class ClipRecorder {
     /// Throws away the clip in progress.
     func discard() {
         switch state {
-        case .idle, .finishing:
+        case .idle:
+            return
+        case .finishing:
+            state = .idle
             return
         case .starting(_, _, let cameraFile, _):
             state = .idle
@@ -211,10 +214,10 @@ final class ClipRecorder {
         }
     }
 
-    private func stopAndDeleteCamera(expectedFile: URL?) async {
+    private func stopAndDeleteCamera(expectedFile: URL) async {
         if let recording = await camera?.stopRecording(file: expectedFile) {
             try? FileManager.default.removeItem(at: recording.file)
-        } else if let expectedFile {
+        } else {
             try? FileManager.default.removeItem(at: expectedFile)
         }
     }

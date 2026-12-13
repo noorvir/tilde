@@ -40,10 +40,8 @@ final class SessionSaver {
     /// Increments on every `start`/`stop`, scoping `savedImageNames` to the active run.
     private var sessionRun = 0
     private struct SessionState {
-        var revision = 0
         var latestNoteIDs: Set<UUID> = []
         var imageRevisions: [UUID: Int] = [:]
-        var needsPrune = false
         var pendingCount = 0
     }
 
@@ -177,18 +175,17 @@ final class SessionSaver {
         }
         lastSavedRecord = record
         archive.save(record)
+        let noteIDs = record.notes.map(\.id)
+        if !isSameAsLast {
+            // Prune removed notes' PNGs immediately on the archive queue, never blocked by captures.
+            archive.saveImages([:], of: record.id, notes: noteIDs)
+        }
         let previousActive = activeSessionID
         activeSessionID = record.id
         if let previousActive, previousActive != record.id {
             pruneSessionStateIfDrained(previousActive)
         }
         var state = sessions[record.id, default: SessionState()]
-        if !isSameAsLast {
-            state.needsPrune = true
-        }
-        state.revision += 1
-        let revision = state.revision
-        let noteIDs = record.notes.map(\.id)
         state.latestNoteIDs = Set(noteIDs)
         let capturedImageRevisions = Dictionary(noteIDs.map { ($0, state.imageRevisions[$0] ?? 0) }, uniquingKeysWith: { first, _ in first })
         state.pendingCount += 1
@@ -251,14 +248,9 @@ final class SessionSaver {
                     images[item.key] = item.data
                 }
             }
-            let isLatest = liveState?.revision == revision
-            let shouldPrune = isLatest && (liveState?.needsPrune ?? false)
-            if !images.isEmpty || shouldPrune {
-                archive.saveImages(images, of: record.id, notes: shouldPrune ? noteIDs : nil)
-                if shouldPrune {
-                    self?.sessions[record.id]?.needsPrune = false
-                }
-                if let self, self.sessionRun == run, !images.isEmpty {
+            if !images.isEmpty {
+                archive.saveImages(images, of: record.id, notes: nil)
+                if let self, self.sessionRun == run {
                     self.savedImageNames.formUnion(images.keys)
                 }
             }

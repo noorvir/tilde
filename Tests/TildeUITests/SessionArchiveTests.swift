@@ -312,16 +312,27 @@ struct SessionArchiveTests {
         currentDrafts = [draftAv2]
         saver.save()
 
-        // Release save 1 AFTER v2 is queued; save 1 must drop both stale A-v1 and deleted B.
+        // Wait for save 2 to write A-v2 WHILE save 1 is still stalled on deleted B.
+        let noteB = SessionRecord.Note(id: draftSlowB.id, comment: "B-slow", target: .region, frame: .zero, marker: .zero, chip: "Region", anchor: nil, isUnfinished: nil)
+        let savedMid = try #require({ () -> SessionRecord? in archive.flush(); return archive.record(session.id) }())
+        let noteA = try #require(savedMid.notes.first { $0.id == idA })
+        for _ in 0..<50 {
+            archive.flush()
+            if archive.closeUp(of: noteA, in: session.id) == Data([2]) {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(archive.closeUp(of: noteA, in: session.id) == Data([2]))
+        #expect(archive.closeUp(of: noteB, in: session.id) == nil)
+
+        // Release save 1 AFTER v2 is already on disk; save 1 must drop both stale A-v1 and deleted B.
         releaseSlowB?.resume(returning: Captures(image: Data([9]), contextImage: nil))
         releaseSlowB = nil
 
         await saver.flushPendingImageSaves(timeout: .seconds(2))
         archive.flush()
 
-        let saved = try #require(archive.record(session.id))
-        let noteA = try #require(saved.notes.first { $0.id == idA })
-        let noteB = SessionRecord.Note(id: draftSlowB.id, comment: "B-slow", target: .region, frame: .zero, marker: .zero, chip: "Region", anchor: nil, isUnfinished: nil)
         #expect(archive.closeUp(of: noteA, in: session.id) == Data([2]))
         #expect(archive.closeUp(of: noteB, in: session.id) == nil)
     }

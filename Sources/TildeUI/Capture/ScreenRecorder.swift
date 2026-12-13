@@ -59,7 +59,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     // Read and written on `queue` only.
     private enum State {
         case recording(interval: Int)
-        case paused(interval: Int)
+        case paused(interval: Int, since: CMTime)
         case finishing
         case stopped
 
@@ -81,9 +81,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     /// The time of the last frame written, in the video's time.
     private var lastTime: CMTime?
     private var lastFrame: CVPixelBuffer?
-    /// The pauses, in frame time; the last one is open while paused. A frame captured during
-    /// a pause is never written.
-    private var pauses: [(start: CMTime, end: CMTime?)] = []
+    /// Completed pauses, in frame time. An open pause lives in `State.paused(interval:since:)`.
+    private var pauses: [(start: CMTime, end: CMTime)] = []
     private var hasSourceEnded = false
 
     /// Starts recording a source into `video`. Of Tilde's windows, only `browserWindow`, the
@@ -308,17 +307,16 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             guard case .recording(let interval) = state else {
                 return
             }
-            pauses.append((now, nil))
-            state = .paused(interval: interval + 1)
+            state = .paused(interval: interval + 1, since: now)
         }
     }
 
     func resume() {
         queue.async { [self] in
-            guard case .paused(let interval) = state, !pauses.isEmpty, pauses[pauses.count - 1].end == nil else {
+            guard case .paused(let interval, let since) = state else {
                 return
             }
-            pauses[pauses.count - 1].end = now
+            pauses.append((since, now))
             let next = interval + 1
             state = .recording(interval: next)
             writeStill(for: next)
@@ -377,8 +375,9 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
                     continuation.resume(returning: nil)
                     return
                 }
+                let end = endTime
                 state = .finishing
-                continuation.resume(returning: (startTime, endTime, self.lastFrame))
+                continuation.resume(returning: (startTime, end, self.lastFrame))
             }
         }
         guard let snapshot else {
@@ -511,12 +510,15 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     /// The video time of a frame time, or nil when it is inside a pause. Pauses are decided by
     /// the frame's own time, as frames can arrive after the pause or resume that follows them.
     private func videoTime(of frameTime: CMTime) -> CMTime? {
+        if case .paused(_, let since) = state, frameTime >= since {
+            return nil
+        }
         var paused = CMTime.zero
         for pause in pauses where frameTime >= pause.start {
-            guard let end = pause.end, frameTime >= end else {
+            guard frameTime >= pause.end else {
                 return nil
             }
-            paused = paused + (end - pause.start)
+            paused = paused + (pause.end - pause.start)
         }
         return frameTime - paused
     }
@@ -565,12 +567,15 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         if hasSourceEnded, let lastTime {
             return lastTime + CMTime(value: 1, timescale: 30)
         }
-        let stoppedAt = pauses.last.flatMap { $0.end == nil ? $0.start : nil } ?? now
+        let stoppedAt: CMTime
+        if case .paused(_, let since) = state {
+            stoppedAt = since
+        } else {
+            stoppedAt = now
+        }
         var paused = CMTime.zero
         for pause in pauses {
-            if let end = pause.end {
-                paused = paused + (end - pause.start)
-            }
+            paused = paused + (pause.end - pause.start)
         }
         return stoppedAt - paused
     }

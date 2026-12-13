@@ -602,6 +602,11 @@ final class AnnotationController: ObservableObject {
                 let hasShapes = drawing.panel.hasGroup
                 let wireframeDraft = keepingWireframe
                 keepingWireframe = nil
+                // Clear live Draw recovery state synchronously so a fast re-entry into Draw
+                // cannot have its own recovery state wiped by this outgoing task.
+                drawSaveTime.cancel()
+                liveDrawGroup = nil
+                liveDrawToken = UUID()
                 if hasShapes || wireframeDraft != nil {
                     let sessionID = session?.id
                     var takenStream: AsyncStream<DrawingPanel.Drawing?>?

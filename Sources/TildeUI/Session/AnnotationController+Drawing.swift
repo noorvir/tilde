@@ -35,7 +35,7 @@ extension AnnotationController {
         liveDrawToken = UUID()
         guard let note = await drawing.takeNote() else {
             drawing.panel.endEditing()
-            if session?.id == sessionID, isDrawing {
+            if session?.id == sessionID, isDrawing, !isWireframe, !isDrawingPaused, commentBox.pending == nil, flowGeneration == generation {
                 drawing.panel.resumeDrawing()
             }
             return
@@ -91,16 +91,11 @@ extension AnnotationController {
     }
 
     /// Draw ended with shapes that have no comment yet: they become an unfinished note, which
-    /// its comment in the preview finishes. Saved to disk at once. `taken`: the shapes, when
-    /// they are taken from the canvas already.
-    func keepDrawingDraft(of taken: DrawingPanel.Drawing? = nil) async {
+    /// its comment in the preview finishes. Saved to disk at once. `taken`: the shapes, already
+    /// read from the canvas before the live group moved on.
+    func keepDrawingDraft(of taken: DrawingPanel.Drawing) async {
         let sessionID = session?.id
-        // The session may have ended meanwhile.
-        drawSaveTime.cancel()
-        liveDrawGroup = nil
-        liveDrawToken = UUID()
-        let made = if let taken { await drawing.note(of: taken) } else { await drawing.takeNote() }
-        guard sessionID != nil, let note = made, session?.id == sessionID else {
+        guard sessionID != nil, let note = await drawing.note(of: taken), session?.id == sessionID else {
             return
         }
         add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: true)
@@ -118,6 +113,10 @@ extension AnnotationController {
             return
         }
         let sessionID = session?.id
+        // Clear live Draw recovery state synchronously before moving to the new screen.
+        drawSaveTime.cancel()
+        liveDrawGroup = nil
+        liveDrawToken = UUID()
         movingDraw = Task {
             // The canvas moves at once; the note of the shapes left behind, whose pictures take
             // time, is made after.

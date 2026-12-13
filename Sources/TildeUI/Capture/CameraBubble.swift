@@ -148,7 +148,7 @@ final class CameraBubble: ObservableObject {
 
     /// The finished camera file and when its first frame was captured on the host clock, or
     /// nil when it recorded nothing.
-    func stopRecording(file: URL? = nil) async -> CameraRecording? {
+    func stopRecording(file: URL) async -> CameraRecording? {
         await capture.stopRecording(file: file)
     }
 

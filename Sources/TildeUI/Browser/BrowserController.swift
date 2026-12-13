@@ -788,6 +788,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        observations = []
+        observed = nil
         cancelAnchorResolution()
         NSApp.titledWindowWillClose(window)
         // The tabs stay, but their pages stop: nothing plays or runs on.
