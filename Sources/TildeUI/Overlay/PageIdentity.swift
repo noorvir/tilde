@@ -29,7 +29,10 @@ struct PageIdentity: Equatable, Sendable, Codable {
         guard AXIsProcessTrusted() else {
             return
         }
-        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map(\.processIdentifier)
+        let own = ProcessInfo.processInfo.processIdentifier
+        let apps = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != own }
+            .map(\.processIdentifier)
         Task.detached {
             for pid in apps {
                 let app = AXUIElementCreateApplication(pid)
@@ -42,7 +45,8 @@ struct PageIdentity: Equatable, Sendable, Codable {
     /// Reads a window's page through Accessibility. Call off the main thread: it waits for
     /// the other app.
     static func read(pid: pid_t, windowFrame: CGRect) -> PageIdentity? {
-        guard AXIsProcessTrusted() else {
+        // AX on our own process runs AppKit/WKWebView accessibility on this background thread, which crashes WebKit.
+        guard pid != ProcessInfo.processInfo.processIdentifier, AXIsProcessTrusted() else {
             return nil
         }
         let app = AXUIElementCreateApplication(pid)
