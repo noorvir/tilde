@@ -636,17 +636,17 @@ struct HUDTourMachine: Equatable {
 }
 
 extension AnnotationController {
-    /// True when the floating HUD is on screen with no active mode, confirmation, notice, or list.
+    /// True when the floating HUD is on screen with no sub-bar, confirmation, notice, or list below it.
     var hasRoomForOnboarding: Bool {
         guard case .open(let open) = mode, hud.isShown, !hud.isInBrowser else {
             return false
         }
-        let hasNoMode = open.activity == .annotating && open.canvas == nil && open.pauses == [.user]
+        let hasNoBar = open.activity == .annotating && open.canvas == nil && (open.pauses.isEmpty || open.pauses == [.user])
         let showsQuestionOrPanel = open.question != nil || open.panel != nil
         let showsNote = notices.notice != nil || notices.pause != nil || savedVideos.saved != nil
         let showsBrowserOffer = showsBrowserAccessory || browserOffer.showsToast
         let showsList = hud.showsList && !drafts.isEmpty
-        return hasNoMode && !showsQuestionOrPanel && !showsNote && !showsBrowserOffer && !showsList
+        return hasNoBar && !showsQuestionOrPanel && !showsNote && !showsBrowserOffer && !showsList
     }
 }
 

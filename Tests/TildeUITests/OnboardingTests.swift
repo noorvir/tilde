@@ -30,8 +30,12 @@ struct OnboardingTests {
 
     // MARK: - The offer
 
-    @Test func theOfferShowsWhileTheHUDHasNoModeOnAndNothingElseOnShow() {
+    @Test func theOfferShowsWhileTheHUDHasNoBarBelowAndNothingElseOnShow() {
         show(.open(root))
+        #expect(controller.onboarding.showsOffer)
+
+        // Annotate mode has no bar below the pill, so the chip shows right away.
+        show(.open(SessionFlow.Open()))
         #expect(controller.onboarding.showsOffer)
 
         // An inactive session keeps the offer: it greys with the HUD.
@@ -41,13 +45,13 @@ struct OnboardingTests {
         #expect(controller.onboarding.showsOffer)
     }
 
-    @Test func theOfferWaitsWhileAModeIsOn() {
+    @Test func theOfferWaitsWhileABarOrHoldModeIsOn() {
         var draw = root
         draw.canvas = .draw
         var wireframe = root
         wireframe.canvas = .wireframe
         let modes = [
-            SessionFlow.Open(), draw, wireframe, SessionFlow.Open(activity: .recording(.ready), pauses: [.user]),
+            draw, wireframe, SessionFlow.Open(activity: .recording(.ready), pauses: [.user]),
             SessionFlow.Open(activity: .picking(isPickerOpen: true), pauses: [.user]), SessionFlow.Open(pauses: [.user, .hold]),
         ]
         for open in modes {
@@ -89,9 +93,11 @@ struct OnboardingTests {
     }
 
     @Test func theOfferComesBackWhenTheHUDHasRoomAgain() {
-        show(.open(SessionFlow.Open()))
+        var draw = root
+        draw.canvas = .draw
+        show(.open(draw))
         #expect(!controller.onboarding.showsOffer)
-        show(.open(root))
+        show(.open(SessionFlow.Open()))
         #expect(controller.onboarding.showsOffer)
     }
 
