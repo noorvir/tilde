@@ -134,8 +134,8 @@ final class AnnotationController: ObservableObject {
 
     /// The saved session that the restore question offers.
     var restoreRecord: SessionRecord?
-    /// A saved session whose notes the next matching session starts with.
-    var pendingRestore: PendingRestore?
+    /// Saved sessions waiting to populate their exact started session IDs.
+    var pendingRestores: [String: PendingRestore] = [:]
 
     // MARK: - The HUD
 
@@ -241,7 +241,7 @@ final class AnnotationController: ObservableObject {
         case armed(observer: NSObjectProtocol, timeout: Countdown)
     }
 
-    private var deactivationGuard = DeactivationGuard.idle
+    nonisolated(unsafe) private var deactivationGuard = DeactivationGuard.idle
     private var keepsActiveThroughDeactivation: Bool {
         if case .armed = deactivationGuard { return true }
         return false
@@ -316,6 +316,9 @@ final class AnnotationController: ObservableObject {
         keyboardObservers.forEach(NotificationCenter.default.removeObserver)
         if let spaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
+        }
+        if case .armed(let observer, _) = deactivationGuard {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 
@@ -512,6 +515,7 @@ final class AnnotationController: ObservableObject {
     private func runDispatch(_ event: SessionFlow.Event, with data: [SessionFlow.Effect: () -> Void]) {
         dispatchCount += 1
         var next = flow
+        let wasDeleteConfirmation = flow.session?.question == .deleteNote
         let effects = next.handle(event, facts)
         let questionChanged = next.session?.question != flow.session?.question
         if next.choosesInPicker != flow.choosesInPicker {
@@ -537,9 +541,9 @@ final class AnnotationController: ObservableObject {
                 run(effect)
             }
         }
-        // Clear stale confirmation payloads only AFTER effects (`.deleteAskedNote`, `.restoreDrafts`)
-        // have consumed them.
-        if confirmation != .deleteNote {
+        // Clear confirmation payloads only AFTER effects consume them, and never let a
+        // nested `.editNote` (from `saveTypedComments`) wipe a pending `askToDelete`.
+        if (wasDeleteConfirmation || event == .requestDeleteNote) && confirmation != .deleteNote {
             deleteAsked = nil
         }
         if confirmation != .restore {
@@ -597,12 +601,32 @@ final class AnnotationController: ObservableObject {
                 let wireframeDraft = keepingWireframe
                 keepingWireframe = nil
                 if hasShapes || wireframeDraft != nil {
+                    let sessionID = session?.id
+                    var takenStream: AsyncStream<DrawingPanel.Drawing?>?
+                    if hasShapes {
+                        let (stream, continuation) = AsyncStream.makeStream(of: DrawingPanel.Drawing?.self)
+                        takenStream = stream
+                        // Synchronously read and hold the ending Draw session's shapes so a fast
+                        // re-entry into Draw cannot lose its own new shapes to this task.
+                        drawing.panel.newShapes { drawn in
+                            continuation.yield(drawn)
+                            continuation.finish()
+                        }
+                        drawing.panel.holdNewShapes()
+                    }
                     let previousDraw = keepingDraw
                     keepingDraw = Task {
                         await previousDraw?.value
                         await wireframeDraft?.value
-                        if hasShapes {
-                            await keepDrawingDraft()
+                        if let takenStream {
+                            var iterator = takenStream.makeAsyncIterator()
+                            if let taken = await iterator.next() ?? nil, !taken.ids.isEmpty {
+                                if session?.id == sessionID {
+                                    await keepDrawingDraft(of: taken)
+                                } else {
+                                    drawing.panel.remove(taken.ids)
+                                }
+                            }
                         }
                         if !isDrawing {
                             drawing.panel.hide()

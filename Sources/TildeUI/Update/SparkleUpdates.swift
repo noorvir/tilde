@@ -20,8 +20,8 @@ final class SparkleUpdates: NSObject, UpdateEngine {
         case none
         /// Sparkle's question about the update found or ready, until the user answers it.
         case reply((SPUUserUpdateChoice) -> Void)
-        /// Quits Tilde for an install that waited, and opens the new version.
-        case relaunch(() -> Void)
+        /// Quits Tilde for an install that waited, keeping any `installNow` fallback if quit is postponed again.
+        case relaunch(() -> Void, fallback: (() -> Void)?)
         /// Installs an update that was downloaded in the background, and opens the new version.
         case installNow(() -> Void)
     }
@@ -84,8 +84,8 @@ final class SparkleUpdates: NSObject, UpdateEngine {
         case .reply(let reply):
             pendingAction = .none
             reply(.install)
-        case .relaunch(let relaunch):
-            pendingAction = .none
+        case .relaunch(let relaunch, let fallback):
+            pendingAction = fallback.map(PendingAction.installNow) ?? .none
             relaunch()
         case .installNow(let installNow):
             // Keep installNow reusable if `mayRelaunch()` postpones this attempt.
@@ -155,7 +155,12 @@ extension SparkleUpdates: SPUUpdaterDelegate {
         guard !mayRelaunch() else {
             return false
         }
-        pendingAction = .relaunch(installHandler)
+        let fallback: (() -> Void)? = switch pendingAction {
+        case .installNow(let handler): handler
+        case .relaunch(_, let existing): existing
+        case .reply, .none: nil
+        }
+        pendingAction = .relaunch(installHandler, fallback: fallback)
         return true
     }
 

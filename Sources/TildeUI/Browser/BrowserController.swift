@@ -643,11 +643,14 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
     /// Finds the anchors of the current page in it again. Runs one lookup at a time; changes
     /// during a lookup run one more.
     private var resolveNumber = 0
+    /// Highest resolve number whose result (or empty-clear/cancel) was applied; drops older late answers.
+    private var appliedResolveNumber = 0
     /// Incremented only on explicit teardown/close so slow (>500 ms) page answers still apply.
     private var resolveCancelGeneration = 0
 
     private func cancelAnchorResolution() {
         resolveNumber += 1
+        appliedResolveNumber = resolveNumber
         resolveCancelGeneration += 1
         resolveWatchdog?.cancel()
         resolveWatchdog = nil
@@ -662,6 +665,8 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         }
         let onPage = anchors.filter { $0.value.url == pageURL }
         guard !onPage.isEmpty else {
+            resolveNumber += 1
+            appliedResolveNumber = resolveNumber
             if !anchorRects.isEmpty {
                 anchorRects = [:]
             }
@@ -717,10 +722,13 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
                 arguments: ["anchors": list],
                 contentWorld: .page
             )
-            // Drop responses only after explicit cancel/close, tab switch, or navigation.
-            guard resolveCancelGeneration == cancelGen, activeWebView === self.observed, pageURL == expectedPage, let json = result as? String else {
+            // Drop responses after explicit cancel/close, tab switch, navigation, or a newer applied result.
+            guard resolveCancelGeneration == cancelGen, number >= appliedResolveNumber,
+                  activeWebView === self.observed, pageURL == expectedPage, let json = result as? String
+            else {
                 return
             }
+            appliedResolveNumber = number
             applyResolvedAnchors(json)
         }
     }

@@ -627,7 +627,7 @@ struct HUDTourMachine: Equatable {
                 case .draw where snapshot.mode != .draw:
                     requestedMode = .draw
                     effects.append(.dispatchSession(.startDrawing))
-                case .hud where snapshot.mode == .draw:
+                case .hud where snapshot.mode == .draw || snapshot.mode == .wireframe:
                     requestedMode = .noMode
                     effects.append(.dispatchSession(.finishDrawing))
                 case .hud where snapshot.mode == .record:

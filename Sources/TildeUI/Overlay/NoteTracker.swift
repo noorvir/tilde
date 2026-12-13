@@ -69,14 +69,14 @@ final class NoteTracker: ObservableObject {
     private var elementsToFindAgain: Set<Draft.ID> = []
     /// When each lost element is searched for next, and how long the last wait was.
     private var searches: [Draft.ID: (next: Date, delay: TimeInterval)] = [:]
-    private var trackingTimer: Timer?
+    nonisolated(unsafe) private var trackingTimer: Timer?
     private var trackingInterval: TimeInterval = 0
     private let scrollTimer = Countdown()
     private var isTracking = false
     private var lastTrackingActivity = Date()
     private let trackingQueue = DispatchQueue(label: "tilde.tracking")
     private var visibilities: [Draft.ID: NoteVisibility] = [:]
-    private var contentTimer: Timer?
+    nonisolated(unsafe) private var contentTimer: Timer?
     private var isCheckingContent = false
     /// Incremented on stop() so in-flight async tracking or content checks never repopulate state.
     private var generation = 0
@@ -88,6 +88,11 @@ final class NoteTracker: ObservableObject {
     init(windows: WindowStack, browser: BrowserController) {
         self.windows = windows
         self.browser = browser
+    }
+
+    deinit {
+        trackingTimer?.invalidate()
+        contentTimer?.invalidate()
     }
 
     /// Something happened that can change what the notes' windows show: input, a window that
@@ -303,9 +308,13 @@ final class NoteTracker: ObservableObject {
     private func scheduleTrackingTimer(interval: TimeInterval) {
         trackingTimer?.invalidate()
         trackingInterval = interval
-        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
-                self?.trackingTick()
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                self.trackingTick()
             }
         }
         timer.tolerance = interval >= 1 ? 0.2 : 0.04
@@ -459,9 +468,13 @@ final class NoteTracker: ObservableObject {
         guard contentTimer == nil else {
             return
         }
-        let timer = Timer.scheduledTimer(withTimeInterval: Self.checkInterval, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: Self.checkInterval, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
-                self?.checkContent()
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                self.checkContent()
             }
         }
         timer.tolerance = 0.1

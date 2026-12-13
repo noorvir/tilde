@@ -36,8 +36,7 @@ extension AnnotationController {
 
         var created = Date()
         var restoredRecordID: String?
-        if let pending = pendingRestore, pending.id == session.id {
-            pendingRestore = nil
+        if let pending = pendingRestores.removeValue(forKey: session.id) {
             restoredRecordID = pending.record.id
             if pending.keepsCreated {
                 created = pending.record.created
@@ -307,7 +306,7 @@ extension AnnotationController {
         }
         saver.markRestored(record)
         let id = SessionStore.newID()
-        pendingRestore = PendingRestore(id: id, record: record, keepsCreated: false)
+        pendingRestores[id] = PendingRestore(id: id, record: record, keepsCreated: false)
         _ = store.start(id: id, client: "You", url: record.pageURL.flatMap(URL.init(string:)), isLocal: true)
     }
 
@@ -329,7 +328,7 @@ extension AnnotationController {
         guard let record = archive.record(id), record.state == .active, !record.isLocal, record.node == node else {
             return false
         }
-        pendingRestore = PendingRestore(id: record.id, record: record, keepsCreated: true)
+        pendingRestores[record.id] = PendingRestore(id: record.id, record: record, keepsCreated: true)
         _ = store.start(id: record.id, client: record.client, node: record.node, url: record.pageURL.flatMap(URL.init(string:)))
         return true
     }

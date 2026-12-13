@@ -19,8 +19,11 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
     private enum SessionState {
         case stopped
         case starting(attempt: Int, retried: Bool)
+        /// Timed out waiting for the first frame; a late frame from the same attempt can still recover.
+        case timedOut(attempt: Int)
         case running(retried: Bool)
-        case failed(attempt: Int)
+        /// Terminal failure (no camera, input error, or runtime error after retry).
+        case failed
 
         var isWanted: Bool {
             if case .stopped = self { return false }
@@ -32,18 +35,18 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
         case idle
         case recording(file: URL, start: CMTime?, pauseAsked: CMTime?)
         case stopping(file: URL, start: CMTime?, waiters: [CheckedContinuation<CameraRecording?, Never>], nextFile: URL?)
-        case endedEarly(CameraRecording?)
+        case endedEarly(file: URL, recording: CameraRecording?)
     }
 
     let session = AVCaptureSession()
     /// The bubble's picture.
     let display = CameraDisplay()
     /// Called on the main thread in FIFO order.
-    var onState: @MainActor (State) -> Void {
+    var onState: @MainActor @Sendable (State) -> Void {
         get { stateCallback.withLock { $0 } }
         set { stateCallback.withLock { $0 = newValue } }
     }
-    private let stateCallback = OSAllocatedUnfairLock<@MainActor (State) -> Void>(initialState: { _ in })
+    private let stateCallback = OSAllocatedUnfairLock<@MainActor @Sendable (State) -> Void>(initialState: { _ in })
     private let output = AVCaptureMovieFileOutput()
     /// The frames the bubble shows.
     private let frames = AVCaptureVideoDataOutput()
@@ -148,10 +151,9 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
         if current == [device.uniqueID], session.isRunning {
             switch sessionState {
             case .starting, .running: return
-            case .stopped, .failed: break
+            case .stopped, .timedOut, .failed: break
             }
         }
-        begin(retried: retried)
         if current != [device.uniqueID] {
             let input: AVCaptureDeviceInput
             do {
@@ -176,6 +178,7 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
             }
             session.commitConfiguration()
         }
+        begin(retried: retried)
         startRunning()
     }
 
@@ -203,7 +206,9 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
         report(.starting)
         queue.asyncAfter(deadline: .now() + 10) { [self] in
             if case .starting(let current, _) = sessionState, current == attempt {
-                fail("no frame after 10 s")
+                CameraLog.error("failed: no frame after 10 s")
+                sessionState = .timedOut(attempt: attempt)
+                report(.failed)
             }
         }
     }
@@ -220,7 +225,7 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
     private func runtimeError(_ error: Error?) {
         CameraLog.error("runtime error: \(error.map { String(describing: $0) } ?? "unknown")")
         switch sessionState {
-        case .stopped, .failed:
+        case .stopped, .timedOut, .failed:
             return
         case .starting(_, let retried), .running(let retried):
             if retried {
@@ -249,7 +254,10 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
 
     private func fail(_ reason: String) {
         CameraLog.error("failed: \(reason)")
-        sessionState = .failed(attempt: nextAttempt)
+        if session.isRunning {
+            session.stopRunning()
+        }
+        sessionState = .failed
         report(.failed)
     }
 
@@ -283,7 +291,7 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
             case .starting(let current, let retried) where current == attempt:
                 sessionState = .running(retried: retried)
                 report(.running)
-            case .failed(let current) where current == attempt:
+            case .timedOut(let current) where current == attempt:
                 // Slow cameras (e.g. Continuity Camera) can deliver their first frame after 10 s.
                 sessionState = .running(retried: true)
                 report(.running)
@@ -380,22 +388,40 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
         }
     }
 
-    func stopRecording() async -> CameraRecording? {
-        await withCheckedContinuation { continuation in
+    func stopRecording(file expectedFile: URL? = nil) async -> CameraRecording? {
+        let expectedKey = expectedFile.map(Self.canonical)
+        return await withCheckedContinuation { continuation in
             queue.async { [self] in
                 switch recordingState {
                 case .stopping(let activeFile, let start, let waiters, let nextFile):
-                    if nextFile != nil {
-                        // A deferred next recording was cancelled before it started; keep A's waiters untouched.
+                    if let expectedKey {
+                        if activeFile == expectedKey {
+                            recordingState = .stopping(file: activeFile, start: start, waiters: waiters + [continuation], nextFile: nextFile)
+                        } else if nextFile == expectedKey {
+                            // Cancel deferred next recording without disturbing activeFile's waiters.
+                            recordingState = .stopping(file: activeFile, start: start, waiters: waiters, nextFile: nil)
+                            continuation.resume(returning: nil)
+                        } else {
+                            continuation.resume(returning: nil)
+                        }
+                    } else if nextFile != nil {
                         recordingState = .stopping(file: activeFile, start: start, waiters: waiters, nextFile: nil)
                         continuation.resume(returning: nil)
                     } else {
                         recordingState = .stopping(file: activeFile, start: start, waiters: waiters + [continuation], nextFile: nil)
                     }
-                case .endedEarly(let recording):
-                    recordingState = .idle
-                    continuation.resume(returning: recording)
+                case .endedEarly(let endedFile, let recording):
+                    if expectedKey == nil || endedFile == expectedKey {
+                        recordingState = .idle
+                        continuation.resume(returning: recording)
+                    } else {
+                        continuation.resume(returning: nil)
+                    }
                 case .recording(let file, let start, _):
+                    guard expectedKey == nil || file == expectedKey else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
                     guard output.isRecording else {
                         recordingState = .idle
                         continuation.resume(returning: nil)
@@ -405,8 +431,13 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
                     output.stopRecording()
                 case .idle:
                     if output.isRecording, let activeFile = output.outputFileURL {
-                        recordingState = .stopping(file: Self.canonical(activeFile), start: nil, waiters: [continuation], nextFile: nil)
-                        output.stopRecording()
+                        let activeKey = Self.canonical(activeFile)
+                        if expectedKey == nil || activeKey == expectedKey {
+                            recordingState = .stopping(file: activeKey, start: nil, waiters: [continuation], nextFile: nil)
+                            output.stopRecording()
+                        } else {
+                            continuation.resume(returning: nil)
+                        }
                     } else {
                         continuation.resume(returning: nil)
                     }
@@ -467,7 +498,7 @@ final class CameraCapture: NSObject, AVCaptureFileOutputRecordingDelegate, AVCap
                 waiters.forEach { $0.resume(returning: recording) }
             case .recording(let activeFile, let start, _) where activeFile == key:
                 let recording = hasFrames ? CameraRecording(file: file, start: start) : nil
-                recordingState = .endedEarly(recording)
+                recordingState = .endedEarly(file: activeFile, recording: recording)
             default:
                 break
             }
