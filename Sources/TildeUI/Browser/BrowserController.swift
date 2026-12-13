@@ -129,9 +129,14 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         controller?.refreshHover()
     }
 
+    /// Prevents `tabs.didSet` from reloading a parked page right before `show(_:on:)` loads a new URL.
+    private var suppressesUnpark = false
+
     /// Puts the active tab's web view in the window.
     private func showPage() {
-        pages.unpark(tabs.active)
+        if !suppressesUnpark {
+            pages.unpark(tabs.active)
+        }
         let webView = self.webView
         guard webView.superview !== pageView else {
             return
@@ -160,53 +165,6 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
             return nil
         }
         return window.convertToScreen(webView.convert(webView.bounds, to: nil))
-    }
-
-    /// The Import button of the login import bar, in the window's content with the origin at
-    /// its top left; nil while the bar does not show.
-    var loginImportFrame: CGRect?
-
-    /// Where a tour's place in the browser is on screen, in AppKit coordinates; nil while the
-    /// browser does not show it.
-    func screenFrame(of anchor: HUDOnboarding.BrowserAnchor) async -> CGRect? {
-        // A sheet on the window covers the page: no coach mark shows over the sheet.
-        guard window?.attachedSheet == nil else {
-            return nil
-        }
-        let script: String
-        switch anchor {
-        case .noteField:
-            return controller?.commentBox.frame
-        case .loginImport:
-            // The hosting view's space is the content's, with the origin at its top left.
-            guard let frame = loginImportFrame, let window, window.isVisible, let content = window.contentView else {
-                return nil
-            }
-            return window.convertToScreen(content.convert(frame, to: nil))
-        case .pageHeading:
-            // The first heading or paragraph that the page shows whole: a page can hide its
-            // heading. Its text, not its block, which is as wide as the page.
-            script = """
-            (() => {
-                for (const block of document.querySelectorAll("h1, h2, p")) {
-                    const range = document.createRange();
-                    range.selectNodeContents(block);
-                    const box = range.getBoundingClientRect();
-                    if (box.width > 0 && box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight) {
-                        return [box.left, box.top, box.width, box.height];
-                    }
-                }
-                return null;
-            })()
-            """
-        }
-        guard pageFrame != nil, let box = try? await webView.evaluateJavaScript(script) as? [Double], box.count == 4, box[2] > 0,
-              let page = pageFrame else {
-            return nil
-        }
-        let zoom = webView.pageZoom
-        let frame = CGRect(x: page.minX + box[0] * zoom, y: page.maxY - (box[1] + box[3]) * zoom, width: box[2] * zoom, height: box[3] * zoom)
-        return page.intersects(frame) ? frame : nil
     }
 
     /// The height of the row of tabs: the window's title bar, so that the traffic lights
@@ -244,7 +202,9 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         }
 
         if let url {
+            suppressesUnpark = true
             _ = tabs.show(page: PageAnchor.pageURL(url) ?? url.absoluteString, pages: pages.shown)
+            suppressesUnpark = false
             pages.forgetParked(tabs.active)
             webView.load(URLRequest(url: url))
         }
@@ -285,8 +245,9 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         if window?.isVisible == true {
             window?.close()
         } else if isHidden {
-            // No window closes, so its pages stop here.
+            // No window closes, so its pages stop and the Dock policy updates here.
             pages.park()
+            NSApp.titledWindowWillClose(window)
         }
         isHidden = false
     }
@@ -362,9 +323,10 @@ final class BrowserController: NSObject, ObservableObject, NSWindowDelegate {
         tabs.select(id)
     }
 
-    /// Closes a tab and its page; the last tab closes the window.
+    /// Closes a tab and its page; the last tab unloads and closes the window.
     func closeTab(_ id: BrowserTabs.ID) {
         guard tabs.ids.count > 1 else {
+            pages.remove(id)
             close()
             return
         }

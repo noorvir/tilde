@@ -41,12 +41,9 @@ public struct OnboardingContent: Equatable, Decodable, Sendable {
     /// The walkthrough of a new install: a few coach marks on the app's core.
     public struct Welcome: Equatable, Decodable, Sendable {
         public let steps: [TourStep]
-        /// A web page that the walkthrough opens, as a release's `page`.
-        public let page: URL?
 
-        public init(steps: [TourStep], page: URL? = nil) {
+        public init(steps: [TourStep]) {
             self.steps = steps
-            self.page = page
         }
     }
 

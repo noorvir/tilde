@@ -67,7 +67,6 @@ struct HUDView: View {
                     // Its own width: the HUD's, scaled, or wider for its content.
                     drawingAccessoryBar
                         .fixedSize()
-                        .onboardingAnchor(.drawBar)
                         .transition(.opacity)
                 }
                 if controller.isRecordMode {
@@ -75,7 +74,6 @@ struct HUDView: View {
                     VStack(alignment: .leading, spacing: HUDAccessory.gap) {
                         recordingAccessoryBar
                             .fixedSize()
-                            .onboardingAnchor(.recordBar)
                         if hud.isShown, controller.isPickingWindow, !controller.isSourcePickerOpen {
                             HUDSourceDropdown { controller.dispatch(.openPicker) }
                                 .padding(.leading, HUDSourceDropdown.leadingInset)

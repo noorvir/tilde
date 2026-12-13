@@ -28,7 +28,6 @@ struct HUDRecordingBar: View {
                 controller.dispatch(.pickSource)
             }
             .disabled(!controller.accepts(.pickSource))
-            .onboardingAnchor(.recordSource)
 
             HUDBarDivider()
 

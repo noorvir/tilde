@@ -968,10 +968,11 @@ public struct SessionFlow: Equatable, Sendable {
         }
         // A pause keeps Draw; its canvas leaves the screen while the session is inactive.
         if open.pauses.contains(.user) {
+            let shows: [Effect] = open.isInactive && facts.inBrowser ? [.showBrowser] : []
             // Annotate pressed on purpose resumes, whatever app was last in front.
             open.pauses.remove(.user)
             open.pauses.remove(.otherApp)
-            return [.applyPause, .takeKeyboard]
+            return shows + [.applyPause, .takeKeyboard]
         }
         open.pauses.insert(.user)
         open.resumesOnStart = true

@@ -155,14 +155,6 @@ struct OnboardingTests {
         #expect(flow.phase == .touring(releases[0], step: 1))
     }
 
-    /// A step waits, with no Next, only when it names the action that takes it on.
-    @Test func aStepWaitsOnlyWithAnAction() throws {
-        let json = #"[{"anchor":"a","title":"b","text":"c","advance":"d","waits":true},{"anchor":"a","title":"b","text":"c","waits":true},{"anchor":"a","title":"b","text":"c","advance":"d"}]"#
-        let steps = try JSONDecoder().decode([TourStep].self, from: Data(json.utf8))
-        #expect(steps.map(\.waits) == [true, false, false])
-        #expect(steps[0].filled(with: [:]).waits)
-    }
-
     /// The end has no number, and the steps before it do not count it.
     @Test func theEndIsNotCounted() {
         let steps = [TourStep(anchor: "a", title: "b", text: "c"), TourStep(anchor: "a", title: "b", text: "c", isEnd: true)]

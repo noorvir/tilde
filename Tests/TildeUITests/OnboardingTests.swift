@@ -138,19 +138,12 @@ struct OnboardingTests {
     @Test func theContentFileNamesOnlyControlsOfTheHUDAndItsREADMEListsThemAll() throws {
         let content = try #require(OnboardingContent.bundled)
         for step in content.releases.flatMap(\.steps) {
-            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil || HUDOnboarding.BrowserAnchor(rawValue: step.anchor) != nil, "\(step.anchor)")
+            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil, "\(step.anchor)")
         }
         let welcome = try #require(content.welcome)
         for step in welcome.steps {
-            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil || HUDOnboarding.BrowserAnchor(rawValue: step.anchor) != nil, "\(step.anchor)")
+            #expect(HUDOnboarding.Anchor(rawValue: step.anchor) != nil, "\(step.anchor)")
             #expect(step.advance.map { HUDOnboarding.Action(rawValue: $0) != nil } ?? true, "\(step.anchor)")
-        }
-        if welcome.steps.contains(where: { HUDOnboarding.BrowserAnchor(rawValue: $0.anchor) != nil }) {
-            #expect(welcome.page != nil)
-        }
-        // A step that points at a page has a page to open.
-        for release in content.releases where release.steps.contains(where: { HUDOnboarding.BrowserAnchor(rawValue: $0.anchor) != nil }) {
-            #expect(release.page != nil, "\(release.version)")
         }
 
         let readme = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/TildeOnboarding/Resources/README.md")
@@ -158,53 +151,6 @@ struct OnboardingTests {
             .split(separator: "\n").filter { $0.hasPrefix("| `") }
         let listed = rows.compactMap { $0.split(separator: "`").dropFirst().first.map(String.init) }
         #expect(listed.sorted() == HUDOnboarding.Anchor.allCases.map(\.rawValue).sorted())
-    }
-
-    /// A synthetic browser-page tour for testing browser anchors independently of `releases.json`.
-    private static func browserTourContent() throws -> OnboardingContent {
-        let labels = try #require(OnboardingContent.bundled?.labels)
-        let release = Release(
-            version: try #require(ReleaseVersion("0.9.0")),
-            steps: [
-                TourStep(anchor: "pageHeading", title: "Click the text", text: "Annotate is on.", advance: "commentOpened"),
-                TourStep(anchor: "noteField", title: "Write a note", text: "Press Return.", advance: "noteSaved"),
-                TourStep(anchor: "loginImport", title: "Import logins", text: "Click Import."),
-                TourStep(anchor: "hud", title: "Hide the browser", text: "Press {startShortcut}.", advance: "sessionActive"),
-            ],
-            page: URL(string: "https://example.com")
-        )
-        return OnboardingContent(labels: labels, releases: [release])
-    }
-
-    /// "Take the tour" of a release with a page opens the page in Tilde's browser with
-    /// Annotate on. The tour goes on through the comment and the note, which a tour on the
-    /// HUD does not, and each of its actions takes it one step on.
-    @Test func aTourWithAPageOpensItWithAnnotateOnAndGoesOnThroughANote() throws {
-        let defaults = MemoryDefaults()
-        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
-        controller.onboarding = HUDOnboarding(controller: controller, version: "0.9.0", content: try Self.browserTourContent(), defaults: defaults)
-        let onboarding = controller.onboarding
-        show(.open(root))
-        defer { controller.browser.close() }
-
-        onboarding.takeTour()
-        #expect(controller.browser.window?.isVisible == true)
-        #expect(controller.pauses.isEmpty)
-        #expect(onboarding.model.flow.step?.number == 1)
-
-        onboarding.did(.commentOpened)
-        #expect(onboarding.model.flow.step?.number == 2)
-        onboarding.did(.noteSaved)
-        #expect(onboarding.model.flow.step?.number == 3)
-        // Out of order, an action does nothing. The login import's step has Next only.
-        onboarding.did(.commentOpened)
-        onboarding.did(.sessionActive)
-        #expect(onboarding.model.flow.step?.number == 3)
-        onboarding.model.send(.next)
-        #expect(onboarding.model.flow.step?.number == 4)
-        onboarding.did(.sessionActive)
-        #expect(onboarding.model.flow.step == nil)
-        #expect(onboarding.model.seen.hasSeen(try #require(ReleaseVersion("0.9.0"))))
     }
 
     /// A new install's first session offers the walkthrough under the HUD, as a release's
@@ -223,8 +169,6 @@ struct OnboardingTests {
         #expect(onboarding.model.flow.step?.count == 5)
         let steps = try #require(OnboardingContent.bundled?.welcome).steps
         #expect(steps.map(\.anchor) == ["annotate", "record", "draw", "hud", "send", "hud"])
-        // Each step has Next.
-        #expect(steps.allSatisfy { !$0.waits })
 
         onboarding.did(.noteSaved)
         #expect(onboarding.model.flow.step?.number == 2)
@@ -289,7 +233,7 @@ struct OnboardingTests {
 
     /// The tour is part of the session: while the session is inactive, its coach mark is
     /// off the screen. The step that asks for the active session stays.
-    @Test func anInactiveSessionHidesTheTourButForTheStepThatAsksToComeBack() throws {
+    @Test func anInactiveSessionHidesTheTourButForTheStepThatAsksToComeBack() async throws {
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.12", defaults: MemoryDefaults())
         let onboarding = controller.onboarding
         let hud = NSWindow(contentRect: NSRect(x: 400, y: 800, width: 520, height: 60), styleMask: .borderless, backing: .buffered, defer: true)
@@ -297,13 +241,12 @@ struct OnboardingTests {
         show(.open(root))
         onboarding.model.send(.takeTour)
         onboarding.model.send(.next)
-        #expect(onboarding.model.flow.step?.number == 2)
-        #expect(!onboarding.hidesTourForInactiveSession)
+        try await until { onboarding.machine.phase == .coachMark(step: 2, anchor: "record") }
 
         var inactive = root
         inactive.isInactive = true
         show(.open(inactive))
-        #expect(onboarding.hidesTourForInactiveSession)
+        try await until { onboarding.machine.phase == .waiting(step: 2, anchor: "record") }
 
         show(.open(root))
         for _ in 2..<4 {
@@ -311,7 +254,7 @@ struct OnboardingTests {
         }
         #expect(onboarding.model.flow.step?.step.advance == HUDOnboarding.Action.sessionActive.rawValue)
         show(.open(inactive))
-        #expect(!onboarding.hidesTourForInactiveSession)
+        try await until { onboarding.machine.phase == .coachMark(step: 4, anchor: "hud") }
     }
 
     /// A step's text names the shortcut that the user has set: the content file asks for it
@@ -374,7 +317,7 @@ struct OnboardingTests {
         var drawing = root
         drawing.canvas = .draw
         show(.open(drawing))
-        try await until { frames().map { $0.stack.height > $0.pill.height + 20 } == true && onboarding.anchors.frames["drawBar"] != nil }
+        try await until { frames().map { $0.stack.height > $0.pill.height + 20 } == true }
         let stack = HUDPanel.screenRect(ofContent: try #require(frames()).stack, inWindow: hudFrame)
         let underBar = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen)).placement
         #expect(!underBar.frame.intersects(stack))
@@ -398,16 +341,22 @@ struct OnboardingTests {
         var machine = HUDTourMachine()
         func snap(
             mode: HUDTourMachine.Mode = .noMode, isInactive: Bool = false, isPausedForOtherApp: Bool = false,
-            hasOpenPreview: Bool = false, sessionOpen: Bool = true
+            hasOpenPreview: Bool = false, sessionOpen: Bool = true, canSwitchMode: Bool? = nil
         ) -> HUDTourMachine.Snapshot {
             HUDTourMachine.Snapshot(
                 sessionOpen: sessionOpen, mode: mode, isInactive: isInactive, isPausedForOtherApp: isPausedForOtherApp,
                 hasOpenComment: false, commentHasText: false, hasOpenPreview: hasOpenPreview,
-                hasRoomForOnboarding: true, hasBrowserSheet: false, browserTarget: .none
+                hasRoomForOnboarding: true, canSwitchMode: canSwitchMode ?? !hasOpenPreview
             )
         }
 
-        // Entering Step 1 (annotate) dispatches .toggleAnnotating.
+        // While mode switches are blocked (e.g., confirmation question), entering Step 1 waits
+        // without advancing preparedStep or poisoning requestedMode.
+        let blocked = machine.reconcile(flow: flow, snapshot: snap(mode: .noMode, canSwitchMode: false))
+        #expect(blocked.isEmpty)
+        #expect(machine.preparedStep == nil)
+
+        // Entering Step 1 (annotate) once unblocked dispatches .toggleAnnotating.
         let enter1 = machine.reconcile(flow: flow, snapshot: snap(mode: .noMode))
         #expect(enter1 == [.dispatchSession(.toggleAnnotating)])
         #expect(machine.phase == .coachMark(step: 1, anchor: "annotate"))
@@ -459,50 +408,6 @@ struct OnboardingTests {
         #expect(machine.phase == .idle)
     }
 
-    /// When a browser anchor is missing (such as when the browser is closed or on another
-    /// page), the coach mark falls back to the HUD pill so Skip and Next stay reachable.
-    @Test func aMissingBrowserTargetFallsBackToTheHUD() async throws {
-        let defaults = MemoryDefaults()
-        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
-        controller.onboarding = HUDOnboarding(controller: controller, version: "0.9.0", content: try Self.browserTourContent(), defaults: defaults)
-        let onboarding = controller.onboarding
-        show(.open(root))
-        let content = NSSize(width: 700, height: 400)
-        let screen = NSRect(x: 0, y: 0, width: 1920, height: 1080)
-        let hudFrame = NSRect(origin: NSPoint(x: 600, y: screen.maxY - content.height), size: content)
-        let window = NSWindow(contentRect: hudFrame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: HUDView(controller: controller))
-        try await until { onboarding.anchors.frames["hud"] != nil }
-
-        onboarding.showTours(beside: window)
-        onboarding.model.send(.takeTour)
-        #expect(onboarding.model.flow.step?.step.anchor == "pageHeading")
-        try await until { onboarding.coachMark(hudFrame: hudFrame, bounds: screen) != nil }
-        let placement = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen)).placement
-        let pill = HUDPanel.screenRect(ofContent: try #require(onboarding.anchors.frames["hud"]), inWindow: hudFrame)
-        #expect(abs(placement.frame.maxY - (pill.minY - 4)) < 0.01)
-    }
-
-    /// Leaving the note step with an empty comment box closes it so the next HUD step can show.
-    @Test func leavingTheNoteStepClosesAnEmptyCommentBox() async throws {
-        let defaults = MemoryDefaults()
-        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
-        controller.onboarding = HUDOnboarding(controller: controller, version: "0.9.0", content: try Self.browserTourContent(), defaults: defaults)
-        let onboarding = controller.onboarding
-        let hud = NSWindow(contentRect: NSRect(x: 400, y: 800, width: 520, height: 60), styleMask: .borderless, backing: .buffered, defer: true)
-        onboarding.showTours(beside: hud)
-        show(.open(SessionFlow.Open()))
-        onboarding.model.send(.takeTour)
-
-        controller.openComposer(NewNote(target: .region, frame: CGRect(x: 100, y: 100, width: 80, height: 40), marker: CGPoint(x: 180, y: 100), chip: "Region"))
-        try await until { onboarding.model.flow.step?.step.anchor == "noteField" }
-        #expect(controller.commentBox.pending != nil)
-
-        onboarding.model.send(.next)
-        try await until { controller.commentBox.pending == nil }
-        #expect(onboarding.model.flow.step?.step.anchor != "noteField")
-    }
-
     /// The HUD's real controls, laid out in a window that is not on screen, give each
     /// step's coach mark its place: wherever the HUD's window is, the arrow's tip is under
     /// or over the middle of the step's control, and the coach mark is whole on the screen.
@@ -512,7 +417,8 @@ struct OnboardingTests {
         let content = NSSize(width: 700, height: 400)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: content), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
-        try await until { HUDOnboarding.Anchor.allCases.filter(\.isInPill).allSatisfy { onboarding.anchors.frames[$0.rawValue] != nil } }
+        let pillAnchors: [HUDOnboarding.Anchor] = [.hud, .status, .modes, .send, .annotate, .record, .draw]
+        try await until { pillAnchors.allSatisfy { onboarding.anchors.frames[$0.rawValue] != nil } }
         let frames = onboarding.anchors.frames
         let pill = try #require(frames["hud"])
         #expect(pill.width == HUDView.width)

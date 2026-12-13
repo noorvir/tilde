@@ -24,12 +24,10 @@ public struct Release: Equatable, Decodable, Sendable {
     public let fixes: [String]
     /// Empty for a release with no tour: it is in the changelog and is not offered.
     public let steps: [TourStep]
-    /// A web page that the tour opens when it starts, for steps that point at the page.
-    public let page: URL?
 
     public init(
         version: ReleaseVersion, date: String? = nil, changelog: URL? = nil, changes: [Change] = [],
-        improvements: [String] = [], fixes: [String] = [], steps: [TourStep] = [], page: URL? = nil
+        improvements: [String] = [], fixes: [String] = [], steps: [TourStep] = []
     ) {
         self.version = version
         self.date = date
@@ -38,11 +36,10 @@ public struct Release: Equatable, Decodable, Sendable {
         self.improvements = improvements
         self.fixes = fixes
         self.steps = steps
-        self.page = page
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, date, changelog, changes, improvements, fixes, steps, page
+        case version, date, changelog, changes, improvements, fixes, steps
     }
 
     public init(from decoder: Decoder) throws {
@@ -54,7 +51,6 @@ public struct Release: Equatable, Decodable, Sendable {
         improvements = try container.decodeIfPresent([String].self, forKey: .improvements) ?? []
         fixes = try container.decodeIfPresent([String].self, forKey: .fixes) ?? []
         steps = try container.decodeIfPresent([TourStep].self, forKey: .steps) ?? []
-        page = try container.decodeIfPresent(URL.self, forKey: .page)
     }
 
     /// The date as "Dec 9, 2026"; nil with no valid date.
@@ -77,23 +73,20 @@ public struct TourStep: Equatable, Decodable, Sendable {
     /// The name of what the user does to go to the next step, where the step asks for an
     /// action; the app says when it is done. "Next" works too.
     public let advance: String?
-    /// The step has no Next: it goes on only when the user does `advance`.
-    public let waits: Bool
     /// The tour's end: one line with a green check under the HUD, which goes after a moment.
     /// No coach mark, no number and no text. The last step only.
     public let isEnd: Bool
 
-    public init(anchor: String, title: String, text: String, advance: String? = nil, waits: Bool = false, isEnd: Bool = false) {
+    public init(anchor: String, title: String, text: String, advance: String? = nil, isEnd: Bool = false) {
         self.anchor = anchor
         self.title = title
         self.text = text
         self.advance = advance
-        self.waits = waits && advance != nil
         self.isEnd = isEnd
     }
 
     private enum CodingKeys: String, CodingKey {
-        case anchor, title, text, advance, waits, end
+        case anchor, title, text, advance, end
     }
 
     public init(from decoder: Decoder) throws {
@@ -101,7 +94,6 @@ public struct TourStep: Equatable, Decodable, Sendable {
         self.init(
             anchor: try values.decode(String.self, forKey: .anchor), title: try values.decode(String.self, forKey: .title),
             text: try values.decodeIfPresent(String.self, forKey: .text) ?? "", advance: try values.decodeIfPresent(String.self, forKey: .advance),
-            waits: try values.decodeIfPresent(Bool.self, forKey: .waits) ?? false,
             isEnd: try values.decodeIfPresent(Bool.self, forKey: .end) ?? false
         )
     }
@@ -115,7 +107,7 @@ public struct TourStep: Equatable, Decodable, Sendable {
             title = title.replacingOccurrences(of: "{\(name)}", with: value)
             text = text.replacingOccurrences(of: "{\(name)}", with: value)
         }
-        return TourStep(anchor: anchor, title: title, text: text, advance: advance, waits: waits, isEnd: isEnd)
+        return TourStep(anchor: anchor, title: title, text: text, advance: advance, isEnd: isEnd)
     }
 
     /// A piece of a title or text: its own words, or the name of a value it asks for.

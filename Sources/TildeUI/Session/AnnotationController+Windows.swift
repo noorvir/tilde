@@ -14,7 +14,7 @@ extension AnnotationController {
     }
 
     func toggleList() {
-        if scope.isBrowser {
+        if scope.isBrowser, !drafts.contains(where: { $0.anchor == nil }) {
             browser.showsNotes.toggle()
         } else {
             hud.showsList.toggle()
@@ -203,7 +203,6 @@ extension AnnotationController {
             scope.choose(source)
         }])
         bringSpaceForward(of: source)
-        onboarding.did(.sourceChosen)
     }
 
     /// A window in full screen on a Space that does not show: its app comes forward with that
@@ -264,23 +263,14 @@ extension AnnotationController {
         guard session != nil else {
             return
         }
+        // Check before `show` unparks a parked tab, which starts an async load over about:blank.
+        let hadPage = browser.hasPage
         browser.show(url, on: hud.screen)
         // With no page yet, the address field takes the keyboard instead of a blank page.
-        if url == nil, !browser.hasPage {
+        if url == nil, !hadPage {
             browser.openLocation(nil)
         }
         scope.limitToBrowser()
-    }
-
-    /// A tour's page: Tilde's browser opens it and limits the session to it, with Annotate on,
-    /// so the next click on the page starts a note.
-    func openTourPage(_ url: URL) {
-        dispatch(.openBrowser, with: [.openBrowser: { [self] in
-            openBrowser(at: url)
-        }])
-        if pauses.contains(.user) {
-            dispatch(.toggleAnnotating)
-        }
     }
 
     /// The browser accessory bar shows only while annotating outside Tilde's browser, and comes

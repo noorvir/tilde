@@ -137,9 +137,14 @@ final class SetupModel: ObservableObject {
     /// or closes it. Tilde opens the checklist at launch while it is true.
     static let pendingKey = "SetupPending"
 
-    /// Marks a new install, which has no saved mode, as one that has the checklist to do.
+    /// Whether this user has never started a session on this Mac (no saved mode).
+    static func isNewInstall(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: "LastMode") == nil
+    }
+
+    /// Marks a new install as one that has the checklist to do.
     static func isPending(in defaults: UserDefaults) -> Bool {
-        if defaults.object(forKey: "LastMode") == nil, defaults.object(forKey: pendingKey) == nil {
+        if isNewInstall(in: defaults), defaults.object(forKey: pendingKey) == nil {
             defaults.set(true, forKey: pendingKey)
         }
         return defaults.bool(forKey: pendingKey)
@@ -200,10 +205,10 @@ final class SetupModel: ObservableObject {
         if read(.screenRecording) {
             return .allowed
         }
-        // ScreenCaptureKit only after the question of macOS: before it, the call can show
-        // the question itself.
-        let hasAsked = defaults.stringArray(forKey: Self.askedKey)?.contains(String(describing: Permission.screenRecording)) == true
-        guard hasAsked, await isSwitchedOn() else {
+        // Only poll ScreenCaptureKit after the user pressed Grant in this launch: on a new
+        // launch, calling it before a press can show macOS's Screen Recording dialog unprompted.
+        let state = steps[.screenRecording]!.state
+        guard (state == .asked || state == .waitingForRestart), await isSwitchedOn() else {
             return .off
         }
         return .on
@@ -217,11 +222,9 @@ final class SetupModel: ObservableObject {
         steps[.screenRecording]!.row
     }
 
-    /// The user asked for Screen Recording or turned it on in this launch: a quit now is
-    /// the restart that gives it to Tilde.
-    var awaitsScreenRecording: Bool {
-        let state = steps[.screenRecording]!.state
-        return state == .asked || state == .waitingForRestart
+    /// Screen Recording is toggled on in System Settings and only needs a restart of Tilde.
+    var isWaitingForRestart: Bool {
+        steps[.screenRecording]!.state == .waitingForRestart
     }
 
     /// Done when one agent app has Tilde; the user can go on without.
@@ -332,31 +335,8 @@ struct SetupView: View {
 
     private func row(_ title: String, _ subtitle: String, _ state: SetupState, _ action: @escaping () -> Void) -> some View {
         SettingsRow(title: title, subtitle: subtitle) {
-            status(state, action)
+            SetupStatus(state: state, fillsWidth: true, action: action)
                 .frame(width: 88)
-        }
-    }
-
-    @ViewBuilder
-    private func status(_ state: SetupState, _ action: @escaping () -> Void) -> some View {
-        switch state {
-        case .action(let title):
-            Button(action: action) {
-                Text(title)
-                    .frame(maxWidth: .infinity)
-            }
-        case .working(let title):
-            // A press shows the question or the list again, for a user who closed it.
-            Button(action: action) {
-                ZStack {
-                    Text(title).opacity(0)
-                    ProgressView().controlSize(.small)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .accessibilityLabel(title)
-        case .ok, .error, .notApplicable:
-            SetupStatus(state: state, action: action)
         }
     }
 }
@@ -371,6 +351,8 @@ final class SetupWindow: NSObject, NSWindowDelegate {
     /// The user closed the checklist or started the first session from it in this launch:
     /// it does not open by itself again before the next launch.
     private(set) var wasDismissed = false
+    /// The user explicitly pressed the Restart button in this launch.
+    private var restartRequested = false
 
     init(model: SetupModel, defaults: UserDefaults) {
         self.model = model
@@ -424,11 +406,16 @@ final class SetupWindow: NSObject, NSWindowDelegate {
         defaults.set(false, forKey: SetupModel.pendingKey)
     }
 
-    /// The user asked for Screen Recording in this launch and has the checklist to do: a
-    /// quit now is the restart that macOS asks for, from Tilde's button or from the
-    /// "Quit & Reopen" of System Settings, which does not always open the app again.
+    /// Restarts Tilde after granting Screen Recording, regardless of whether first-run setup is pending.
+    func requestRestart() {
+        restartRequested = true
+        NSApp.terminate(nil)
+    }
+
+    /// Reopens Tilde on quit only when the user explicitly clicked Restart, or when Screen
+    /// Recording is already toggled on and System Settings' Quit & Reopen terminates Tilde.
     var reopensAfterQuit: Bool {
-        model.awaitsScreenRecording && !wasDismissed && defaults.bool(forKey: SetupModel.pendingKey)
+        restartRequested || (model.isWaitingForRestart && !wasDismissed)
     }
 
     /// Opens Tilde again when this process has ended. An app that macOS has opened again by

@@ -17,9 +17,7 @@ struct BrowserView: View {
                 onNew: { browser.newTab(nil) }
             )
             .frame(height: browser.tabRowHeight)
-            if let controller = browser.controller {
-                BrowserToolbar(browser: browser, controller: controller)
-            }
+            BrowserToolbar(browser: browser)
             LoginImportBar(browser: browser)
             HStack(spacing: BrowserMetrics.frame) {
                 PageView(view: browser.pageView)
@@ -82,13 +80,11 @@ enum BrowserMetrics {
 /// and the notes toggle.
 struct BrowserToolbar: View {
     @ObservedObject var browser: BrowserController
-    let controller: AnnotationController
     @State private var draft = ""
     @FocusState private var editing: Bool
 
-    init(browser: BrowserController, controller: AnnotationController) {
+    init(browser: BrowserController) {
         self.browser = browser
-        self.controller = controller
     }
 
     var body: some View {

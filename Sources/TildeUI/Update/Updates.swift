@@ -63,6 +63,11 @@ final class Updates: ObservableObject {
     /// Whether Tilde shows a window that the user uses, such as Settings or its browser: one
     /// for which `isInUse` is true.
     var showsWindow: () -> Bool = { false }
+    /// An update is downloaded and Sparkle will install it when Tilde quits.
+    var isReadyToInstall: Bool {
+        if case .ready = status { true } else { false }
+    }
+
     /// This launch is the new version that a silent install opened: nothing asks the user.
     let isSilentRelaunch: Bool
 

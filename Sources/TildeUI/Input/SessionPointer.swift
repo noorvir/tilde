@@ -14,13 +14,15 @@ extension AnnotationController {
         commentBox.contains(point.flipped) || previewCard.contains(point.flipped)
     }
 
-    /// Whether an AppKit screen point is over any visible interactive Tilde UI window
-    /// (everything in `NSApp.windows` except annotation surfaces, click-through indicators,
-    /// and Tilde Browser). By construction, no Tilde UI leaks annotation hover or clicks.
+    /// Whether an AppKit screen point is over any visible floating Tilde panel at or above the
+    /// overlay level (HUD, tour, comment box, preview, camera bubble, or any future overlay-level
+    /// panel). Normal-level Tilde windows such as Settings and Setup are handled in z-order by
+    /// `WindowStack.isOverTildeWindow(_:)`.
     func isOverTildeChrome(_ appKitPoint: NSPoint) -> Bool {
         let browserWindow = browser.window
         for window in NSApp?.windows ?? [] {
-            guard window.isVisible, window.alphaValue > 0.01, !window.ignoresMouseEvents,
+            guard window.isVisible, window.isOnActiveSpace, window.alphaValue > 0.01, !window.ignoresMouseEvents,
+                  window.level >= OverlayWindow.overlayLevel,
                   !(window is AnnotationSurface), window !== browserWindow,
                   window.frame.contains(appKitPoint)
             else {

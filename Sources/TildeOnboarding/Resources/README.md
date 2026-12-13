@@ -17,7 +17,6 @@
 | `labels.next` | string | yes | Button to the next step. |
 | `labels.done` | string | yes | `next` on the last step. |
 | `welcome.steps[]` | array | no | Walkthrough of a new install: coach marks as `releases[].steps[]`. Offered by the chip, one time. None: no walkthrough. |
-| `welcome.page` | string | no | As `releases[].page`. |
 | `releases[]` | array | yes | Releases with a tour, any order. |
 | `releases[].version` | string | yes | Numbers and dots, e.g. `0.3.11`. Unique. |
 | `releases[].date` | string | no | Release day, `YYYY-MM-DD`. Shown in the changelog. |
@@ -26,13 +25,11 @@
 | `releases[].improvements[]` | array | no | Short sentences under "Improvements" in the changelog. |
 | `releases[].fixes[]` | array | no | Short sentences under "Fixes" in the changelog. |
 | `releases[].steps[]` | array | no | Coach marks in tour order. None: the release has no tour and is not offered. |
-| `releases[].page` | string | no | URL that "Take the tour" opens in Tilde's browser, with Annotate on. Needed for a step with a browser anchor. A tour with a page goes on through modes and comments. |
 | `releases[].steps[].anchor` | string | yes | Element the arrow points at. One of the names below. |
 | `releases[].steps[].title` | string | yes | Bold first line. |
 | `releases[].steps[].text` | string | no | Body. One short sentence. None: the coach mark has the title only. |
 | `releases[].steps[].advance` | string | no | Action that takes the tour to the next step when the user does it. One of the names below. "Next" works too. |
 | `releases[].steps[].end` | boolean | no | `true`: the tour's end. Shows `title` with a green check in a bar under the HUD for 3 s. No coach mark, text or button; the other steps do not count it. Last step only. |
-| `releases[].steps[].waits` | boolean | no | `true`: no Next button; the step goes on only by `advance`. |
 
 No other keys. No ellipsis (`…` or `...`) in any text.
 
@@ -47,24 +44,9 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `annotate` | Annotate button. |
 | `record` | Record button. |
 | `draw` | Draw button. |
-| `recordBar` | Record's bar. |
-| `recordSource` | Source button of Record's bar. |
 | `recordStart` | Button of Record's bar that starts and pauses a clip. |
-| `drawBar` | Draw's bar. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
-
-## Screen anchors
-
-Outside the HUD. The browser's anchors need a `page`.
-
-| Name | Element |
-| --- | --- |
-| `noteField` | Field of the open note. No open field: the tour goes one step back. |
-| `pageHeading` | In Tilde's browser: text of the first heading or paragraph (`h1`, `h2`, `p`) that the page shows whole. |
-| `loginImport` | In Tilde's browser: Import button of the login import bar. No bar (logins imported, or offer off): the tour leaves the step out. |
-
-Defined in `HUDOnboarding.BrowserAnchor`. A new anchor needs a code change there.
 
 ## Values
 
@@ -88,22 +70,17 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 | --- | --- |
 | `sessionInactive` | Makes the session inactive. |
 | `sessionActive` | Makes the session active again. |
-| `commentOpened` | Opens a comment box. |
 | `noteSaved` | Saves a comment as a note. |
 | `clipSaved` | Stops and saves a recorded clip. |
 | `reportSent` | Copies or sends the session report. |
-| `annotateOpened` | Turns Annotate on. |
-| `sourceChosen` | Chooses what the next clip records, in the picker or by a click on screen. |
-| `recordOpened` | Turns Record on. |
-| `drawOpened` | Turns Draw on. |
 
 Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 
 ## Rules
 
-- A step with `commentOpened`, `record`, `recordSource`, or `recordStart`: a green ring pulses on the target (on `record`, pulses the start/pause button while ready).
+- A step on `record` pulses `recordStart` while ready; a step on `send` pulses `send` when the session has notes.
 - Inactive session: the tour leaves the screen and waits. A step with `sessionActive` stays.
-- Mode steps (`annotate`, `record`, `recordBar`, `recordSource`, `recordStart`, `draw`, `drawBar`): the tour activates the step's mode; `hud` steps close Record and Draw so the pill is clean.
+- Mode steps (`annotate`, `record`, `draw`): the tour activates the step's mode; `hud` steps close Record and Draw so the pill is clean.
 - Pill anchor: the coach mark sits below any bar under the pill and hides while a note field is open.
 
 - Walkthrough: new installs only. It is not in the changelog, and goes on through modes and comments. A new install gets no release tour.

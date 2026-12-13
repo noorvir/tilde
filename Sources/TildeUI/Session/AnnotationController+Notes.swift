@@ -99,7 +99,6 @@ extension AnnotationController {
         }
         log.notice("comment opened for \(note.chip, privacy: .public)")
         commentBox.open(pending)
-        onboarding.did(.commentOpened)
     }
 
     /// Puts the open comment in the list, as a new note.

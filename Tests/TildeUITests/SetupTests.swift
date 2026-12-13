@@ -147,4 +147,32 @@ struct SetupTests {
         old.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
         #expect(!SetupModel.isPending(in: old))
     }
+
+    /// A relaunch with a prior asked key does not poll ScreenCaptureKit until the user clicks
+    /// Grant in this launch, and quitting while asked does not reopen Tilde unexpectedly.
+    @Test func reopenOnlyOnWaitingForRestartAndNoUnpromptedScreenCapturePoll() async throws {
+        var polls = 0
+        let defaults = MemoryDefaults()
+        defaults.set(["screenRecording"], forKey: SetupModel.askedKey)
+        let model = SetupModel(
+            setup: try Fixtures.agentSetup(), startShortcut: { "⌃⌃" }, defaults: defaults,
+            read: { _ in false },
+            isSwitchedOn: {
+                polls += 1
+                return true
+            },
+            request: { _, _ in }
+        )
+        let window = SetupWindow(model: model, defaults: defaults)
+        await model.refresh()
+        #expect(polls == 0)
+        #expect(!window.reopensAfterQuit)
+
+        model.grantScreenRecording()
+        #expect(!window.reopensAfterQuit)
+        await model.refresh()
+        #expect(polls == 1)
+        #expect(model.screenRecording == .action("Restart"))
+        #expect(window.reopensAfterQuit)
+    }
 }

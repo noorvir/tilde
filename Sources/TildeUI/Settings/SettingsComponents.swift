@@ -221,6 +221,7 @@ enum SetupState: Equatable {
 /// or grey text, all in the column of the switches above.
 struct SetupStatus: View {
     let state: SetupState
+    var fillsWidth = false
     let action: () -> Void
 
     var body: some View {
@@ -230,16 +231,24 @@ struct SetupStatus: View {
                 .foregroundStyle(.green)
                 .accessibilityLabel("Set up")
         case .action(let title):
-            Button(title, action: action)
-                .controlSize(.small)
+            if fillsWidth {
+                Button(action: action) {
+                    Text(title)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                Button(title, action: action)
+                    .controlSize(.small)
+            }
         case .working(let title):
             Button(action: action) {
                 ZStack {
                     Text(title).opacity(0)
                     ProgressView().controlSize(.small)
                 }
+                .frame(maxWidth: fillsWidth ? .infinity : nil)
             }
-            .controlSize(.small)
+            .controlSize(fillsWidth ? .large : .small)
             .accessibilityLabel(title)
         case .error(let reason, let title):
             HStack(spacing: 8) {

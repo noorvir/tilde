@@ -35,13 +35,6 @@ struct LoginImportBar: View {
                     choice = CookieBrowser.installed()
                 }
                 .controlSize(.small)
-                // A tour points at it.
-                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
-                    browser.loginImportFrame = frame
-                }
-                .onDisappear {
-                    browser.loginImportFrame = nil
-                }
                 Button("Don't show again") {
                     isEnabled = false
                 }

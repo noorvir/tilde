@@ -12,7 +12,7 @@ public final class OnboardingAnchors {
 
     public init() {}
 
-    fileprivate func set(_ frame: CGRect?, for name: String) {
+    fileprivate func set(_ frame: CGRect, for name: String) {
         guard frames[name] != frame else {
             return
         }

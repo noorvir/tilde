@@ -59,7 +59,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if controller.onboarding.model.flow.end != nil {
             controller.onboarding.model.send(.interrupt)
         }
-        if setupWindow?.reopensAfterQuit == true {
+        if setupWindow?.reopensAfterQuit == true, updates?.isReadyToInstall != true {
             SetupWindow.reopenAfterQuit()
         }
         nodes?.stopLinks()
@@ -183,7 +183,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.updateToast = updateToast
         let setupModel = SetupModel(
             setup: setup, startShortcut: { HUDOnboarding.values(with: shortcuts)[HUDOnboarding.Value.startShortcut.rawValue] ?? "" }, defaults: .standard,
-            onResult: onResult, onRestart: { NSApp.terminate(nil) },
+            onResult: onResult, onRestart: { [weak self] in self?.setupWindow?.requestRestart() },
             onStart: { [weak self, controller] in
                 controller.startLocal()
                 controller.keepActiveThroughNextDeactivation()
