@@ -347,7 +347,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         if owner?.isOverTildeWindow(point) == true {
             return false
         }
-        if !hasNoTool || owner?.isOnLabel(point) == true {
+        if !hasNoTool || owner?.isOnLabel(point) == true || owner?.isCommentOpen() == true {
             return true
         }
         guard let webView else {

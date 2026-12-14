@@ -204,7 +204,10 @@ extension AnnotationController {
             drawing.panel.resumeDrawing()
             return
         }
-        drawing.panel.hide()
+        // Keep the canvas visible while untaken shapes or an active capture still need it.
+        if !drawing.panel.hasGroup && keepingDraw == nil {
+            drawing.panel.hide()
+        }
         makeOverlayKey()
     }
 

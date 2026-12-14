@@ -271,12 +271,32 @@ final class SessionSaver {
 
     private func record(of snapshot: Snapshot, state: SessionRecord.State, reportFolder: URL?) -> SessionRecord {
         let session = snapshot.session
-        let notes = snapshot.drafts.map { draft in
-            SessionRecord.Note(
+        // An unfinished edit of an existing note (e.g. a restored wireframe being edited)
+        // replaces that draft in place rather than writing a duplicate note ID.
+        let unfinishedByID = Dictionary(snapshot.unfinished.map { ($0.note.id, $0.note) }, uniquingKeysWith: { _, latest in latest })
+        var seen: Set<UUID> = []
+        var notes: [SessionRecord.Note] = snapshot.drafts.map { draft in
+            seen.insert(draft.id)
+            if let replacement = unfinishedByID[draft.id] {
+                return SessionRecord.Note(
+                    id: replacement.id,
+                    comment: replacement.comment.isEmpty ? draft.annotation.comment : replacement.comment,
+                    target: replacement.target,
+                    frame: replacement.frame,
+                    marker: replacement.marker,
+                    chip: replacement.chip,
+                    anchor: replacement.anchor ?? draft.anchor,
+                    isUnfinished: replacement.isUnfinished
+                )
+            }
+            return SessionRecord.Note(
                 id: draft.id, comment: draft.annotation.comment, target: draft.annotation.target, frame: draft.annotation.frame,
                 marker: draft.marker, chip: draft.chip, anchor: draft.anchor, isUnfinished: draft.isUnfinished ? true : nil
             )
-        } + snapshot.unfinished.map(\.note)
+        }
+        for item in snapshot.unfinished where seen.insert(item.note.id).inserted {
+            notes.append(item.note)
+        }
         return SessionRecord(
             id: session.id, created: created, updated: Date(), client: session.client, node: session.node, isLocal: session.isLocal, state: state,
             pageURL: snapshot.pageURL, scopeApp: snapshot.scopeApp, notes: notes, reportFolder: reportFolder?.path
@@ -289,7 +309,16 @@ final class SessionSaver {
     /// A recording comes too while its file is there; into another session, the file is
     /// linked into that session's folder, so that each session owns its recordings.
     static func drafts(from record: SessionRecord, archive: SessionArchive, into id: String) -> [Draft] {
-        record.notes.compactMap { note in
+        // Deduplicate by note ID (keeping the latest entry) so an older archive with duplicate
+        // IDs can never crash unique-keyed note maps on restore.
+        var latestIndex: [UUID: Int] = [:]
+        for (index, note) in record.notes.enumerated() {
+            latestIndex[note.id] = index
+        }
+        return record.notes.enumerated().compactMap { index, note in
+            guard latestIndex[note.id] == index else {
+                return nil
+            }
             var target = note.target
             if case .recording(let video, let seconds, let source) = note.target {
                 guard FileManager.default.fileExists(atPath: video.path) else {

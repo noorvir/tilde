@@ -41,6 +41,9 @@ final class DrawingPanel {
     /// Whether one of Tilde's own windows, such as Settings, is under a Quartz point: no stroke or
     /// component starts there.
     var isOverTildeWindow: (CGPoint) -> Bool = { _ in false }
+    /// Whether the session's comment box is open, so clicks on the canvas dismiss it even when
+    /// the tool is down.
+    var isCommentOpen: () -> Bool = { false }
     /// Tilde's windows that the blurred screen under the wireframe's components shows.
     var underKeeps: () -> Set<CGWindowID> = { [] }
     /// Wireframe kind-menu icons JSON passed to each canvas once it loads.
@@ -186,8 +189,13 @@ final class DrawingPanel {
     }
 
     /// The window a wireframe is on, in Quartz screen coordinates; its components move with it.
-    func setWireframeWindow(_ frame: CGRect) {
+    /// Passing nil stops following any window without clearing the canvas.
+    func setWireframeWindow(_ frame: CGRect?) {
         guard let active else {
+            return
+        }
+        guard let frame else {
+            active.run("setWireframeWindow(null)")
             return
         }
         let origin = active.frame.flipped.origin
@@ -240,12 +248,6 @@ final class DrawingPanel {
 
     func takeNewShapes() async -> Drawing? {
         await active?.takeNewShapes()
-    }
-
-    /// The shapes not taken yet stay on the canvas as taken ones do, without their handles,
-    /// until `remove`. The call goes to the page at once, before any later call.
-    func holdNewShapes() {
-        active?.run("takeNewShapes()")
     }
 
     /// Wherever they are: shapes can stay on the canvas of a screen that Draw has left.

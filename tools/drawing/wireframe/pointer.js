@@ -73,11 +73,25 @@ export function takesPointer(x, y) {
 // The pointer went through to the app behind, which gets its moves meanwhile: as over empty
 // space here, no component is under it, and a press there ends the selection.
 export function pointerWentThrough(isPress) {
-  cancelHoverHide();
   isOverComponent = false;
   lastPointer = null;
-  if (isPress) selectGroup(null);
-  hideHandles();
+  if (isPress) {
+    cancelHoverHide();
+    selectGroup(null);
+    hideHandles();
+    return;
+  }
+  if (selection.hovered && !selection.menu && !hoverHideTimer) {
+    hoverHideTimer = setTimeout(() => {
+      hoverHideTimer = null;
+      if (!selection.menu) {
+        selection.hovered = null;
+        showHandles();
+      }
+    }, 220);
+  } else if (!selection.menu && !hoverHideTimer) {
+    hideHandles();
+  }
 }
 
 export function wireframeReleased() {
@@ -87,13 +101,14 @@ export function wireframeReleased() {
 }
 
 function finishWireframeShape(press) {
-  if (!press || !wireframeTool) return;
+  if (!press) return;
   const created = live().filter((element) => !press.ids.has(element.id));
   const box = created.find((element) => element.type === "rectangle" && !element.customData);
   const rest = api.getSceneElementsIncludingDeleted().filter((element) => element.id !== box?.id);
   // Excalidraw keeps no rectangle for a click.
   if (!box || box.width < 4 || box.height < 4) {
-    api.updateScene({ elements: rest, appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+    if (box) api.updateScene({ elements: rest, appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+    if (!wireframeTool) return;
     const component = live().filter((element) => {
       const { x, y } = press;
       return element.customData?.tildeWireframe && x >= element.x && x <= element.x + element.width && y >= element.y && y <= element.y + element.height;
@@ -304,11 +319,13 @@ function editWireframe(event) {
       const prevMenu = selection.menu;
       // Over a tag is over its component.
       const group = (componentAt(event.clientX, event.clientY) ?? tagged)?.groupIds[0] ?? null;
-      if (group) {
+      if (selection.menu) {
+        // Keep the open style menu anchored while the pointer moves across the gap to it.
         cancelHoverHide();
-        if (group !== selection.hovered) selection.menu = null;
+      } else if (group) {
+        cancelHoverHide();
         selection.hovered = group;
-      } else if (selection.hovered && !selection.menu && !hoverHideTimer) {
+      } else if (selection.hovered && !hoverHideTimer) {
         // Short grace window so moving diagonally from the component to the chip keeps it visible.
         hoverHideTimer = setTimeout(() => {
           hoverHideTimer = null;
@@ -393,7 +410,7 @@ function resend(event, point) {
 let lastPointer = null;
 
 export function snapAgain() {
-  if (!wireframeTool || !lastPointer?.target.isConnected) return;
+  if (!isWireframeEditing() || !lastPointer?.target.isConnected) return;
   lastPointer.target.dispatchEvent(new PointerEvent("pointermove", lastPointer.init));
 }
 
@@ -401,7 +418,7 @@ export function snapPointer(event) {
   if (retargeted.has(event)) return;
   const active = isWireframeEditing();
   if (!active && !adjusting && !labelled) return;
-  if (wireframeTool) {
+  if (active) {
     lastPointer = {
       target: event.target,
       init: {

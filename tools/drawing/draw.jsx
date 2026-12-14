@@ -8,13 +8,11 @@
 //   draw-mode.js             Draw mode
 //   wireframe/mode.js        wireframe mode on and off, a note's components shown again, its keys
 //   wireframe/components.js  what a component is: its kinds and its data
-//   wireframe/look.js        what a component looks like, in the style of Tilde's settings
-//   wireframe/preview.js     still pictures of components in each state, for Tilde's Settings
+//   wireframe/look.js        what a component looks like, in the construction style
 //   wireframe/pointer.js     drawing, moving, resizing and copying with the pointer
-//   wireframe/chip.js        a component's handles: the chip, its kinds and borders, the corners and the grip
+//   wireframe/chip.js        a component's handles: the chip, its style menu, the corners and the grip
 //   wireframe/groups.js      components that move together
 //   wireframe/labels.js      a label or a text typed in place
-//   wireframe/comment.js     a component's comment
 //   wireframe/snap.js        the lines to snap to, and the guides
 //   wireframe/history.js     undo and redo
 //   wireframe/window.js      the window that the components are on

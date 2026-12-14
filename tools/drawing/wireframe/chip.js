@@ -1,22 +1,22 @@
 // Editing a component after it is drawn. Over one, it shows as selected: with no tool a drag
 // anywhere on it moves it (with a tool a drag draws in it, and its chip or grip moves it), ⌥ and
-// a drag moves a copy, and a double-click edits its text. A chip above its top right moves it too:
-// a click on its name opens the kinds dropdown (with single-letter shortcuts), its Borders button
-// opens the borders, its Comment button opens Tilde's comment panel, its other controls set the
-// rows and columns of a table or list or the fill of an ellipse, and its trash can deletes it. A
-// handle at each corner resizes it, and its opposite corner stays; a grip at the middle of its
-// top edge moves it. Moves and resizes snap. ⌘ or ⌃ and a click adds a component to the selection,
-// or takes it out: each selected one has an outline, as have the children that move with one. A
-// parent is deleted with them. Only components not sent yet can change; each change can be undone.
+// a drag moves a copy, and a double-click edits its text. A chip above its top edge moves it too:
+// a click on its name opens the unified style menu (kinds with single-letter shortcuts, table/list
+// rows and columns, circle fill, and borders), its Comment button opens Tilde's comment panel, and
+// its trash can deletes it. A handle at each corner resizes it, and its opposite corner stays; a
+// grip at the middle of its top edge moves it. Moves and resizes snap. ⌘ or ⌃ and a click adds a
+// component to the selection, or takes it out: each selected one has an outline, as have the
+// children that move with one. A parent is deleted with them. Only components not sent yet can
+// change; each change can be undone.
 
 import { editing } from "../draw-mode.js";
-import { live, changeElements } from "../scene.js";
+import { api, live, changeElements } from "../scene.js";
 import { rowsOf, allBorders, kindNames, kindOrder, kindKeys, frameOf, clamp } from "./components.js";
 import { descendantsOf } from "./groups.js";
 import { record } from "./history.js";
 import { labelled } from "./labels.js";
 import { paletteOf, setActiveTag, shownTagWidth, tagHeight, tagTop } from "./look.js";
-import { isWireframeEditing } from "./mode.js";
+import { isWireframeEditing, setLastDrawnGroup } from "./mode.js";
 
 const menuStyle = "position:fixed;z-index:10000;display:none;flex-direction:column;padding:4px;border-radius:10px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;user-select:none";
 
@@ -179,6 +179,13 @@ export function deleteComponent(group) {
 export function selectGroup(group) {
   selection.selected = group;
   selection.more = [];
+  if (group) {
+    if (Object.keys(api?.getAppState().selectedElementIds ?? {}).length) {
+      api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+    }
+  } else {
+    setLastDrawnGroup(null);
+  }
   showHandles();
 }
 
@@ -195,7 +202,6 @@ export function toggleSelected(group) {
 // Every selected component looks selected, also while the handles are on another one: its
 // outline, and the squares on its corners; a free text has none. The squares only show; the
 // component with the handles has those in their place.
-let lastOutlinesHTML = "";
 let lastChipHTML = "";
 let lastChipSize = null;
 let lastTypeMenuHTML = "";
@@ -214,12 +220,6 @@ function drawOtherOutlines(isShown) {
   }));
   const content = [...outlines, ...mateOutlines, ...squares].join("");
   if (otherOutlines.innerHTML !== content) otherOutlines.innerHTML = content;
-}
-
-// A press on a chip's button that opens a menu: it opens that menu, or closes it when it is open.
-export function toggleMenu(menu) {
-  selection.menu = selection.menu === menu ? null : menu;
-  showHandles();
 }
 
 export function showHandles() {

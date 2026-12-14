@@ -1294,6 +1294,43 @@ struct WireframeCanvasTests {
         #expect(menu[1] >= 0 && menu[1] + menu[3] <= CanvasPage.size.height)
     }
 
+    /// Restoring a mixed wireframe note with freehand pen strokes produces valid elements with
+    /// distinct IDs, zero page errors, and clean removal.
+    @Test func restoringAMixedNoteWithFreehandStrokesKeepsEveryShapeValid() async throws {
+        try await restore("""
+        [
+            {type: 'card', rect: [100, 100, 200, 120]},
+            {type: 'arrow', from: [120, 120], to: [260, 180], color: '#2F76FF'},
+            {type: 'freehand', points: [[150, 250], [190, 270], [230, 260]], color: '#FF3B30'},
+            {type: 'freehand', points: [[300, 250], [340, 290]], color: '#34C759'}
+        ]
+        """)
+        let restored = try await page.shapes()
+        #expect(restored.map(\.type) == ["card", "arrow", "freehand", "freehand"])
+        let ids = restored.map(\.id)
+        #expect(ids.allSatisfy { !$0.isEmpty })
+        #expect(Set(ids).count == 4)
+        #expect(page.messages.filter { $0.hasPrefix("error:") }.isEmpty)
+
+        let idsJSON = ids.map { "'\($0)'" }.joined(separator: ", ")
+        try await page.draw("remove([\(idsJSON)])")
+        #expect(try await page.shapes().isEmpty)
+    }
+
+    /// Switching from Wireframe to Arrow right after releasing a drag still converts the drag
+    /// into a wireframe component rather than leaving an invisible Excalidraw rectangle behind.
+    @Test func switchingToArrowRightAfterWireframeReleaseStillConvertsTheComponent() async throws {
+        try await start(tool: "card")
+        try await page.run("fire('pointermove', 200, 150); window.pressed = fire('pointerdown', 200, 150); 0")
+        for point in ["320, 210", "440, 270"] {
+            try await page.run("fire('pointermove', \(point), {isPressed: true, target: window.pressed}); 0")
+            try await page.settle()
+        }
+        try await page.run("fire('pointerup', 440, 270, {target: window.pressed}); window.tildeDraw.setTool('arrow'); 0")
+        try await page.settle()
+        #expect(try await page.shapes().map(\.type) == ["card"])
+    }
+
     private func restore(_ shapes: String) async throws {
         try await start(tool: "card")
         try await page.draw("restoreWireframe({shapes: \(shapes), origin: [0, 0]})")

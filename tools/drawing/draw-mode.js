@@ -303,7 +303,7 @@ export function hideShapesForText(event) {
   const appState = api?.getAppState();
   if (event.button !== 0 || appState?.activeTool.type !== "text" || appState.editingTextElement || editing) return;
   sceneBeforeText = api.getSceneElementsIncludingDeleted();
-  hiddenForText = live().filter((element) => containerTypes.has(element.type)).map((element) => element.id);
+  hiddenForText = live().filter((element) => containerTypes.has(element.type) && !element.customData?.tildeWireframe).map((element) => element.id);
   if (!hiddenForText.length) return;
   setLookSuspended(true);
   changeElements(hiddenForText, () => ({ isDeleted: true }));
@@ -325,8 +325,8 @@ export function commitTextHistory(event) {
   const before = sceneBeforeText;
   sceneBeforeText = null;
   setTimeout(() => {
-    const beforeIds = new Set(before.filter((e) => !e.isDeleted).map((e) => e.id));
-    if (live().some((e) => !beforeIds.has(e.id))) record(before);
+    const beforeVersions = new Map(before.filter((e) => !e.isDeleted).map((e) => [e.id, e.version]));
+    if (live().some((e) => beforeVersions.get(e.id) !== e.version)) record(before);
   }, 0);
 }
 
@@ -463,6 +463,11 @@ function settleRelease(event) {
     const selectedElementIds = Object.fromEntries(created.map((element) => [element.id, true]));
     api.updateScene({ appState: { selectedElementIds }, captureUpdate: "NEVER" });
   } else if (api.getAppState().activeTool.type === "selection") {
+    if (sceneBeforePress) {
+      const beforeVersions = new Map(sceneBeforePress.filter((e) => !e.isDeleted).map((e) => [e.id, e.version]));
+      if (live().some((e) => beforeVersions.get(e.id) !== e.version)) record(sceneBeforePress);
+      sceneBeforePress = null;
+    }
     // A press beside the handles clears the selection; the shape stays in edit mode.
     if (editing && !api.getAppState().selectedElementIds[[...editing][0]]) selectEdited();
     post("edited");

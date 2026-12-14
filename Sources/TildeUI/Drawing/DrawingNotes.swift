@@ -39,6 +39,11 @@ final class DrawingNotes: ObservableObject {
         panel.setTool(tool)
     }
 
+    /// Updates the stored tool preference without focusing or showing the canvas.
+    func resetTool(_ tool: String) {
+        self.tool = tool
+    }
+
     /// Draw and Wireframe stay through a pause: what was drawn stays on screen, and the mouse
     /// goes through the canvas.
     func setPaused(_ isPaused: Bool) {
@@ -60,15 +65,6 @@ final class DrawingNotes: ObservableObject {
     }
 
     // MARK: - Shapes to notes
-
-    /// What was just drawn, as a new note with the window and the whole screen as they are
-    /// with the drawing on them. Nil when nothing was drawn.
-    func takeNote() async -> NewNote? {
-        guard let drawing = await panel.takeNewShapes(), !drawing.ids.isEmpty else {
-            return nil
-        }
-        return await note(of: drawing)
-    }
 
     /// The note of shapes taken from the canvas, with their pictures.
     func note(of drawing: DrawingPanel.Drawing) async -> NewNote? {

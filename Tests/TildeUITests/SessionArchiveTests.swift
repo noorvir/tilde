@@ -202,6 +202,46 @@ struct SessionArchiveTests {
         #expect(archive.closeUp(of: note, in: session.id) == Data([2]))
     }
 
+    /// Autosaving a live edit of an existing note replaces that note in place by ID, preserving
+    /// its comment and never duplicating the ID on disk or during crash recovery.
+    @Test func editingDraftDeduplicatesUnfinishedNoteByID() async throws {
+        let archive = Fixtures.archive()
+        let saver = SessionSaver(archive: archive)
+        let session = Fixtures.session()
+        let sharedID = UUID()
+        let original = Draft(
+            annotation: Annotation(
+                id: sharedID, comment: "Keep this comment", target: .drawing(shapes: "{\"shapes\":[]}"),
+                frame: CGRect(x: 0, y: 0, width: 100, height: 100), image: nil, contextImage: nil
+            ),
+            marker: .zero, chip: WireframeMode.chip,
+            capture: Task { Captures(image: nil, contextImage: nil) }
+        )
+        let editedNote = SessionRecord.Note(
+            id: sharedID, comment: "", target: .drawing(shapes: "{\"shapes\":[{\"type\":\"card\"}]}"),
+            frame: CGRect(x: 10, y: 10, width: 120, height: 120), marker: .zero, chip: WireframeMode.chip, anchor: nil, isUnfinished: true
+        )
+        saver.snapshot = {
+            SessionSaver.Snapshot(
+                session: session, drafts: [original], pageURL: nil, scopeApp: nil,
+                unfinished: [SessionSaver.Unfinished(note: editedNote, capture: nil)]
+            )
+        }
+        saver.start(created: Date())
+        saver.save()
+        archive.flush()
+
+        let saved = try #require(archive.record(session.id))
+        #expect(saved.notes.count == 1)
+        #expect(saved.notes.first?.id == sharedID)
+        #expect(saved.notes.first?.comment == "Keep this comment")
+        #expect(saved.notes.first?.target == editedNote.target)
+
+        let restored = SessionSaver.drafts(from: saved, archive: archive, into: session.id)
+        #expect(restored.count == 1)
+        #expect(restored.first?.id == sharedID)
+    }
+
     /// A duplicate save queued behind a deletion save still prunes removed notes' PNGs.
     @Test func duplicateSaveAfterDeletionStillPrunesDeletedPNG() async throws {
         let archive = Fixtures.archive()

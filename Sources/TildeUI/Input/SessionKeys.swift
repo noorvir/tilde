@@ -178,8 +178,9 @@ extension AnnotationController {
             if action == .drawingMode {
                 return false
             }
-            // While the Wireframe tool is chosen, let O switch a wireframe component to Circle.
-            if action == .ellipseTool, drawing.isWireframeTool {
+            // While the Wireframe tool is chosen or the tool is down with wireframes on canvas,
+            // let O switch a wireframe component to Circle.
+            if action == .ellipseTool, drawing.isWireframeTool || drawing.isToolDown {
                 return false
             }
         }

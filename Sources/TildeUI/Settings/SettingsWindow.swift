@@ -182,7 +182,7 @@ struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SettingsSidebar(model: model, wireframes: model.wireframes)
+            SettingsSidebar(model: model)
                 .frame(width: 185)
             Rectangle()
                 .fill(Color.primary.opacity(0.1))
@@ -231,7 +231,6 @@ struct SettingsView: View {
 
 private struct SettingsSidebar: View {
     @ObservedObject var model: SettingsModel
-    @ObservedObject var wireframes: WireframeSwitch
 
     private var pages: [SettingsWindow.Page] {
         SettingsWindow.Page.allCases

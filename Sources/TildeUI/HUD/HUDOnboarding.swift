@@ -289,7 +289,7 @@ final class HUDOnboarding {
             .sink { [weak self] _ in
                 self?.reconcile()
             }
-        noteChanges = controller?.commentBox.$pending
+        noteChanges = controller?.commentBox.$target
             .map { $0 != nil }
             .removeDuplicates()
             .receive(on: RunLoop.main)

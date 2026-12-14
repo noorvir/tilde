@@ -205,6 +205,7 @@ final class AnnotationController: ObservableObject {
     var keepingDraw: Task<Void, Never>?
     /// Identifies the latest `keepingDraw` task so an older save never hides the canvas early.
     var keepingDrawToken = UUID()
+    var editWireframeTask: Task<Void, Never>?
     /// Draw's canvas is on its way to the pointer's screen.
     var movingDraw: Task<Void, Never>?
     /// Draw's shapes that ↩ has not finished, as the canvas counted them at the last Esc.
@@ -299,7 +300,11 @@ final class AnnotationController: ObservableObject {
                 guard let self, !isOn, drawing.tool == "wireframe" else {
                     return
                 }
-                setDrawingTool("arrow")
+                if isDrawing {
+                    setDrawingTool("arrow")
+                } else {
+                    drawing.resetTool("arrow")
+                }
             }
         browser.controller = self
         joinParts()
@@ -451,6 +456,7 @@ final class AnnotationController: ObservableObject {
         canvas.onPointer = { [weak self] in self?.canvasPointerMoved(to: $0) }
         canvas.onPress = { [weak self] in self?.canvasPressed(at: $0) ?? false }
         canvas.onKey = { [weak self] in self?.handleKey($0, in: .canvas) ?? false }
+        canvas.isCommentOpen = { [weak self] in self?.commentBox.isOpen == true }
     }
 
     // MARK: - The flow
@@ -582,7 +588,9 @@ final class AnnotationController: ObservableObject {
                 // Shapes and wireframe components with no comment yet stay as a note.
                 let hasShapes = drawing.panel.hasGroup
                 let replaces = wireframe.shownNote
+                let targetWindow = wireframe.trackedWindow
                 wireframe.shownNote = nil
+                wireframe.resetWindow()
                 // Clear live Draw recovery state synchronously so a fast re-entry into Draw
                 // cannot have its own recovery state wiped by this outgoing task.
                 drawSaveTime.cancel()
@@ -610,7 +618,7 @@ final class AnnotationController: ObservableObject {
                             var iterator = takenStream.makeAsyncIterator()
                             if let taken = await iterator.next() ?? nil, !taken.ids.isEmpty {
                                 if session?.id == sessionID {
-                                    await keepDrawingDraft(of: taken, replacing: replaces)
+                                    await keepDrawingDraft(of: taken, replacing: replaces, on: targetWindow)
                                 } else {
                                     drawing.panel.remove(taken.ids)
                                 }

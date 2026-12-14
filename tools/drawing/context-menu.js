@@ -7,6 +7,7 @@ import { api, post } from "./scene.js";
 import { deleteComponent, selectedFrames, showHandles, trashIcon } from "./wireframe/chip.js";
 import { componentAt } from "./wireframe/components.js";
 import { canGroup, canUngroup, groupUnder, ungroup } from "./wireframe/groups.js";
+import { record } from "./wireframe/history.js";
 import { openComponentComment } from "./wireframe/pointer.js";
 
 const icons = {
@@ -133,10 +134,16 @@ function close() {
 
 // The items that Tilde runs itself.
 const ownItems = new Set(["deleteSelectedElements", "addComment", "group", "ungroup"]);
+// Excalidraw menu actions that change the scene and need an undo snapshot first.
+const mutatingItems = new Set([
+  "cut", "paste", "bringForward", "sendBackward", "bringToFront", "sendToBack",
+  "flipHorizontal", "flipVertical", "duplicateSelection",
+]);
 
 function run(name) {
   // Excalidraw's item runs while its menu is still there; closing Tilde's then closes that one.
   if (!ownItems.has(name)) {
+    if (mutatingItems.has(name)) record();
     document.querySelector(`.excalidraw .context-menu li[data-testid="${name}"]`)?.click();
     close();
     return;

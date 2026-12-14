@@ -969,7 +969,10 @@ public struct SessionFlow: Equatable, Sendable {
             return []
         }
         if open.isDrawing {
-            return finishDrawing(&open) + startAnnotating(&open)
+            if let ask = guardOpenComment(&open) {
+                return ask
+            }
+            return finishDrawingAndPanel(&open) + startAnnotating(&open)
         }
         // A pause for another app ends too, as for the pause by the user.
         if open.pauses.contains(.otherApp) {
@@ -1050,15 +1053,17 @@ public struct SessionFlow: Equatable, Sendable {
         return [.finishClip, .showSourceGone]
     }
 
-    /// Done in Draw or Wireframe: no mode, not annotation mode; Tilde keeps the keyboard for its keys.
+    /// Done in Draw or Wireframe: saves any open comment first, keeps the drawing, and ends in
+    /// no mode; Tilde keeps the keyboard for its keys.
     private func leaveDrawing(_ open: inout Open) -> [Effect] {
-        let finished = finishDrawing(&open)
-        guard !finished.isEmpty else {
+        guard open.isDrawing else {
             return []
         }
+        let submitted = open.panel == .comment ? submitComment(&open) : []
+        let finished = finishDrawing(&open)
         open.pauses.insert(.user)
         open.isInactive = false
-        return finished + [.applyPause, .keepKeyboard]
+        return submitted + finished + [.applyPause, .keepKeyboard]
     }
 
     /// The leading button in recording mode: starts a clip, pauses it, resumes it.

@@ -5,7 +5,7 @@ import TildeCore
 /// snap lines under the pointer, builds combined wireframe+drawing notes with clean background
 /// captures, and restores saved wireframe notes back onto the canvas for editing.
 @MainActor
-final class WireframeMode: ObservableObject {
+final class WireframeMode {
     /// The window that the session is limited to.
     var scope: () -> ElementPicker.WindowInfo? = { nil }
     /// The note whose components are currently restored on the canvas; saving updates it in place.
@@ -23,6 +23,7 @@ final class WireframeMode: ObservableObject {
     private let browser: BrowserController
     /// The window of the first wireframe press: components keep their place on it when it moves.
     private var window: ElementPicker.WindowInfo?
+    var trackedWindow: ElementPicker.WindowInfo? { window }
     private let follower = ScopeFollower()
     private var snaps: Task<Void, Never>?
     private var nextPoint: CGPoint?
@@ -62,14 +63,21 @@ final class WireframeMode: ObservableObject {
 
     /// Clears window tracking, snap lookup, and restored-note identity when Draw ends.
     func reset() {
+        resetWindow()
+        shownNote = nil
+        canvas.resetWireframe()
+    }
+
+    /// Clears window tracking after a wireframe group is captured while Draw stays open, so the
+    /// next group follows whichever window it is drawn on.
+    func resetWindow() {
         follower.stop()
         window = nil
-        shownNote = nil
         snaps?.cancel()
         snaps = nil
         nextPoint = nil
         sentSnaps = nil
-        canvas.resetWireframe()
+        canvas.setWireframeWindow(nil)
     }
 
     /// Each kind's SF Symbol as a white PNG data URL, for the kind menu in a component's chip.
@@ -183,11 +191,11 @@ final class WireframeMode: ObservableObject {
 
     /// Builds a note for a drawing containing wireframe components, capturing both the screen
     /// with the canvas and the clean screen underneath.
-    func captureNote(of drawn: DrawingPanel.Drawing) async -> NewNote {
+    func captureNote(of drawn: DrawingPanel.Drawing, window explicitWindow: ElementPicker.WindowInfo? = nil) async -> NewNote {
         canvas.deselect()
         // Allow the canvas to repaint without selection handles or empty tags before capture.
         try? await Task.sleep(for: .milliseconds(100))
-        let chosen = window.flatMap { picker.currentWindow(number: $0.number) }
+        let chosen = (explicitWindow ?? window).flatMap { picker.currentWindow(number: $0.number) }
         let place = place(of: drawn.bounds, chosen: chosen, scope: scope())
         let captures = await pictures(place.area)
         return Self.note(of: drawn, chosen: chosen, place: place, captures: captures, ids: drawn.ids)
@@ -261,6 +269,7 @@ final class WireframeMode: ObservableObject {
 
     /// Restores a saved wireframe note's shapes onto the canvas so editing replaces that note.
     func show(_ saved: Saved, of draft: Draft) {
+        resetWindow()
         shownNote = draft.id
         var window: ElementPicker.WindowInfo?
         if saved.isOnWindow {

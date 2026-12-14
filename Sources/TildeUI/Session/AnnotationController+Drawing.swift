@@ -37,6 +37,7 @@ extension AnnotationController {
         let sessionID = session?.id
         let generation = flowGeneration
         let replaces = wireframe.shownNote
+        let targetWindow = wireframe.trackedWindow
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
@@ -49,10 +50,12 @@ extension AnnotationController {
             }
             return
         }
+        wireframe.shownNote = nil
+        wireframe.resetWindow()
         let hasWireframes = DrawingShapes.containsWireframe(drawn.shapes)
         let note: NewNote?
         if hasWireframes {
-            note = await wireframe.captureNote(of: drawn)
+            note = await wireframe.captureNote(of: drawn, window: targetWindow)
         } else {
             note = await drawing.note(of: drawn)
         }
@@ -65,7 +68,6 @@ extension AnnotationController {
             return
         }
         if hasWireframes, let replaces {
-            wireframe.shownNote = nil
             keepWireframe(note, replacing: replaces)
             return
         }
@@ -126,14 +128,14 @@ extension AnnotationController {
 
     /// Draw ended with shapes or wireframe components that have no comment yet: saves them as a
     /// note with their pictures.
-    func keepDrawingDraft(of taken: DrawingPanel.Drawing, replacing replaces: Draft.ID? = nil) async {
+    func keepDrawingDraft(of taken: DrawingPanel.Drawing, replacing replaces: Draft.ID? = nil, on targetWindow: ElementPicker.WindowInfo? = nil) async {
         let sessionID = session?.id
         guard sessionID != nil else {
             drawing.panel.remove(taken.ids)
             return
         }
         if DrawingShapes.containsWireframe(taken.shapes) {
-            let note = await wireframe.captureNote(of: taken)
+            let note = await wireframe.captureNote(of: taken, window: targetWindow)
             guard session?.id == sessionID else {
                 drawing.panel.remove(note.drawingIDs)
                 return
@@ -221,9 +223,39 @@ extension AnnotationController {
         guard let draft = drafts.first(where: { $0.id == id }), let saved = WireframeMode.Saved(draft) else {
             return
         }
+        editWireframeTask?.cancel()
+        editWireframeTask = nil
+        if isDrawing, wireframe.shownNote == id {
+            dispatch(.closePreview)
+            return
+        }
         dispatch(.closePreview)
+        let sessionID = session?.id
+        if isDrawing, drawing.panel.hasGroup || wireframe.shownNote != nil || keepingDraw != nil {
+            dispatch(.finishDrawing)
+        }
+        if let pending = keepingDraw {
+            editWireframeTask = Task {
+                await pending.value
+                guard !Task.isCancelled,
+                      session?.id == sessionID,
+                      let fresh = drafts.first(where: { $0.id == id }),
+                      let freshSaved = WireframeMode.Saved(fresh)
+                else {
+                    return
+                }
+                openWireframeForEditing(freshSaved, of: fresh)
+            }
+            return
+        }
+        openWireframeForEditing(saved, of: draft)
+    }
+
+    private func openWireframeForEditing(_ saved: WireframeMode.Saved, of draft: Draft) {
         if !isDrawing {
             dispatch(.startDrawing)
+        } else if isDrawingPaused {
+            dispatch(.resume)
         }
         if isDrawing {
             if wireframes.isOn {

@@ -13,14 +13,35 @@ final class CommentBox: ObservableObject {
         let rect: CGRect
     }
 
+    /// What the comment box is open on: either a new note target or an individual wireframe component.
+    enum Target {
+        case note(Pending)
+        case wireframeComponent(WireframeComponent)
+    }
+
+    /// What the box is currently open on; nil while closed.
+    @Published private(set) var target: Target? {
+        didSet {
+            let wasOpen = oldValue != nil
+            if isOpen != wasOpen {
+                onChange(isOpen)
+            }
+        }
+    }
     /// The new target that the box is open on, which is not yet a note; nil while closed or
     /// editing a wireframe component's comment.
-    @Published private(set) var pending: Pending? {
-        didSet { notifyOpenChanged(wasOpen: oldValue != nil || wireframeComponent != nil) }
+    var pending: Pending? {
+        if case .note(let pending) = target {
+            return pending
+        }
+        return nil
     }
     /// The wireframe component whose comment is open; nil while closed or commenting on a new note.
-    @Published private(set) var wireframeComponent: WireframeComponent? {
-        didSet { notifyOpenChanged(wasOpen: pending != nil || oldValue != nil) }
+    var wireframeComponent: WireframeComponent? {
+        if case .wireframeComponent(let component) = target {
+            return component
+        }
+        return nil
     }
     /// The comment's text. Apart from the rest of the state: typing must not redraw the HUD
     /// and the overlay.
@@ -36,7 +57,7 @@ final class CommentBox: ObservableObject {
     }
 
     var isOpen: Bool {
-        pending != nil || wireframeComponent != nil
+        target != nil
     }
 
     var text: String {
@@ -46,19 +67,19 @@ final class CommentBox: ObservableObject {
 
     var hasText: Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if pending != nil {
+        switch target {
+        case .note:
             return !trimmed.isEmpty
-        }
-        if let component = wireframeComponent {
+        case .wireframeComponent(let component):
             return trimmed != component.existingComment.trimmingCharacters(in: .whitespacesAndNewlines)
+        case nil:
+            return false
         }
-        return false
     }
 
     /// Opens the box, empty, on a new target.
     func open(_ pending: Pending) {
-        wireframeComponent = nil
-        self.pending = pending
+        target = .note(pending)
         text = ""
         let place = Self.place(of: pending)
         panel.show(chip: pending.chip, near: place.marker, below: place.target)
@@ -66,8 +87,7 @@ final class CommentBox: ObservableObject {
 
     /// Opens the same native comment box on a wireframe component, prefilled with its comment.
     func open(_ component: WireframeComponent) {
-        pending = nil
-        wireframeComponent = component
+        target = .wireframeComponent(component)
         text = component.existingComment
         let marker = CGPoint(x: component.rect.maxX, y: component.rect.minY)
         panel.show(chip: component.chip, near: marker, below: component.rect)
@@ -83,7 +103,7 @@ final class CommentBox: ObservableObject {
 
     /// The new target is somewhere else, as when its shape changed: the box goes along.
     func follow(_ pending: Pending) {
-        self.pending = pending
+        target = .note(pending)
         let place = Self.place(of: pending)
         panel.follow(near: place.marker, below: place.target)
     }
@@ -97,8 +117,7 @@ final class CommentBox: ObservableObject {
             return
         }
         draft.text = ""
-        pending = nil
-        wireframeComponent = nil
+        target = nil
         panel.close()
     }
 
@@ -112,20 +131,13 @@ final class CommentBox: ObservableObject {
         }
         return panel.window.frame.contains(point)
     }
-
-    private func notifyOpenChanged(wasOpen: Bool) {
-        if isOpen != wasOpen {
-            onChange(isOpen)
-        }
-    }
 }
 
 #if DEBUG
 extension CommentBox {
     /// Sets what the box is open on without opening its panel.
     func setStateForTesting(pending: Pending?) {
-        wireframeComponent = nil
-        self.pending = pending
+        target = pending.map(Target.note)
     }
 }
 #endif

@@ -134,6 +134,8 @@ extension AnnotationController {
         tracker.stop()
         notices.clearPause()
         // Reset wireframe window-tracking and canvas interaction state on session end.
+        editWireframeTask?.cancel()
+        editWireframeTask = nil
         wireframe.reset()
         drawing.panel.endSession()
         commentBox.close()

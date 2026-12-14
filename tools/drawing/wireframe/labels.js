@@ -16,7 +16,7 @@ const fieldStyles = {
   text: { height: `${textHeight + 2}px`, padding: "0 4px", borderRadius: "2px", color: "", caretColor: "", font: "13px -apple-system,system-ui,sans-serif" },
 };
 export const labelStyle = document.createElement("style");
-labelStyle.textContent = "#tilde-label[data-key=label]::placeholder { color: rgba(255,255,255,.7); } [data-kind]:hover, [data-action]:hover { background: rgba(255,255,255,.14); }";
+labelStyle.textContent = "#tilde-label[data-key=label]::placeholder { color: rgba(255,255,255,.7); }";
 // What is typed: { group, key, value, isNew }. `key` is "label" or "text"; `value` is the one
 // before; `isNew`: a free text that the typing made, which goes if it ends empty.
 export let labelled = null;
