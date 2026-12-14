@@ -235,19 +235,28 @@ struct ScreenAreaTests {
             controller.defaults.removeObject(forKey: ScreenArea.usesSavedKey)
         }
 
-        // Entering Select screen area and pressing Escape cancels picking without wiping the committed area.
+        // Opening the source dropdown, choosing Select screen area, and pressing Escape cancels
+        // picking without wiping the committed area.
+        controller.dispatch(.pickSource)
         controller.dispatch(.selectArea)
-        #expect(controller.isPickingArea)
+        let enteredPicking = controller.isPickingArea
+        #expect(enteredPicking)
         controller.cancelAreaMode()
-        #expect(!controller.isPickingArea)
-        #expect(controller.recording == .ready)
-        #expect(controller.scope.source == .area(committed))
-        #expect(controller.defaults.bool(forKey: ScreenArea.usesSavedKey))
+        let leftPicking = !controller.isPickingArea
+        let isReady = controller.recording == .ready
+        let keptSource = controller.scope.source
+        let keptSavedFlag = controller.defaults.bool(forKey: ScreenArea.usesSavedKey)
+        #expect(leftPicking)
+        #expect(isReady)
+        #expect(keptSource == .area(committed))
+        #expect(keptSavedFlag)
 
         // Cancelling from Record-ready clears the committed area and saved preference.
         controller.cancelAreaMode()
-        #expect(controller.scope.source == nil)
-        #expect(!controller.defaults.bool(forKey: ScreenArea.usesSavedKey))
+        let clearedSource = controller.scope.source
+        let clearedSavedFlag = controller.defaults.bool(forKey: ScreenArea.usesSavedKey)
+        #expect(clearedSource == nil)
+        #expect(!clearedSavedFlag)
     }
 
     @MainActor
