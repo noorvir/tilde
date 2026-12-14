@@ -656,7 +656,7 @@ extension AnnotationController {
         guard case .open(let open) = mode, hud.isShown, !hud.isInBrowser else {
             return false
         }
-        let hasNoBar = open.activity == .annotating && open.canvas == nil && (open.pauses.isEmpty || open.pauses == [.user])
+        let hasNoBar = open.activity == .annotating && !open.isDrawing && (open.pauses.isEmpty || open.pauses == [.user])
         let showsQuestionOrPanel = open.question != nil || open.panel != nil
         let showsNote = notices.notice != nil || notices.pause != nil || savedVideos.saved != nil
         let showsBrowserOffer = showsBrowserAccessory || browserOffer.showsToast

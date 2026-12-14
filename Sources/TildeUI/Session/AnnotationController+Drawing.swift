@@ -101,7 +101,7 @@ extension AnnotationController {
                 let id = liveDrawGroup?.id ?? wireframe.shownNote ?? UUID()
                 liveDrawGroup = drawn.map { drawn in
                     if DrawingShapes.containsWireframe(drawn.shapes) {
-                        return wireframe.draftRecord(of: drawn, id: id)
+                        return self.wireframe.draftRecord(of: drawn, id: id)
                     }
                     let center = CGPoint(x: drawn.bounds.midX, y: drawn.bounds.midY)
                     let screen = NSScreen.screens.first { $0.frame.flipped.contains(center) }?.frame.flipped ?? drawn.bounds
@@ -180,18 +180,17 @@ extension AnnotationController {
         }
     }
 
-    /// The shapes of the open comment changed: its data and what its label points to follow.
+    /// The shape of the open comment changed: its link and the comment box go with it.
     func updateEditedDrawing() {
-        guard let pending = commentBox.pending, !pending.drawingIDs.isEmpty else {
+        guard let ids = commentBox.pending?.drawingIDs, !ids.isEmpty else {
             return
         }
-        let ids = pending.drawingIDs
+        hover = nil
         Task {
-            guard let edit = await drawing.edit(of: ids),
-                  var current = commentBox.pending, current.drawingIDs == ids, current.take(edit) else {
+            guard let edit = await drawing.edit(of: ids), var pending = commentBox.pending, pending.drawingIDs == ids, pending.take(edit) else {
                 return
             }
-            commentBox.pending = current
+            commentBox.follow(pending)
         }
     }
 
