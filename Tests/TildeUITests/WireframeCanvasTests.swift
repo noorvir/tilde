@@ -1346,8 +1346,8 @@ struct WireframeCanvasTests {
               field.focus();
               field.value = 'Note';
               field.dispatchEvent(new Event('input', { bubbles: true }));
-              field.blur();
               field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+              field.blur();
               return 1;
             })()
         """)
