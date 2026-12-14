@@ -248,8 +248,16 @@ final class AnnotationController: ObservableObject {
     /// Recovery backup of the outgoing Draw group while `keepingDraw` finishes capturing its images.
     var pendingDrawBackup: SessionRecord.Note?
     var editWireframeTask: Task<Void, Never>?
-    /// Draw's canvas is on its way to the pointer's screen.
-    var movingDraw: Task<Void, Never>?
+    /// Draw's canvas is on its way to the pointer's screen; Send and Quit wait for it.
+    var movingDraw: Task<Void, Never>? {
+        didSet {
+            if (movingDraw != nil) != (oldValue != nil) {
+                objectWillChange.send()
+            }
+        }
+    }
+    /// Identifies the latest `movingDraw` task so Clear All / Restore cannot be clobbered.
+    var movingDrawToken = UUID()
     /// Draw's shapes that ↩ has not finished, as the canvas counted them at the last Esc.
     var countedShapes = 0
     /// The note that the delete question asks about.
@@ -512,7 +520,8 @@ final class AnnotationController: ObservableObject {
 
     /// What the flow's rules read of the notes and the comment being written, as they are now.
     var facts: SessionFlow.Facts {
-        var facts = SessionFlow.Facts(notes: drafts.count + (keepingDraw != nil ? 1 : 0))
+        let pendingDraws = (keepingDraw != nil ? 1 : 0) + (movingDraw != nil ? 1 : 0)
+        var facts = SessionFlow.Facts(notes: drafts.count + pendingDraws)
         facts.commentHasText = commentBox.hasText
         facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false || commentBox.wireframeComponent != nil
         facts.toolIsDown = isToolDown
@@ -657,6 +666,10 @@ final class AnnotationController: ObservableObject {
                 let outgoingBackup = liveDrawGroup
                 liveDrawGroup = nil
                 liveDrawToken = UUID()
+                if !hasShapes, let replaces, drafts.contains(where: { $0.id == replaces }) {
+                    // User opened an existing drawing via Edit Drawing, deleted all its shapes, and finished.
+                    removeDraft(replaces)
+                }
                 if hasShapes || keepingDraw != nil {
                     if let outgoingBackup {
                         pendingDrawBackup = outgoingBackup
@@ -731,6 +744,8 @@ final class AnnotationController: ObservableObject {
             draftsEpoch += 1
             keepingDrawToken = UUID()
             keepingDraw = nil
+            movingDrawToken = UUID()
+            movingDraw = nil
             pendingDrawBackup = nil
             drafts.forEach(ClipRecorder.deleteVideo)
             drafts = []
@@ -838,29 +853,54 @@ final class AnnotationController: ObservableObject {
 
     /// A draft save, drawing capture, or image write waits for completion.
     var hasWaitingDraftSave: Bool {
-        drawSaveTime.isPending || keepingDraw != nil || saver.hasPendingImageSave
+        drawSaveTime.isPending || keepingDraw != nil || movingDraw != nil || saver.hasPendingImageSave
     }
 
     /// Before Tilde quits: flushes pending draft reads and awaits in-flight drawing and image saves.
     func saveWaitingDrafts(_ done: @escaping @MainActor () -> Void) {
         let hadDraftTimer = drawSaveTime.isPending
-        let pendingKeep = keepingDraw
+        let pendingDraws = [keepingDraw, movingDraw].compactMap { $0 }
         drawSaveTime.runNow()
         Task {
-            if let pendingKeep {
-                await withTaskGroup(of: Void.self) { group in
-                    group.addTask { await pendingKeep.value }
-                    group.addTask { try? await Task.sleep(for: .seconds(2)) }
-                    await group.next()
-                    group.cancelAll()
-                }
-            }
+            await Self.waitUpTo(.seconds(2), for: pendingDraws)
             if hadDraftTimer {
                 // Allow the canvas JS round-trip to queue its `saver.save()`.
                 try? await Task.sleep(for: .milliseconds(250))
             }
             await saver.flushPendingImageSaves(timeout: .milliseconds(500))
             done()
+        }
+    }
+
+    /// Waits for `tasks` to finish, resuming after `timeout` even if an underlying task is stuck.
+    static func waitUpTo(_ timeout: Duration, for tasks: [Task<Void, Never>]) async {
+        guard !tasks.isEmpty else {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            @Sendable func resumeOnce() {
+                let shouldResume = resumed.withLock { already in
+                    guard !already else {
+                        return false
+                    }
+                    already = true
+                    return true
+                }
+                if shouldResume {
+                    continuation.resume()
+                }
+            }
+            Task {
+                for task in tasks {
+                    await task.value
+                }
+                resumeOnce()
+            }
+            Task {
+                try? await Task.sleep(for: timeout)
+                resumeOnce()
+            }
         }
     }
 

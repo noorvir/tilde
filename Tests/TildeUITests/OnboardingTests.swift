@@ -601,4 +601,46 @@ struct OnboardingTests {
         #expect(!controller.isPickingWindow)
         #expect(controller.pauses.isEmpty)
     }
+
+    /// Pressing Escape in the 0.3.16 tour's source dropdown still restores active Annotate even
+    /// when a previously saved screen area auto-populated `scope.source` on entering Record.
+    @Test func screenAreaTourEscapeRestoresActiveAnnotatingEvenWithSavedArea() async throws {
+        let display = try #require(DisplayBounds.active.first)
+        let saved = ScreenArea(
+            displayID: display.displayID,
+            rect: CGRect(x: display.frame.minX + 50, y: display.frame.minY + 50, width: 260, height: 180)
+        )
+        ScreenArea.save(saved, to: controller.defaults, displays: [display])
+        controller.defaults.set(true, forKey: ScreenArea.usesSavedKey)
+        defer { controller.areaSelection.close() }
+
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.16", defaults: defaults)
+        let onboarding = controller.onboarding
+        let content = NSSize(width: 700, height: 600)
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 944)
+        let hudFrame = NSRect(x: 406, y: screen.maxY - content.height, width: content.width, height: content.height)
+        let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: HUDView(controller: controller))
+        onboarding.showTours(beside: window)
+
+        show(.open(SessionFlow.Open()))
+        try await until { onboarding.anchors.frames["hud"] != nil }
+
+        onboarding.takeTour()
+        try await until {
+            controller.isPickingOnScreen
+                && onboarding.machine.phase == .coachMark(step: 1, anchor: "screenArea")
+                && onboarding.anchors.frames["screenArea"] != nil
+        }
+        // Entering Record auto-populated the saved screen area.
+        #expect(controller.scope.source == .area(saved))
+
+        controller.escapePressed()
+        try await until { onboarding.model.flow.phase == .idle }
+        #expect(!controller.isRecordMode)
+        #expect(!controller.isPickingWindow)
+        #expect(controller.pauses.isEmpty)
+    }
 }

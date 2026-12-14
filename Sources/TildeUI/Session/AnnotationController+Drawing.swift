@@ -174,8 +174,14 @@ extension AnnotationController {
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
+        let token = UUID()
+        movingDrawToken = token
         movingDraw = Task {
-            defer { movingDraw = nil }
+            defer {
+                if movingDrawToken == token {
+                    movingDraw = nil
+                }
+            }
             let left = drawing.panel.hasGroup ? await drawing.panel.takeNewShapes() : nil
             if session?.id == sessionID, isDrawing, !drawing.panel.hasWireframes, pauses.isEmpty, !commentBox.isOpen {
                 drawing.start()
@@ -207,27 +213,32 @@ extension AnnotationController {
     // MARK: - Wireframe notes
 
     @discardableResult
-    private func keepWireframe(_ note: NewNote, replacing id: Draft.ID?) -> Draft.ID {
-        guard let id, let index = drafts.firstIndex(where: { $0.id == id }) else {
-            var new = note
-            new.captures = note.captures ?? Captures(image: nil, contextImage: nil)
-            let kept = add(Pending(new, browser: browser, withContext: false), comment: "", isUnfinished: false)
+    private func keepWireframe(_ note: NewNote, replacing id: Draft.ID?) -> Draft.ID? {
+        if let id {
+            guard let index = drafts.firstIndex(where: { $0.id == id }) else {
+                // Edited note was deleted while capture was in flight; do not resurrect it.
+                drawing.panel.remove(note.drawingIDs)
+                return nil
+            }
+            if let session, note.captures != nil {
+                saver.forgetImages(of: id, in: session.id)
+            }
+            tracker.unfollow(id)
+            drafts[index] = drafts[index].redrawn(as: note, browser: browser)
+            drafts[index].isUnfinished = false
+            if let tracked = note.tracked {
+                tracker.follow(id, element: tracked)
+            }
             drawing.panel.remove(note.drawingIDs)
             saver.save()
-            return kept
+            return id
         }
-        if let session, note.captures != nil {
-            saver.forgetImages(of: id, in: session.id)
-        }
-        tracker.unfollow(id)
-        drafts[index] = drafts[index].redrawn(as: note, browser: browser)
-        drafts[index].isUnfinished = false
-        if let tracked = note.tracked {
-            tracker.follow(id, element: tracked)
-        }
+        var new = note
+        new.captures = note.captures ?? Captures(image: nil, contextImage: nil)
+        let kept = add(Pending(new, browser: browser, withContext: false), comment: "", isUnfinished: false)
         drawing.panel.remove(note.drawingIDs)
         saver.save()
-        return id
+        return kept
     }
 
     /// Restores a wireframe note's shapes in Draw mode so editing replaces that note.
@@ -247,10 +258,12 @@ extension AnnotationController {
             dispatch(.finishDrawing)
         }
         if let pending = keepingDraw {
+            let generation = flowGeneration
             editWireframeTask = Task {
                 await pending.value
                 guard !Task.isCancelled,
                       session?.id == sessionID,
+                      flowGeneration == generation,
                       let fresh = drafts.first(where: { $0.id == id }),
                       let freshSaved = WireframeMode.Saved(fresh)
                 else {

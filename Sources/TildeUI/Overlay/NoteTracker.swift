@@ -64,6 +64,8 @@ final class NoteTracker: ObservableObject {
     private let windows: WindowStack
     private let browser: BrowserController
     private var elements: [Draft.ID: TrackedElement] = [:]
+    /// Per-note revision bumped on follow/unfollow so stale in-flight tracking results never snap a redrawn note back.
+    private var elementRevisions: [Draft.ID: Int] = [:]
     /// Notes whose element the app no longer reports: only the picture can confirm their content.
     private var goneElements: Set<Draft.ID> = []
     private var elementsToFindAgain: Set<Draft.ID> = []
@@ -154,12 +156,14 @@ final class NoteTracker: ObservableObject {
 
     /// The note follows this element of another app.
     func follow(_ id: Draft.ID, element: TrackedElement) {
+        elementRevisions[id, default: 0] += 1
         elements[id] = element
         startTracking()
     }
 
     /// Stops tracking a replaced or moved note's previous element and cached visibility state.
     func unfollow(_ id: Draft.ID) {
+        elementRevisions[id, default: 0] += 1
         elements.removeValue(forKey: id)
         frames.removeValue(forKey: id)
         hidden.remove(id)
@@ -175,6 +179,7 @@ final class NoteTracker: ObservableObject {
         stopTrackingTimer()
         isTracking = false
         elements = [:]
+        elementRevisions = [:]
         frames = [:]
         hidden = []
         goneElements = []
@@ -370,12 +375,13 @@ final class NoteTracker: ObservableObject {
             let original = notesByID[id]?.annotation.frame ?? .zero
             let findsAgain = elementsToFindAgain.contains(id)
             let searches = findsAgain || (self.searches[id]?.next ?? .distantPast) <= now
-            return (id, tracked, findsAgain ? original : frames[id] ?? original, findsAgain, searches)
+            let revision = elementRevisions[id] ?? 0
+            return (id, revision, tracked, findsAgain ? original : frames[id] ?? original, findsAgain, searches)
         }
         elementsToFindAgain = []
         trackingQueue.async { [weak self] in
-            let results = work.map { id, tracked, last, findsAgain, searches in
-                (id, ElementTracker.locate(tracked, lastFrame: last, findsAgain: findsAgain, searches: searches), searches)
+            let results = work.map { id, revision, tracked, last, findsAgain, searches in
+                (id, revision, ElementTracker.locate(tracked, lastFrame: last, findsAgain: findsAgain, searches: searches), searches)
             }
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
@@ -391,7 +397,7 @@ final class NoteTracker: ObservableObject {
         min(5, (last ?? 0.1) * 2)
     }
 
-    private func applyTracking(_ results: [(Draft.ID, (frame: CGRect?, tracked: TrackedElement, isGone: Bool), Bool)], generation runGen: Int) {
+    private func applyTracking(_ results: [(Draft.ID, Int, (frame: CGRect?, tracked: TrackedElement, isGone: Bool), Bool)], generation runGen: Int) {
         guard runGen == generation else {
             return
         }
@@ -400,7 +406,7 @@ final class NoteTracker: ObservableObject {
         var hidden = self.hidden
         let gone = goneElements
         let notesByID = Dictionary(uniqueKeysWithValues: notes.map { ($0.id, $0) })
-        for (id, result, searched) in results where elements[id] != nil {
+        for (id, revision, result, searched) in results where elements[id] != nil && (elementRevisions[id] ?? 0) == revision {
             elements[id] = result.tracked
             if result.isGone {
                 goneElements.insert(id)

@@ -2,7 +2,7 @@
 // Group and Ungroup, then the Excalidraw actions that Tilde keeps. Excalidraw's own menu opens hidden; an item here clicks
 // its item there, so each action runs as Excalidraw runs it.
 
-import { deleteSelected, hasGroup } from "./draw-mode.js";
+import { deleteDrawElement, deleteSelected, drawHitAt, hasGroup } from "./draw-mode.js";
 import { api, post } from "./scene.js";
 import { deleteComponent, selectedFrames, showHandles, trashIcon } from "./wireframe/chip.js";
 import { componentAt } from "./wireframe/components.js";
@@ -54,8 +54,10 @@ contextMenuStyle.textContent = `
 
 let isOpen = false;
 export const isContextMenuOpen = () => isOpen;
-// Where the menu opened: Add comment there is for the component under it.
+// Where the menu opened: Draw strokes paint above wireframes, so a right-click on a Draw
+// stroke targets that Draw shape instead of any wireframe component underneath.
 let openedAt = null;
+let openedDrawId = null;
 
 // Excalidraw's shortcut text, as macOS writes it.
 function macShortcut(text) {
@@ -69,10 +71,10 @@ function item(name, label, icon, shortcut) {
   return `<div data-item="${name}"><svg viewBox="0 0 16 16">${icons[icon]}</svg><span>${label}</span>${keys}</div>`;
 }
 
-const componentHere = () => componentAt(openedAt.x, openedAt.y);
+const componentHere = () => (openedDrawId ? null : componentAt(openedAt.x, openedAt.y));
 
 function canComment() {
-  return Boolean(componentHere()) || hasGroup;
+  return Boolean(openedDrawId) || Boolean(componentHere()) || hasGroup;
 }
 
 // The selected components and chosen parent (enclosing component, or largest by area), when the
@@ -97,12 +99,13 @@ function groupItems() {
 // After Excalidraw has opened its menu, Tilde's shows the same actions that it keeps.
 export function contextMenuRequested(event) {
   openedAt = { x: event.clientX, y: event.clientY };
+  openedDrawId = drawHitAt(openedAt.x, openedAt.y)?.id ?? null;
   requestAnimationFrame(() => {
     const shown = new Map([...document.querySelectorAll(".excalidraw .context-menu li[data-testid]")].map((entry) => [
       entry.dataset.testid, entry.querySelector(".context-menu-item__shortcut")?.textContent ?? "",
     ]));
-    // Delete over a wireframe component deletes that component.
-    if (componentHere()) {
+    // Delete over a Draw stroke or wireframe component deletes that target.
+    if (openedDrawId || componentHere()) {
       shown.set("deleteSelectedElements", "Delete");
     }
     const groups = kept
@@ -129,6 +132,7 @@ window.addEventListener("blur", () => close());
 function close() {
   if (!isOpen) return;
   isOpen = false;
+  openedDrawId = null;
   contextMenu.style.display = "none";
   // Excalidraw's own menu, hidden under Tilde's, closes too: else it takes the next click.
   api.updateScene({ appState: { contextMenu: null }, captureUpdate: "NEVER" });
@@ -151,22 +155,22 @@ function run(name) {
     close();
     return;
   }
+  const drawId = openedDrawId;
+  const component = componentHere();
+  const grouped = groupable();
   close();
   if (name === "group" || name === "ungroup") {
-    const grouped = groupable();
-    const component = componentHere();
     if (name === "group" && grouped) groupUnder(grouped.parent, grouped.frames);
     if (name === "ungroup" && component) ungroup(component);
     showHandles();
     return;
   }
   if (name === "deleteSelectedElements") {
-    const component = componentHere();
-    if (component) deleteComponent(component.groupIds[0]);
+    if (drawId) deleteDrawElement(drawId);
+    else if (component) deleteComponent(component.groupIds[0]);
     else deleteSelected();
     return;
   }
-  const component = componentHere();
   if (component) {
     openComponentComment(component.groupIds[0]);
     return;

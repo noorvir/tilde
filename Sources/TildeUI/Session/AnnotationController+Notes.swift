@@ -189,15 +189,22 @@ extension AnnotationController {
 
     func deleteDraft(_ id: Draft.ID) {
         dispatch(.deleteNote, with: [.deleteNote: { [self] in
-            if previewCard.id == id {
-                previewCard.step(1, in: drafts)
-                if previewCard.id == id {
-                    dispatch(.closePreview)
-                }
-            }
-            drafts.filter { $0.id == id }.forEach(ClipRecorder.deleteVideo)
-            drafts.removeAll { $0.id == id }
+            removeDraft(id)
         }])
+    }
+
+    func removeDraft(_ id: Draft.ID) {
+        if previewCard.id == id {
+            previewCard.step(1, in: drafts)
+            if previewCard.id == id {
+                dispatch(.closePreview)
+            }
+        }
+        drafts.filter { $0.id == id }.forEach(ClipRecorder.deleteVideo)
+        drafts.removeAll { $0.id == id }
+        if let session {
+            saver.forgetImages(of: id, in: session.id)
+        }
     }
 
     /// Discards the open comment's data, including a new target's capture.

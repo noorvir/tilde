@@ -194,6 +194,7 @@ extension AnnotationController {
         Task {
             // Draw and Wireframe shapes finish capturing first so Send includes them.
             await keepingDraw?.value
+            await movingDraw?.value
             let notes = drafts
             guard !notes.isEmpty else {
                 log.error("nothing to send")
@@ -306,6 +307,8 @@ extension AnnotationController {
         draftsEpoch += 1
         keepingDrawToken = UUID()
         keepingDraw = nil
+        movingDrawToken = UUID()
+        movingDraw = nil
         pendingDrawBackup = nil
         saver.markRestored(record)
         if let session {

@@ -321,6 +321,15 @@ export function isDrawHit(x, y, target = null, allowGlide = false) {
   return Boolean(hitDrawAt(x, y, target, allowGlide));
 }
 
+export function drawHitAt(x, y) {
+  if (!api || editing || clickArrow || api.getAppState().editingTextElement) return null;
+  return hitDrawAt(x, y, null, false);
+}
+
+export function hasHoveredDrawShape() {
+  return Boolean(hoveredDrawId);
+}
+
 function syncDrawHover(x, y, target = null) {
   if (!api || editing || clickArrow || isPressed || api.getAppState().editingTextElement) return;
   const hit = hitDrawAt(x, y, target, true);
@@ -508,6 +517,26 @@ export function deleteSelected() {
   });
   api.updateScene({ elements, appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "IMMEDIATELY" });
   if (drawChipId && ids.has(drawChipId)) hideDrawChip();
+  if (wasHovered) exitDrawHover();
+}
+
+export function deleteDrawElement(id) {
+  const selected = api.getAppState().selectedElementIds;
+  if (selected[id]) {
+    deleteSelected();
+    return;
+  }
+  const target = live().find((element) => element.id === id && !taken.has(element.id));
+  if (!target) return;
+  record();
+  delete committedSelectedIds[id];
+  const wasHovered = hoveredDrawId === id;
+  const elements = api.getSceneElementsIncludingDeleted().map((element) => {
+    if (element.id !== id && element.containerId !== id) return element;
+    return { ...element, isDeleted: true, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) };
+  });
+  api.updateScene({ elements, appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "IMMEDIATELY" });
+  if (drawChipId === id) hideDrawChip();
   if (wasHovered) exitDrawHover();
 }
 

@@ -65,18 +65,19 @@ function overlapsRect(a, b) {
     && a.y + a.height + OCCLUSION_PAD > b.y;
 }
 
-// Non-text wireframe components stacked above `frame` that overlap its bounds.
+// Non-text wireframe components stacked above `frame` that overlap its visual bounds (including text).
 export function occludersAbove(frame) {
   if (!api || !frame) return [];
   const ordered = orderedComponents(live().filter((element) => Boolean(element.customData?.tildeWireframe)));
   const index = ordered.findIndex((element) => element.id === frame.id);
   if (index < 0) return [];
+  const frameBounds = visualBoundsOf({ kind: frame.customData?.tildeWireframe, rect: frame, data: frame.customData ?? {} });
   const result = [];
   for (let i = index + 1; i < ordered.length; i++) {
     const other = ordered[i];
     const kind = other.customData?.tildeWireframe;
     if (kind === "text") continue;
-    if (overlapsRect(frame, other)) result.push({ rect: other, isEllipse: kind === "ellipse" });
+    if (overlapsRect(frameBounds, other)) result.push({ rect: other, isEllipse: kind === "ellipse" });
   }
   return result;
 }

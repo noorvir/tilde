@@ -1461,6 +1461,69 @@ struct WireframeCanvasTests {
         #expect(recovered > 30)
     }
 
+    /// Right-clicking a Draw stroke painted over a wireframe card and choosing Delete removes the
+    /// Draw shape rather than the wireframe card underneath.
+    @Test func contextMenuDeleteOnDrawStrokeOverWireframeDeletesDrawShape() async throws {
+        try await page.draw("setTool('arrow')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 220, y: 210), to: CGPoint(x: 460, y: 210))
+        try await drawComponent("card", from: CGPoint(x: 180, y: 140), to: CGPoint(x: 500, y: 280))
+
+        try await putToolDown()
+        let items = try await page.openContextMenu(at: CGPoint(x: 340, y: 210))
+        #expect(items.contains("deleteSelectedElements"))
+        try await page.click(on: "#tilde-context-menu [data-item=\"deleteSelectedElements\"]")
+
+        let remaining = try await page.rawShapes().compactMap { $0["type"]?.stringValue }
+        #expect(remaining == ["card"])
+    }
+
+    /// Pressing Delete while a wireframe card is selected and a separate Draw shape is hovered
+    /// removes the hovered Draw shape instead of the retained wireframe card.
+    @Test func deleteWhileHoveringDrawStrokeDoesNotDeleteSelectedWireframe() async throws {
+        try await drawComponent("card", from: CGPoint(x: 100, y: 150), to: CGPoint(x: 260, y: 270))
+        try await page.draw("setTool('rectangle')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 420, y: 150), to: CGPoint(x: 580, y: 270))
+
+        try await putToolDown()
+        try await page.click(CGPoint(x: 180, y: 210))
+        try await page.hover(CGPoint(x: 420, y: 210))
+        try await page.press("Delete")
+
+        let remaining = try await page.rawShapes().compactMap { $0["type"]?.stringValue }
+        #expect(remaining == ["card"])
+    }
+
+    /// Restoring and re-describing a bent multi-point Draw arrow keeps all intermediate points.
+    @Test func bentArrowRoundTripPreservesAllPoints() async throws {
+        try await restore("[{type: 'arrow', from: [150, 200], to: [350, 200], points: [[150, 200], [250, 120], [350, 200]], color: '#FF3B30'}]")
+        let round1 = try await page.rawShapes()
+        let pts = try #require(round1.first?["points"]?.arrayValue)
+        #expect(pts.count == 3)
+        let mid = pts[1].doubles
+        #expect(mid == [250, 120])
+    }
+
+    /// A higher wireframe card occluding long text that protrudes outside a narrow card's frame
+    /// blocks detaching that occluded text when dragging on the higher card.
+    @Test func occludedExtendedTextBeyondNarrowCardIsNotPicked() async throws {
+        try await drawComponent("card", from: CGPoint(x: 100, y: 150), to: CGPoint(x: 150, y: 230))
+        try await page.doubleClick(CGPoint(x: 125, y: 190))
+        try await page.typeLabel("VeryLongProtrudingLabelText")
+        try await page.press("Enter")
+
+        // Second card does not overlap the narrow card's frame (x=100..150), only its protruding text (x~180..220).
+        try await drawComponent("card", from: CGPoint(x: 170, y: 150), to: CGPoint(x: 310, y: 230))
+        try await putToolDown()
+
+        try await page.drag(from: CGPoint(x: 190, y: 190), to: CGPoint(x: 240, y: 220), meta: true)
+        let drawn = try await page.shapes()
+        #expect(drawn.map(\.type) == ["card", "card"])
+        #expect(drawn[0].text == "VeryLongProtrudingLabelText")
+        #expect(drawn[1].rect == [220, 180, 140, 80])
+    }
+
     private func restore(_ shapes: String) async throws {
         try await start(tool: "card")
         try await page.draw("restoreWireframe({shapes: \(shapes), origin: [0, 0]})")

@@ -4,6 +4,7 @@
 
 import { convertToExcalidrawElements, restoreElements } from "@excalidraw/excalidraw";
 import { isSelectMode, setMoveCursor } from "../cursor.js";
+import { hasHoveredDrawShape } from "../draw-mode.js";
 import { api, taken, live, changeElements, isTextField, post } from "../scene.js";
 import { selection, setKindIcons, deleteComponent, selectGroup, showHandles, hideHandles } from "./chip.js";
 import { kindNames, kindKeys, wireframeElements, frameOf, changedKind, rebuild } from "./components.js";
@@ -102,11 +103,12 @@ export function restoreWireframe({ shapes, origin: [left, top] }) {
     const color = shape.color ?? "#2F76FF";
     const withComment = (built) => (shape.comment ? built.map((element) => ({ ...element, customData: { ...(element.customData ?? {}), comment: shape.comment } })) : built);
     if (shape.type === "arrow" && shape.from && shape.to) {
-      const [x1, y1] = shape.from;
-      const [x2, y2] = shape.to;
+      const pts = shape.points?.length >= 2 ? shape.points : [shape.from, shape.to];
+      const [x1, y1] = pts[0];
+      const rel = pts.map(([px, py]) => [px - x1, py - y1]);
       return withComment(convertToExcalidrawElements([{
         type: "arrow", x: x1 + left, y: y1 + top,
-        points: [[0, 0], [x2 - x1, y2 - y1]],
+        points: rel,
         strokeColor: color, strokeWidth: 2, roughness: 0,
       }]));
     }
@@ -174,8 +176,8 @@ export function keyPressed(event) {
     return;
   }
   if (!isWireframeEditing()) return;
-  const target = selection.hovered ?? selection.selected;
-  const isDelete = (event.key === "Backspace" || event.key === "Delete") && target;
+  const target = selection.hovered ?? (hasHoveredDrawShape() ? null : selection.selected);
+  const isDelete = (event.key === "Backspace" || event.key === "Delete") && !hasHoveredDrawShape() && target;
   if (isDelete) {
     event.stopImmediatePropagation();
     event.preventDefault();

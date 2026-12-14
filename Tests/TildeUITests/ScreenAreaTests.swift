@@ -302,4 +302,66 @@ struct ScreenAreaTests {
         #expect(controller.draftsEpoch == initialEpoch + 1)
         #expect(controller.keepingDraw == nil)
     }
+
+    @MainActor
+    @Test func draggingReplacementInSelectingDoesNotOverwriteSavedDefaults() async throws {
+        let controller = try await Fixtures.controller()
+        let display = try #require(DisplayBounds.active.first)
+        let committed = ScreenArea(
+            displayID: display.displayID,
+            rect: CGRect(x: display.frame.minX + 40, y: display.frame.minY + 40, width: 220, height: 160)
+        )
+        let replacement = ScreenArea(
+            displayID: display.displayID,
+            rect: CGRect(x: display.frame.minX + 300, y: display.frame.minY + 200, width: 320, height: 240)
+        )
+        ScreenArea.save(committed, to: controller.defaults, displays: [display])
+        controller.defaults.set(true, forKey: ScreenArea.usesSavedKey)
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .open(SessionFlow.Open(activity: .recording(.ready))))
+        controller.scope.set(.area(committed))
+        defer { controller.areaSelection.close() }
+
+        controller.dispatch(.pickSource)
+        controller.dispatch(.selectArea)
+        controller.areaSelectionChanged(replacement)
+
+        let saved = ScreenArea.load(from: controller.defaults, displays: [display])
+        #expect(saved == committed)
+    }
+
+    @MainActor
+    @Test func movingDrawCountsInFactsAndWaitUpToDoesNotHangOnStalledTask() async throws {
+        let controller = try await Fixtures.controller()
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .open(SessionFlow.Open()))
+
+        let stalled = Task<Void, Never> {
+            try? await Task.sleep(for: .seconds(10))
+        }
+        defer { stalled.cancel() }
+        controller.movingDraw = stalled
+        let noteCount = controller.facts.notes
+        let waiting = controller.hasWaitingDraftSave
+        #expect(noteCount == 1)
+        #expect(waiting)
+
+        let clock = ContinuousClock()
+        let start = clock.now
+        await AnnotationController.waitUpTo(.milliseconds(80), for: [stalled])
+        let elapsed = start.duration(to: clock.now)
+        #expect(elapsed < .seconds(2))
+    }
+
+    @MainActor
+    @Test func finishingEditDrawingWithZeroShapesDeletesEditedNote() async throws {
+        let controller = try await Fixtures.controller()
+        let draft = Fixtures.drafts(1, withImages: false)[0]
+        var open = SessionFlow.Open()
+        open.isDrawing = true
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [draft], mode: .open(open))
+        controller.wireframe.shownNote = draft.id
+
+        controller.dispatch(.finishDrawing)
+        let remaining = controller.drafts.count
+        #expect(remaining == 0)
+    }
 }

@@ -88,9 +88,15 @@ final class HUDOnboarding {
 
     func did(_ action: Action) {
         if action == .screenAreaPicked {
+            tourChoseSource = true
             tourCleanup = .none
         }
         model.send(.did(action.rawValue))
+    }
+
+    func didChooseSource() {
+        tourChoseSource = true
+        tourCleanup = .none
     }
 
     private enum TourCleanup {
@@ -103,6 +109,8 @@ final class HUDOnboarding {
     private(set) var machine = HUDTourMachine()
     private var isReconciling = false
     private var tourCleanup = TourCleanup.none
+    /// True once the user explicitly picked a recording source or screen area during the tour.
+    private var tourChoseSource = false
 
     let model: Onboarding
     let anchors = OnboardingAnchors()
@@ -250,6 +258,7 @@ final class HUDOnboarding {
             var stateChanged = false
             let openedSourceForTour = effects.contains(.dispatchSession(.pickSource))
             if openedSourceForTour {
+                tourChoseSource = false
                 if effects.contains(.dispatchSession(.toggleRecordingMode)) {
                     let wasDrawing = controller?.isDrawing == true
                     let wasAnnotating = controller.map { !$0.isRecordMode && !$0.isDrawing && $0.pauses.isEmpty } ?? false
@@ -262,7 +271,8 @@ final class HUDOnboarding {
                 switch effect {
                 case .sendOnboarding(let event):
                     let shouldRestoreAfterEscape = event == .skip
-                        && controller.map { $0.isRecordMode && !$0.isPickingArea && $0.scope.source == nil } == true
+                        && !tourChoseSource
+                        && controller.map { $0.isRecordMode && !$0.isPickingArea } == true
                     if event == .interrupt || (event == .skip && !shouldRestoreAfterEscape) {
                         tourCleanup = .none
                     }
@@ -344,7 +354,7 @@ final class HUDOnboarding {
                 controller.dispatch(.toggleRecordingMode)
             }
         case .closePicker:
-            if controller.accepts(.pickSource) {
+            if controller.isPickingOnScreen || controller.isSourcePickerOpen, controller.accepts(.pickSource) {
                 controller.dispatch(.pickSource)
             }
         }

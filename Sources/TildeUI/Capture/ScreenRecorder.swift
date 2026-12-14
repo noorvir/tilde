@@ -90,7 +90,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     /// window's app alone. `microphone`: the `AVCaptureDevice.uniqueID` whose sound the clip
     /// records, or nil for none. The camera is a file of its own.
     static func start(
-        _ source: RecordingSource, to video: URL, browserWindow: Int?, microphone: String?, onSourceEnded: @escaping @Sendable () -> Void
+        _ source: RecordingSource, to video: URL, browserWindow: Int?, microphone: String?,
+        areaLocalRect: CGRect? = nil, onSourceEnded: @escaping @Sendable () -> Void
     ) async throws -> ScreenRecorder {
         let filter: SCContentFilter
         let width: Int
@@ -132,9 +133,21 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             let tilde = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
             let kept = content.windows.filter { Int($0.windowID) == browserWindow }
             let displayFilter = SCContentFilter(display: shared, excludingApplications: tilde, exceptingWindows: kept)
-            guard let geometry = areaCaptureGeometry(
-                area: selection.rect, displayFrame: shared.frame, pointPixelScale: CGFloat(displayFilter.pointPixelScale)
-            ) else {
+            let geometry: (sourceRect: CGRect, width: Int, height: Int)?
+            if let areaLocalRect {
+                geometry = areaCaptureGeometry(
+                    area: areaLocalRect,
+                    displayFrame: CGRect(origin: .zero, size: shared.frame.size),
+                    pointPixelScale: CGFloat(displayFilter.pointPixelScale)
+                )
+            } else {
+                geometry = areaCaptureGeometry(
+                    area: selection.rect,
+                    displayFrame: shared.frame,
+                    pointPixelScale: CGFloat(displayFilter.pointPixelScale)
+                )
+            }
+            guard let geometry else {
                 throw Failure.badSize
             }
             filter = displayFilter
@@ -186,11 +199,14 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
                     moved.captureMicrophone = true
                     moved.microphoneCaptureDeviceID = microphone
                 }
-                activeConfiguration.withLock { $0 = moved }
-                stream.updateConfiguration(moved) { _ in }
+                stream.updateConfiguration(moved) { [activeConfiguration] error in
+                    if error == nil {
+                        activeConfiguration.withLock { $0 = moved }
+                    }
+                }
             }
         } else if case .area = source {
-            recorder.moveArea = { [stream, activeConfiguration] localRect in
+            recorder.moveArea = { [stream, activeConfiguration, weak recorder] localRect in
                 let updated = SCStreamConfiguration()
                 updated.width = configuration.width
                 updated.height = configuration.height
@@ -204,8 +220,16 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
                     updated.captureMicrophone = true
                     updated.microphoneCaptureDeviceID = microphone
                 }
-                activeConfiguration.withLock { $0 = updated }
-                stream.updateConfiguration(updated) { _ in }
+                stream.updateConfiguration(updated) { [weak recorder, activeConfiguration] error in
+                    if let error {
+                        recorder?.log.error("could not update area capture configuration: \(error.localizedDescription, privacy: .public)")
+                        recorder?.queue.async {
+                            recorder?.sourceEnded()
+                        }
+                        return
+                    }
+                    activeConfiguration.withLock { $0 = updated }
+                }
             }
         }
         recorder.takeStill = { [filter, activeConfiguration] in

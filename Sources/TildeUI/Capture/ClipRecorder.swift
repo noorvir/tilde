@@ -73,11 +73,21 @@ final class ClipRecorder {
             startedCamera = file
             camera.startRecording(to: file)
         }
+        let initialAreaLocalRect: CGRect?
+        if case .area(let area) = source,
+           let display = DisplayBounds.active.first(where: { $0.displayID == area.displayID }),
+           let clamped = ScreenArea.clamped(area.rect, to: display.frame)
+        {
+            initialAreaLocalRect = clamped.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        } else {
+            initialAreaLocalRect = nil
+        }
         state = .starting(op: operation, video: video, cameraFile: startedCamera, endedEarly: false, pendingArea: nil)
         Task {
             do {
                 let started = try await ScreenRecorder.start(
-                    source, to: video, browserWindow: browserWindow, microphone: microphone, onSourceEnded: sourceEnded
+                    source, to: video, browserWindow: browserWindow, microphone: microphone,
+                    areaLocalRect: initialAreaLocalRect, onSourceEnded: sourceEnded
                 )
                 dispatch(.clipStarted(operation), [
                     .adoptClip: { [self] in

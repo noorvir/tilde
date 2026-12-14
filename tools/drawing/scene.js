@@ -69,6 +69,7 @@ export function describe(element) {
   if (element.type === "arrow") {
     shape.from = points[0];
     shape.to = points[points.length - 1];
+    if (points.length > 2) shape.points = points;
   } else if (element.type === "freedraw") {
     // Keep all points so repeated Edit Drawing / Done cycles do not progressively decimate strokes.
     shape.points = points;
