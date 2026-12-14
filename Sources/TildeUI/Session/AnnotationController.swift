@@ -651,7 +651,7 @@ final class AnnotationController: ObservableObject {
         case .endSession: end()
         case .cancelSession: cancelSession()
         case .clearDrafts:
-            resetDrawLifecycle(incrementingEpoch: true, discardCanvasIfEditing: true)
+            resetDrawLifecycle(incrementingEpoch: true, discardCanvasIfEditing: true, preserveLiveCanvasBackup: true)
             drafts.forEach(ClipRecorder.deleteVideo)
             drafts = []
         case .deleteAskedNote:

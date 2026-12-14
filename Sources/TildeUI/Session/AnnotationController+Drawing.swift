@@ -17,10 +17,11 @@ extension AnnotationController {
         }
     }
 
-    /// Resets all async Draw saves, moves, autosaves, and restored-note state in one place.
-    func resetDrawLifecycle(incrementingEpoch: Bool, discardCanvasIfEditing: Bool) {
-        drawLifecycle.reset(incrementingEpoch: incrementingEpoch)
+    /// Resets async Draw saves, moves, restored-note state, and optionally live crash recovery.
+    func resetDrawLifecycle(incrementingEpoch: Bool, discardCanvasIfEditing: Bool, preserveLiveCanvasBackup: Bool = false) {
         let hadShownNote = wireframe.shownNote != nil
+        let keepLiveBackup = preserveLiveCanvasBackup && !hadShownNote && isDrawing && drawing.panel.hasGroup
+        drawLifecycle.reset(incrementingEpoch: incrementingEpoch, clearLiveBackup: !keepLiveBackup)
         wireframe.editingNote = .none
         drawing.panel.cancelPendingRestore()
         if discardCanvasIfEditing, hadShownNote {
@@ -31,10 +32,18 @@ extension AnnotationController {
     func openShapeComment() {
         let sessionID = session?.id
         let epoch = drawLifecycle.epoch
-        drawLifecycle.startKeeping { [self] token, previous in
+        let generation = flowGeneration
+        // Claim any restored-note identity synchronously so a rapid Done before `takeNewShapes`
+        // completes cannot see the same `editingNote` and delete the note being saved here.
+        let replaces = wireframe.editingNote.id
+        let targetWindow = wireframe.trackedWindow
+        wireframe.editingNote = .none
+        wireframe.resetWindow()
+        let outgoingBackup = drawLifecycle.takeLiveBackup()
+        drawLifecycle.startKeeping(initialBackup: outgoingBackup) { [self] token, previous in
             await previous?.value
             if session?.id == sessionID, drawLifecycle.epoch == epoch, drawLifecycle.isKeeping(token), isDrawing {
-                await addDrawingNote()
+                await addDrawingNote(replacing: replaces, targetWindow: targetWindow, generation: generation)
             }
         }
     }
@@ -43,90 +52,92 @@ extension AnnotationController {
         drawing.panel.endEditing()
         drawing.panel.stopDrawing()
         hover = nil
-        if !commentBox.isOpen {
-            // Shapes and wireframe components with no comment yet stay as a note.
-            let hasShapes = drawing.panel.hasGroup || drawing.panel.hasWireframes
-            let editingNote = wireframe.editingNote
-            let replaces = editingNote.id
-            let hadLoadedReplaces = editingNote.isLoaded && !drawing.panel.hasPendingRestore
-            let targetWindow = wireframe.trackedWindow
-            wireframe.editingNote = .none
-            drawing.panel.cancelPendingRestore()
-            wireframe.resetWindow()
-            // Clear live Draw recovery state synchronously so a fast re-entry into Draw
-            // cannot have its own recovery state wiped by this outgoing task, while keeping
-            // the outgoing backup until the capture finishes so Quit never loses it.
-            let outgoingBackup = drawLifecycle.takeLiveBackup()
-            // If Done ran while a restored edit was still loading/in-flight on WKWebView,
-            // discard any shapes that land on the canvas without touching the saved note.
-            if !hasShapes, replaces != nil, !hadLoadedReplaces {
-                drawing.panel.discardNewShapes()
-            }
-            // For a loaded edit with an active canvas, always flush `takeNewShapes` (which
-            // commits any open Draw text editor) before concluding the canvas is empty.
-            let shouldCheckEmptyLoadedEdit = !hasShapes && replaces != nil && hadLoadedReplaces
-            if shouldCheckEmptyLoadedEdit, !drawing.panel.hasActiveCanvas, let replaces,
-               drafts.contains(where: { $0.id == replaces })
-            {
-                removeDraft(replaces)
-            }
-            let shouldTake = hasShapes || (shouldCheckEmptyLoadedEdit && drawing.panel.hasActiveCanvas)
-            if shouldTake || drawLifecycle.keeping != nil {
-                let sessionID = session?.id
-                let epoch = drawLifecycle.epoch
-                var takenStream: AsyncStream<DrawingPanel.Drawing?>?
-                if shouldTake {
-                    let (stream, continuation) = AsyncStream.makeStream(of: DrawingPanel.Drawing?.self)
-                    takenStream = stream
-                    // Synchronously take and hold the ending Draw session's shapes so a fast
-                    // re-entry into Draw cannot lose its own new shapes to this task.
-                    drawing.panel.takeNewShapes { drawn in
-                        continuation.yield(drawn)
-                        continuation.finish()
-                    }
+        defer { makeOverlayKey() }
+        guard !commentBox.isOpen else {
+            return
+        }
+
+        let hasShapes = drawing.panel.hasGroup || drawing.panel.hasWireframes
+        let editingNote = wireframe.editingNote
+        let replaces = editingNote.id
+        let hadLoadedEdit = editingNote.isLoaded && !drawing.panel.hasPendingRestore
+        let targetWindow = wireframe.trackedWindow
+        wireframe.editingNote = .none
+        drawing.panel.cancelPendingRestore()
+        wireframe.resetWindow()
+
+        let outgoingBackup = drawLifecycle.takeLiveBackup()
+        if !hasShapes, replaces != nil, !hadLoadedEdit {
+            drawing.panel.discardNewShapes()
+        }
+        let checkEmptyLoadedEdit = !hasShapes && replaces != nil && hadLoadedEdit
+        if checkEmptyLoadedEdit, !drawing.panel.hasActiveCanvas, let replaces,
+           drafts.contains(where: { $0.id == replaces })
+        {
+            removeDraft(replaces)
+        }
+
+        let shouldTake = hasShapes || (checkEmptyLoadedEdit && drawing.panel.hasActiveCanvas)
+        guard shouldTake || drawLifecycle.keeping != nil else {
+            wireframe.reset()
+            drawing.panel.hide()
+            return
+        }
+
+        let sessionID = session?.id
+        let epoch = drawLifecycle.epoch
+        let takenStream: AsyncStream<DrawingPanel.TakeResult>? = shouldTake ? takeShapesSynchronously() : nil
+        drawLifecycle.startKeeping(
+            hasShapes: hasShapes,
+            initialBackup: outgoingBackup,
+            onFinished: { [self] in
+                if !isDrawing {
+                    wireframe.reset()
+                    drawing.panel.hide()
                 }
-                let initialBackup = outgoingBackup ?? drawLifecycle.keeping?.backup
-                drawLifecycle.startKeeping(
-                    initialBackup: initialBackup,
-                    onFinished: { [self] in
-                        if !isDrawing {
-                            wireframe.reset()
-                            drawing.panel.hide()
-                        }
-                    }
-                ) { [self] token, previous in
-                    await previous?.value
-                    guard let takenStream else {
-                        return
-                    }
-                    var iterator = takenStream.makeAsyncIterator()
-                    if let taken = await iterator.next() ?? nil, !taken.ids.isEmpty {
-                        if session?.id == sessionID, drawLifecycle.epoch == epoch {
-                            drawLifecycle.setKeepingBackup(
-                                recoveryBackup(for: taken, id: outgoingBackup?.id ?? replaces ?? UUID()),
-                                for: token
-                            )
-                            await keepDrawingDraft(
-                                of: taken, replacing: replaces, on: targetWindow, expectedEpoch: epoch
-                            ) {
-                                self.drawLifecycle.setKeepingBackup(nil, for: token)
-                            }
-                        } else {
-                            drawing.panel.remove(taken.ids)
-                        }
-                    } else if let replaces, hadLoadedReplaces, session?.id == sessionID, drawLifecycle.epoch == epoch,
-                              drafts.contains(where: { $0.id == replaces })
-                    {
-                        removeDraft(replaces)
-                    }
+            }
+        ) { [self] token, previous in
+            await previous?.value
+            guard let takenStream else {
+                return
+            }
+            var iterator = takenStream.makeAsyncIterator()
+            let outcome = await iterator.next() ?? .unavailable
+            switch outcome {
+            case .shapes(let taken) where !taken.ids.isEmpty:
+                guard session?.id == sessionID, drawLifecycle.epoch == epoch else {
+                    drawing.panel.remove(taken.ids)
+                    return
                 }
-            } else {
-                wireframe.reset()
-                drawing.panel.hide()
+                drawLifecycle.setKeepingBackup(
+                    recoveryBackup(for: taken, id: outgoingBackup?.id ?? replaces ?? UUID()),
+                    for: token
+                )
+                await keepDrawingDraft(
+                    of: taken, replacing: replaces, on: targetWindow, expectedEpoch: epoch
+                ) {
+                    self.drawLifecycle.setKeepingBackup(nil, for: token)
+                }
+            case .empty:
+                if let replaces, hadLoadedEdit, session?.id == sessionID, drawLifecycle.epoch == epoch,
+                   drafts.contains(where: { $0.id == replaces })
+                {
+                    removeDraft(replaces)
+                }
+            case .shapes, .unavailable:
+                // Canvas failed or had no IDs: never delete an existing saved note on error.
+                break
             }
         }
-        // The canvas has had the keyboard: Esc and ⌘↩ belong to the overlay again.
-        makeOverlayKey()
+    }
+
+    private func takeShapesSynchronously() -> AsyncStream<DrawingPanel.TakeResult> {
+        let (stream, continuation) = AsyncStream.makeStream(of: DrawingPanel.TakeResult.self)
+        drawing.panel.takeNewShapes { outcome in
+            continuation.yield(outcome)
+            continuation.finish()
+        }
+        return stream
     }
 
     func setDrawingTool(_ tool: String) {
@@ -145,15 +156,22 @@ extension AnnotationController {
     }
 
     /// Makes a note of what was just drawn (Draw shapes, wireframe components, or both).
-    func addDrawingNote() async {
+    func addDrawingNote(
+        replacing explicitReplaces: Draft.ID? = nil,
+        targetWindow explicitWindow: ElementPicker.WindowInfo? = nil,
+        generation explicitGeneration: Int? = nil
+    ) async {
         let sessionID = session?.id
         let epoch = drawLifecycle.epoch
-        let generation = flowGeneration
-        let capturedEdit = wireframe.editingNote
-        let replaces = capturedEdit.id
-        let targetWindow = wireframe.trackedWindow
-        _ = drawLifecycle.takeLiveBackup()
-        guard let drawn = await drawing.panel.takeNewShapes(), !drawn.ids.isEmpty else {
+        let generation = explicitGeneration ?? flowGeneration
+        let replaces = explicitReplaces ?? wireframe.editingNote.id
+        let targetWindow = explicitWindow ?? wireframe.trackedWindow
+        if explicitReplaces == nil {
+            wireframe.editingNote = .none
+            wireframe.resetWindow()
+            _ = drawLifecycle.takeLiveBackup()
+        }
+        guard let drawn = await drawing.panel.takeNewShapes().drawing else {
             if session?.id == sessionID, flowGeneration == generation, !commentBox.isOpen {
                 drawing.panel.endEditing()
                 if isDrawing, !isDrawingPaused {
@@ -161,10 +179,6 @@ extension AnnotationController {
                 }
             }
             return
-        }
-        if wireframe.editingNote == capturedEdit {
-            wireframe.editingNote = .none
-            wireframe.resetWindow()
         }
         let hasWireframes = DrawingShapes.containsWireframe(drawn.shapes)
         let note: NewNote?
@@ -299,8 +313,9 @@ extension AnnotationController {
         let sessionID = session?.id
         let epoch = drawLifecycle.epoch
         let outgoingBackup = drawLifecycle.takeLiveBackup()
-        drawLifecycle.startMoving(initialBackup: outgoingBackup) { [self] token in
-            let left = drawing.panel.hasGroup ? await drawing.panel.takeNewShapes() : nil
+        let hasShapes = drawing.panel.hasGroup
+        drawLifecycle.startMoving(hasShapes: hasShapes, initialBackup: outgoingBackup) { [self] token in
+            let left = drawing.panel.hasGroup ? await drawing.panel.takeNewShapes().drawing : nil
             if session?.id == sessionID, isDrawing, !drawing.panel.hasWireframes, wireframe.shownNote == nil, pauses.isEmpty, !commentBox.isOpen {
                 drawing.start()
             }

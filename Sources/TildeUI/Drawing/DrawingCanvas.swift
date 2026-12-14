@@ -205,27 +205,31 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         }
     }
 
-    func takeNewShapes(_ done: @escaping (DrawingPanel.Drawing?) -> Void) {
+    func takeNewShapes(_ done: @escaping (DrawingPanel.TakeResult) -> Void) {
         guard let webView else {
-            done(nil)
+            done(.unavailable)
             return
         }
         let origin = frame.flipped.origin
-        webView.evaluateJavaScript("window.tildeDraw ? window.tildeDraw.takeNewShapes() : \"\"") { result, _ in
-            guard let drawing = Self.drawing(from: result, origin: origin), !drawing.shapes.isEmpty else {
-                done(nil)
+        webView.evaluateJavaScript("window.tildeDraw ? window.tildeDraw.takeNewShapes() : \"\"") { result, error in
+            guard error == nil, let drawing = Self.drawing(from: result, origin: origin) else {
+                done(.unavailable)
                 return
             }
-            done(drawing)
+            done(drawing.shapes.isEmpty ? .empty : .shapes(drawing))
         }
     }
 
-    func takeNewShapes() async -> DrawingPanel.Drawing? {
+    func takeNewShapes() async -> DrawingPanel.TakeResult {
         guard let webView else {
-            return nil
+            return .unavailable
         }
-        let result = try? await webView.evaluateJavaScript("window.tildeDraw ? window.tildeDraw.takeNewShapes() : \"\"")
-        return Self.drawing(from: result, origin: frame.flipped.origin)
+        guard let result = try? await webView.evaluateJavaScript("window.tildeDraw ? window.tildeDraw.takeNewShapes() : \"\""),
+              let drawing = Self.drawing(from: result, origin: frame.flipped.origin)
+        else {
+            return .unavailable
+        }
+        return drawing.shapes.isEmpty ? .empty : .shapes(drawing)
     }
 
     /// The page's shapes, as the JSON text of `result`, moved from the canvas at `origin` onto

@@ -213,6 +213,12 @@ final class HUDOnboarding {
         let hasQuestion = controller.flow.session?.question != nil
         let canSwitchMode = !clipBusy && !hasQuestion && !controller.isPickingWindow
             && controller.flow.session?.panel != .preview && !controller.commentBox.hasText
+        let pickKind: SessionFlow.PickKind?
+        if case .picking(let kind) = controller.flow.session?.activity {
+            pickKind = kind
+        } else {
+            pickKind = nil
+        }
         return HUDTourMachine.Snapshot(
             sessionOpen: controller.session != nil,
             mode: mode,
@@ -224,13 +230,11 @@ final class HUDOnboarding {
             hasQuestion: hasQuestion,
             hasRoomForOnboarding: controller.hasRoomForOnboarding,
             canSwitchMode: canSwitchMode,
-            isPickingSource: controller.isPickingOnScreen || controller.isSourcePickerOpen,
-            isPickingArea: controller.isPickingArea
+            pickKind: pickKind
         )
     }
 
     private static let log = Logger(subsystem: "dev.tilde.app", category: "onboarding")
-    private var lastLoggedPlacement: String?
 
     /// Runs the tour state machine against the current session and executes its effects.
     private func reconcile() {
@@ -348,18 +352,9 @@ final class HUDOnboarding {
 
     private func placeTour(beside hud: NSWindow) {
         let stackHeight = lowerEdge
-        guard case .coachMark(let stepNumber, let anchorName) = machine.phase, let screen = controller?.hud.screen,
+        guard case .coachMark(let stepNumber, _) = machine.phase, let screen = controller?.hud.screen,
               let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame, verifiedVisible: true)
         else {
-            if case .coachMark(let stepNumber, let anchorName) = machine.phase {
-                let reason = "waiting step=\(stepNumber) anchor=\(anchorName) screen=\(controller?.hud.screen != nil) hudAnchor=\(anchors.frames[Anchor.hud.rawValue] != nil) targetAnchor=\(anchors.frames[anchorName] != nil)"
-                if lastLoggedPlacement != reason {
-                    lastLoggedPlacement = reason
-                    Self.log.notice("tour \(reason, privacy: .public)")
-                }
-            } else {
-                lastLoggedPlacement = nil
-            }
             shrinkTimer.cancel()
             placedStackHeight = stackHeight
             placedStep = nil
@@ -411,11 +406,6 @@ final class HUDOnboarding {
                 return made
             }()
             pulsePanel.show(at: point, above: hud)
-        }
-        let shownLog = "shown step=\(stepNumber) anchor=\(anchorName) card=\(NSStringFromRect(coachMark.placement.frame)) pulse=\(targetPulse.map(NSStringFromPoint) ?? "none")"
-        if lastLoggedPlacement != shownLog {
-            lastLoggedPlacement = shownLog
-            Self.log.notice("tour \(shownLog, privacy: .public)")
         }
     }
 
@@ -581,8 +571,15 @@ struct HUDTourMachine: Equatable {
         var hasQuestion: Bool
         var hasRoomForOnboarding: Bool
         var canSwitchMode: Bool
-        var isPickingSource: Bool = false
-        var isPickingArea: Bool = false
+        var pickKind: SessionFlow.PickKind? = nil
+
+        var isPickingSource: Bool {
+            pickKind == .onScreen || pickKind == .picker
+        }
+
+        var isPickingArea: Bool {
+            pickKind == .area
+        }
     }
 
     /// Restoration work owed when the tour opened Record's source dropdown on the user's behalf.
@@ -774,10 +771,8 @@ struct HUDTourMachine: Equatable {
                         requestedMode = .record
                         effects.append(.dispatchSession(.toggleRecordingMode))
                         effects.append(.dispatchSession(.openSourceDropdown))
-                    } else if !snapshot.isPickingSource {
-                        sourceCleanup = .closePicker
-                        effects.append(.dispatchSession(.openSourceDropdown))
                     } else {
+                        sourceCleanup = .closePicker
                         effects.append(.dispatchSession(.openSourceDropdown))
                     }
                 case .draw where snapshot.mode != .draw:

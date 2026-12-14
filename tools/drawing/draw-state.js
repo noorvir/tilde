@@ -1,5 +1,5 @@
-// Canonical state for Draw mode. Every cross-module state machine lives here as an
-// explicit tagged object so hover editing, the hover pill, and pointer presses cannot drift.
+// Draw-layer state shared across draw-*.js (tool, hover-editing, hover pill, and press state).
+// Wireframe-specific mode and selection state lives in tools/drawing/wireframe/.
 
 export const drawState = {
   drawingTool: "arrow",

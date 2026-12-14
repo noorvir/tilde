@@ -5,7 +5,9 @@ import SwiftUI
 @MainActor
 final class AreaActionBarCallbacks {
     var onRecord: () -> Void = {}
-    var onSecondary: () -> Void = {}
+    var onCancel: () -> Void = {}
+    var onTogglePause: () -> Void = {}
+    var onStop: () -> Void = {}
     var onDragChanged: () -> Void = {}
     var onDragEnded: () -> Void = {}
     var isDragging: () -> Bool = { false }
@@ -121,7 +123,7 @@ struct AreaActionBar: View {
                     help: "Record selected area",
                     action: { callbacks.onRecord() }
                 )
-                PillTextButton(title: "Cancel", key: "esc", isDestructive: false, action: { callbacks.onSecondary() })
+                PillTextButton(title: "Cancel", key: "esc", isDestructive: false, action: { callbacks.onCancel() })
                     .help("Cancel area selection")
                     .accessibilityHint("Cancel area selection")
 
@@ -135,7 +137,7 @@ struct AreaActionBar: View {
                     reserveTitles: ["Pause", "Resume"],
                     isHighlighted: false,
                     help: isPaused ? "Resume recording" : "Pause recording",
-                    action: { callbacks.onRecord() }
+                    action: { callbacks.onTogglePause() }
                 )
                 .disabled(isBusy)
 
@@ -146,7 +148,7 @@ struct AreaActionBar: View {
                     reserveTitles: ["Stop"],
                     isHighlighted: true,
                     help: "Stop recording",
-                    action: { callbacks.onSecondary() }
+                    action: { callbacks.onStop() }
                 )
                 .disabled(isBusy)
             }

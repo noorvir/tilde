@@ -167,16 +167,3 @@ export function drawHitAt(x, y) {
   if (!api || drawState.editing || drawState.clickArrow || api.getAppState().editingTextElement) return null;
   return hitDrawAt(x, y, null, false);
 }
-
-// The Draw shape not taken yet under a point (full bounding box + 8px padding), for pointer
-// capture in no-tool mode so moving across an arrow's box toward its pill never passes through.
-export function shapeAt(x, y) {
-  return untakenDrawShapes().filter((element) => isInShapeBox(element, x, y, 8)).pop();
-}
-
-// Whether a point hits a currently selected or hovered Draw shape's bounding box or handles.
-export function isOnSelectedDrawShape(x, y) {
-  const selected = api?.getAppState().selectedElementIds ?? {};
-  const hoveredId = hoveredDrawId();
-  return untakenDrawShapes().some((element) => (selected[element.id] || element.id === hoveredId) && (isInShapeBox(element, x, y, 8) || isOnShapeHandles(element, x, y)));
-}

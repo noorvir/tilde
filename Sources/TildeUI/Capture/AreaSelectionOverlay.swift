@@ -5,14 +5,9 @@ import Carbon.HIToolbox
 /// a screen area. All windows belong to Tilde's process and are excluded from ScreenCaptureKit.
 @MainActor
 final class AreaSelectionController {
-    enum ClipPhase: Equatable {
-        case starting
-        case recording
-        case paused
-        case finishing
-    }
-
     enum Presentation: Equatable {
+        /// Overlay panels are closed.
+        case closed
         /// Explicit area-picking mode ("Select screen area"): full-screen drag creation across all
         /// displays while still letting the user move/resize any seeded selection.
         case selecting(ScreenArea?)
@@ -21,12 +16,16 @@ final class AreaSelectionController {
         /// through to apps behind.
         case adjustable(ScreenArea?)
         /// Click-through dimmed cutout while recording/paused with Pause/Resume + Stop pill.
-        case recording(ScreenArea, ClipPhase)
+        case recording(ScreenArea, AreaActionBar.Mode)
+
+        var isOpen: Bool {
+            self != .closed
+        }
 
         var isInteractive: Bool {
             switch self {
             case .selecting, .adjustable: true
-            case .recording: false
+            case .closed, .recording: false
             }
         }
 
@@ -46,7 +45,7 @@ final class AreaSelectionController {
     }
 
     private(set) var state = AreaSelectionState()
-    private(set) var presentation: Presentation = .adjustable(nil)
+    private(set) var presentation: Presentation = .closed
     private(set) var actionBarPlacement: ActionBarPlacement = .hidden
 
     private var panels: [AreaSelectionPanel] = []
@@ -74,35 +73,38 @@ final class AreaSelectionController {
     var hintDisplayID: () -> CGDirectDisplayID? = { nil }
 
     var isOpen: Bool {
-        !panels.isEmpty
+        presentation.isOpen
     }
 
     var isInteractive: Bool {
-        isOpen && presentation.isInteractive
+        presentation.isInteractive
     }
 
     /// Presents or updates the dimmed cutout overlay and floating action pill in place.
     func present(_ next: Presentation) {
-        let wasOpen = isOpen
-        let wasInteractive = presentation.isInteractive
-        let wasSelecting = presentation.allowsCreateAnywhere
+        if case .closed = next {
+            close()
+            return
+        }
+        let previous = presentation
         presentation = next
 
-        switch next {
-        case .selecting(let seed):
-            // Seed only when entering `.selecting`; later syncs must not overwrite a user's
-            // newly dragged replacement selection with the old committed source.
-            if !wasOpen || !wasSelecting {
-                state = AreaSelectionState(selection: seed.flatMap { ScreenArea.resolve($0) })
-            }
-        case .adjustable(let seed):
-            if !wasOpen || !wasInteractive || wasSelecting {
-                state = AreaSelectionState(selection: seed.flatMap { ScreenArea.resolve($0) })
-            } else if state.drag == nil, let seed, state.selection != seed {
+        switch (previous, next) {
+        case (.selecting, .selecting):
+            // Keep any in-progress replacement drag while staying in `.selecting`.
+            break
+        case (_, .selecting(let seed)):
+            state = AreaSelectionState(selection: seed.flatMap { ScreenArea.resolve($0) })
+        case (.adjustable, .adjustable(let seed)):
+            if state.drag == nil, let seed, state.selection != seed {
                 state.selection = ScreenArea.resolve(seed) ?? seed
             }
-        case .recording(let area, _):
+        case (_, .adjustable(let seed)):
+            state = AreaSelectionState(selection: seed.flatMap { ScreenArea.resolve($0) })
+        case (_, .recording(let area, _)):
             state = AreaSelectionState(selection: ScreenArea.resolve(area) ?? area)
+        case (_, .closed):
+            return
         }
 
         if panels.isEmpty {
@@ -117,19 +119,20 @@ final class AreaSelectionController {
         refreshPanels()
 
         if interactive {
-            if !wasOpen || !wasInteractive {
+            if !previous.isInteractive {
                 makeKey()
             }
         } else {
             NSCursor.arrow.set()
-            if wasInteractive {
+            if previous.isInteractive {
                 onRelinquishKey()
             }
         }
     }
 
     func close() {
-        let wasOpen = isOpen || actionBarPanel != nil
+        let wasOpen = presentation.isOpen || !panels.isEmpty || actionBarPanel != nil
+        presentation = .closed
         actionBarPanel?.close()
         actionBarPanel = nil
         actionBarPlacement = .hidden
@@ -138,7 +141,6 @@ final class AreaSelectionController {
         }
         panels = []
         state.drag = nil
-        state.draftRect = nil
         if wasOpen {
             NSCursor.arrow.set()
         }
@@ -291,20 +293,10 @@ final class AreaSelectionController {
         }
         if actionBarPanel == nil {
             let panel = AreaActionBarPanel()
-            panel.callbacks.onRecord = { [weak self] in
-                guard let self else { return }
-                switch self.presentation {
-                case .selecting, .adjustable: self.record()
-                case .recording: self.onTogglePause()
-                }
-            }
-            panel.callbacks.onSecondary = { [weak self] in
-                guard let self else { return }
-                switch self.presentation {
-                case .selecting, .adjustable: self.cancel()
-                case .recording: self.onStop()
-                }
-            }
+            panel.callbacks.onRecord = { [weak self] in self?.record() }
+            panel.callbacks.onCancel = { [weak self] in self?.cancel() }
+            panel.callbacks.onTogglePause = { [weak self] in self?.onTogglePause() }
+            panel.callbacks.onStop = { [weak self] in self?.onStop() }
             panel.callbacks.onDragChanged = { [weak self] in
                 self?.pillMoveChanged(to: NSEvent.mouseLocation.flipped)
             }
@@ -337,6 +329,9 @@ final class AreaSelectionController {
         let activeSelection: ScreenArea?
         let barMode: AreaActionBar.Mode
         switch presentation {
+        case .closed:
+            activeSelection = nil
+            barMode = .adjustable
         case .selecting, .adjustable:
             if case .moving = state.drag {
                 activeSelection = state.selection
@@ -344,14 +339,9 @@ final class AreaSelectionController {
                 activeSelection = state.canConfirm ? state.selection : nil
             }
             barMode = .adjustable
-        case .recording(let area, let phase):
+        case .recording(let area, let mode):
             activeSelection = state.selection ?? area
-            switch phase {
-            case .starting: barMode = .starting
-            case .recording: barMode = .recording
-            case .paused: barMode = .paused
-            case .finishing: barMode = .finishing
-            }
+            barMode = mode
         }
 
         guard let selection = activeSelection,

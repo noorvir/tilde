@@ -338,7 +338,11 @@ struct ScreenAreaTests {
             try? await Task.sleep(for: .seconds(10))
         }
         defer { stalled.cancel() }
-        controller.drawLifecycle.setMovingForTesting(stalled)
+        controller.drawLifecycle.setMovingForTesting(stalled, hasShapes: false)
+        let emptyMoveCount = controller.facts.notes
+        #expect(emptyMoveCount == 0)
+
+        controller.drawLifecycle.setMovingForTesting(stalled, hasShapes: true)
         let noteCount = controller.facts.notes
         let waiting = controller.hasWaitingDraftSave
         #expect(noteCount == 1)

@@ -270,13 +270,7 @@ extension AnnotationController {
         guard !isPickingArea, recording == .ready else {
             return
         }
-        let displays = activeDisplays()
-        lastDisplays = displays
-        ScreenArea.save(area, to: defaults, displays: displays)
-        defaults.set(true, forKey: ScreenArea.usesSavedKey)
-        if scope.source != .area(area) {
-            scope.set(.area(area))
-        }
+        commitSavedArea(area)
     }
 
     /// Starts recording the selected area from either area-picking or Record-ready mode.
@@ -285,6 +279,11 @@ extension AnnotationController {
             chooseAndRecord(area)
             return
         }
+        commitSavedArea(area)
+        dispatch(.record)
+    }
+
+    private func commitSavedArea(_ area: ScreenArea) {
         let displays = activeDisplays()
         lastDisplays = displays
         ScreenArea.save(area, to: defaults, displays: displays)
@@ -292,7 +291,6 @@ extension AnnotationController {
         if scope.source != .area(area) {
             scope.set(.area(area))
         }
-        dispatch(.record)
     }
 
     /// Leaves area mode cleanly without trapping the user in the dimmed overlay.
@@ -312,18 +310,23 @@ extension AnnotationController {
     }
 
     /// Display configuration changed: re-validate any selected recording area against active
-    /// displays, preserving display-local coordinates and keeping any active stream aligned.
+    /// displays, preserving display-local coordinates and updating an active stream only when
+    /// the area or its display frame actually moved.
     func screensChanged() {
         let previous = lastDisplays
         let displays = activeDisplays()
         lastDisplays = displays
         if case .area(let area) = scope.source {
             if let valid = ScreenArea.resolve(area, from: previous, to: displays) {
-                if valid != area {
+                let areaMoved = valid != area
+                if areaMoved {
                     scope.set(.area(valid))
                 }
                 if let display = displays.first(where: { $0.displayID == valid.displayID }) {
-                    clips.updateArea(valid, displayFrame: display.frame)
+                    let previousDisplay = previous.first(where: { $0.displayID == valid.displayID })
+                    if areaMoved || previousDisplay?.frame != display.frame {
+                        clips.updateArea(valid, displayFrame: display.frame)
+                    }
                 }
             } else {
                 scope.set(nil)

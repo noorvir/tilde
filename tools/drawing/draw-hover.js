@@ -90,6 +90,16 @@ export function exitDrawHover(sync = false, clearCommitted = false) {
   });
 }
 
+// Resets Draw's local hover, hover-pill, and optionally committed selection state without
+// rewriting Excalidraw's tool (for callers that immediately apply their own tool/scene update).
+export function resetDrawHoverState({ clearCommitted = true } = {}) {
+  const wasHoverEditing = isHoverEditingDraw();
+  hideDrawChip();
+  drawState.hover = { kind: "idle" };
+  if (clearCommitted) drawState.committedSelectedIds = {};
+  return wasHoverEditing;
+}
+
 export function clearDrawHover(clearCommitted = false) {
   hideDrawChip();
   exitDrawHover(false, clearCommitted);

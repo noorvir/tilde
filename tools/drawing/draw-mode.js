@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { cursorRing, isSelectMode, setMoveCursor, setSelectMode } from "./cursor.js";
 import { clearDrawChipOver, handleDrawChipPointer, hideDrawChip, isDrawChip, refreshDrawChip, scheduleDrawChipHide, selectedDrawShape } from "./draw-chip.js";
 import { hitDrawAt, isOnEditedShape } from "./draw-geometry.js";
-import { enterDrawHover, exitDrawHover, linearEditorFor, liveCommittedSelectedIds, lockNonDrawElements, restoreActiveDrawTool, syncDrawHover, unlockAllElements } from "./draw-hover.js";
+import { enterDrawHover, exitDrawHover, linearEditorFor, liveCommittedSelectedIds, lockNonDrawElements, resetDrawHoverState, restoreActiveDrawTool, syncDrawHover, unlockAllElements } from "./draw-hover.js";
 import { activeChipId, drawState, hoveredDrawId, isHoverEditingDraw, isNoToolDragging, isPressed } from "./draw-state.js";
 import { api, changeElements, isTextField, live, post, postPointer, taken } from "./scene.js";
 import { isHandle, selectGroup } from "./wireframe/chip.js";
@@ -25,10 +25,7 @@ let lastNudgeAt = 0;
 setEditableTaken((id) => Boolean(drawState.editing?.has(id)));
 
 onHistoryRestore(() => {
-  hideDrawChip();
-  const wasHoverEditing = isHoverEditingDraw();
-  drawState.hover = { kind: "idle" };
-  drawState.committedSelectedIds = {};
+  const wasHoverEditing = resetDrawHoverState({ clearCommitted: true });
   lastNudgeAt = 0;
   if (drawState.editing) {
     selectEdited();
@@ -63,9 +60,7 @@ export function setTool(type, kind) {
   cancelClickArrow();
   setSelectMode(false);
   drawState.press = { kind: "idle" };
-  hideDrawChip();
-  drawState.hover = { kind: "idle" };
-  drawState.committedSelectedIds = {};
+  resetDrawHoverState({ clearCommitted: true });
   if (!drawState.editing) unlockAllElements();
   if (type === "wireframe") {
     const wireframeKind = kind && kindNames[kind] ? kind : "card";
@@ -105,8 +100,7 @@ export function setNoTool() {
   setSelectMode(true);
   setWireframeTool(null);
   drawState.press = { kind: "idle" };
-  hideDrawChip();
-  drawState.hover = { kind: "idle" };
+  resetDrawHoverState({ clearCommitted: false });
   if (!drawState.editing) {
     lockNonDrawElements();
     api.setActiveTool({ type: "selection" });
@@ -121,9 +115,7 @@ export function setNoTool() {
 
 // Only these shapes can change, with the handles of the selection tool, and no shape can be drawn.
 export function editShapes(ids) {
-  hideDrawChip();
-  drawState.hover = { kind: "idle" };
-  drawState.committedSelectedIds = {};
+  resetDrawHoverState({ clearCommitted: true });
   drawState.editing = new Set(ids);
   changeElements(live().filter((element) => !drawState.editing.has(element.id)).map((element) => element.id), () => ({ locked: true }));
   api.setActiveTool({ type: "selection" });
@@ -133,9 +125,7 @@ export function editShapes(ids) {
 export function endEditing() {
   if (!drawState.editing) return;
   drawState.editing = null;
-  hideDrawChip();
-  drawState.hover = { kind: "idle" };
-  drawState.committedSelectedIds = {};
+  resetDrawHoverState({ clearCommitted: true });
   changeElements(live().map((element) => element.id), () => ({ locked: false }));
   api.updateScene({ appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
   setTool(drawState.drawingTool);
@@ -143,9 +133,7 @@ export function endEditing() {
 
 export function resetEditing() {
   drawState.editing = null;
-  hideDrawChip();
-  drawState.hover = { kind: "idle" };
-  drawState.committedSelectedIds = {};
+  resetDrawHoverState({ clearCommitted: true });
 }
 
 function selectEdited() {
@@ -366,8 +354,7 @@ export function blockPressWithNoTool(event) {
       if (event.button === 0) drawState.press = { kind: "noToolDrag" };
       if (event.shiftKey) {
         const committed = liveCommittedSelectedIds();
-        drawState.hover = { kind: "idle" };
-        hideDrawChip();
+        resetDrawHoverState({ clearCommitted: false });
         flushSync(() => {
           api.updateScene({ appState: { selectedElementIds: committed, selectedLinearElement: linearEditorFor(committed) }, captureUpdate: "NEVER" });
         });
@@ -378,9 +365,7 @@ export function blockPressWithNoTool(event) {
     }
     event.stopImmediatePropagation();
     event.preventDefault();
-    hideDrawChip();
-    drawState.hover = { kind: "idle" };
-    drawState.committedSelectedIds = {};
+    resetDrawHoverState({ clearCommitted: true });
     if (!isOverComponent) setMoveCursor("default");
     api.updateScene({ appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
     return;

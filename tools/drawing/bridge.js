@@ -46,7 +46,7 @@ function takeNewShapes() {
   finishEdits();
   setLastDrawnGroup(null);
   const elements = live().filter((element) => !taken.has(element.id));
-  if (!elements.length) return "";
+  if (!elements.length) return "[]";
   elements.forEach((element) => taken.add(element.id));
   // No outline in the note's pictures.
   clearDrawHover(true);

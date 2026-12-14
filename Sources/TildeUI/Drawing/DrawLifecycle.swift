@@ -8,6 +8,7 @@ final class DrawLifecycle {
     struct InFlight {
         let id: UUID
         let task: Task<Void, Never>
+        let hasShapes: Bool
         var backup: SessionRecord.Note?
     }
 
@@ -46,7 +47,7 @@ final class DrawLifecycle {
     private var liveGeneration = 0
 
     var pendingNoteCount: Int {
-        (keeping != nil ? 1 : 0) + (moving != nil ? 1 : 0)
+        (keeping?.hasShapes == true ? 1 : 0) + (moving?.hasShapes == true ? 1 : 0)
     }
 
     var hasPendingWork: Bool {
@@ -108,12 +109,15 @@ final class DrawLifecycle {
     // MARK: - In-flight keeping and moving
 
     func startKeeping(
+        hasShapes: Bool = true,
         initialBackup: SessionRecord.Note? = nil,
         onFinished: (@MainActor () -> Void)? = nil,
         operation: @escaping @MainActor (_ token: UUID, _ previous: Task<Void, Never>?) async -> Void
     ) {
         let token = UUID()
         let previous = keeping?.task
+        let carriedBackup = initialBackup ?? keeping?.backup
+        let carriedShapes = hasShapes || (keeping?.hasShapes == true)
         let task = Task { [weak self] in
             await operation(token, previous)
             guard let self, self.keeping?.id == token else {
@@ -122,7 +126,7 @@ final class DrawLifecycle {
             self.keeping = nil
             onFinished?()
         }
-        keeping = InFlight(id: token, task: task, backup: initialBackup)
+        keeping = InFlight(id: token, task: task, hasShapes: carriedShapes, backup: carriedBackup)
     }
 
     func setKeepingBackup(_ backup: SessionRecord.Note?, for token: UUID) {
@@ -137,6 +141,7 @@ final class DrawLifecycle {
     }
 
     func startMoving(
+        hasShapes: Bool = true,
         initialBackup: SessionRecord.Note? = nil,
         operation: @escaping @MainActor (_ token: UUID) async -> Void
     ) {
@@ -148,7 +153,7 @@ final class DrawLifecycle {
             }
             self.moving = nil
         }
-        moving = InFlight(id: token, task: task, backup: initialBackup)
+        moving = InFlight(id: token, task: task, hasShapes: hasShapes, backup: initialBackup)
     }
 
     func setMovingBackup(_ backup: SessionRecord.Note?, for token: UUID) {
@@ -187,12 +192,14 @@ final class DrawLifecycle {
 
     // MARK: - Reset
 
-    /// Invalidates every in-flight Draw capture, screen move, autosave, and edit handoff.
-    func reset(incrementingEpoch: Bool) {
+    /// Invalidates in-flight Draw captures, screen moves, edit handoffs, and optionally live autosave.
+    func reset(incrementingEpoch: Bool, clearLiveBackup: Bool = true) {
         if incrementingEpoch {
             epoch += 1
         }
-        _ = takeLiveBackup()
+        if clearLiveBackup {
+            _ = takeLiveBackup()
+        }
         cancelPendingEdit()
         keeping = nil
         moving = nil
@@ -203,12 +210,12 @@ final class DrawLifecycle {
         liveBackup = backup
     }
 
-    func setKeepingForTesting(_ task: Task<Void, Never>?, backup: SessionRecord.Note? = nil) {
-        keeping = task.map { InFlight(id: UUID(), task: $0, backup: backup) }
+    func setKeepingForTesting(_ task: Task<Void, Never>?, hasShapes: Bool = true, backup: SessionRecord.Note? = nil) {
+        keeping = task.map { InFlight(id: UUID(), task: $0, hasShapes: hasShapes, backup: backup) }
     }
 
-    func setMovingForTesting(_ task: Task<Void, Never>?, backup: SessionRecord.Note? = nil) {
-        moving = task.map { InFlight(id: UUID(), task: $0, backup: backup) }
+    func setMovingForTesting(_ task: Task<Void, Never>?, hasShapes: Bool = true, backup: SessionRecord.Note? = nil) {
+        moving = task.map { InFlight(id: UUID(), task: $0, hasShapes: hasShapes, backup: backup) }
     }
     #endif
 }

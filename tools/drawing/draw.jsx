@@ -33,7 +33,7 @@ import { escapePressed, focusChanged, swallowToolKey } from "./bridge.js";
 import { cursorRing, labelCursor, moveCursor } from "./cursor.js";
 import { drawChip, drawChipStyle } from "./draw-chip.js";
 import { drawSelection, selectionLayer } from "./draw-hover.js";
-import { blockPressWithNoTool, captureTextBeforeEdit, commitTextHistory, deleteKey, drawChipPointer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, nudgeKey, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
+import { blockPressWithNoTool, captureTextBeforeEdit, clearPointerPress, commitTextHistory, deleteKey, drawChipPointer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, nudgeKey, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
 import { chip, chipStyle, corners, grip, handleOutline, otherOutlines, selectionOutline, typeMenu } from "./wireframe/chip.js";
 import { labelField } from "./wireframe/labels.js";
 import { drawLook, lookLayer } from "./wireframe/look.js";
@@ -87,6 +87,8 @@ window.addEventListener("pointermove", pointerMoved, true);
 document.addEventListener("pointerleave", pointerLeft);
 window.addEventListener("pointerdown", pointerPressed, true);
 window.addEventListener("pointerup", pointerReleased, true);
+window.addEventListener("pointercancel", clearPointerPress, true);
+window.addEventListener("blur", clearPointerPress);
 // Last before Excalidraw, which takes the press between these two.
 window.addEventListener("pointerdown", hideShapesForText, true);
 window.addEventListener("pointerdown", showShapesAgain);

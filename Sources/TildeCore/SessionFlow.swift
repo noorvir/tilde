@@ -36,6 +36,11 @@ public struct SessionFlow: Equatable, Sendable {
         /// keys: no other app takes it, so the session never goes inactive there.
         public var inBrowser = false
 
+        /// Unfinished shapes or wireframe components currently on Draw's canvas.
+        public var hasCanvasWork: Bool {
+            shapes > 0 || hasWireframes
+        }
+
         public init(
             notes: Int = 0, commentHasText: Bool = false, commentIsOnDrawing: Bool = false,
             toolIsDown: Bool = false, hasWireframes: Bool = false
@@ -388,7 +393,7 @@ public struct SessionFlow: Equatable, Sendable {
         }
         switch open.activity {
         case .recording(.starting), .recording(.finishing): return false
-        default: return facts.notes > 0 || facts.shapes > 0 || facts.hasWireframes || holdsClip || open.panel == .comment
+        default: return facts.notes > 0 || facts.hasCanvasWork || holdsClip || open.panel == .comment
         }
     }
 
@@ -508,13 +513,17 @@ public struct SessionFlow: Equatable, Sendable {
         }
     }
 
+    private func hasCancelableWork(in open: Open) -> Bool {
+        facts.notes > 0 || open.holdsClip || (open.isDrawing && facts.hasCanvasWork)
+    }
+
     /// A question about something that is gone, such as a clip saved meanwhile, goes too.
     private func dropStaleQuestion(_ open: inout Open) {
         let isAboutSomething = switch open.question {
         case .discardRecording: open.clipInProgress
         case .discardComment: open.panel == .comment
         case .clearAll: facts.notes > 0
-        case .cancelSession: facts.notes > 0 || open.holdsClip || (open.isDrawing && (facts.hasWireframes || facts.shapes > 0))
+        case .cancelSession: hasCancelableWork(in: open)
         case .deleteNote: facts.notes > 0
         case .discardShapes: open.isDrawing && facts.shapes > 0 && !facts.hasWireframes
         case .restore, nil: true
@@ -656,7 +665,7 @@ public struct SessionFlow: Equatable, Sendable {
             if let ask = guardOpenComment(&open) {
                 return ask
             }
-            let hasWork = facts.notes > 0 || (open.isDrawing && (facts.shapes > 0 || facts.hasWireframes))
+            let hasWork = facts.notes > 0 || (open.isDrawing && facts.hasCanvasWork)
             let closes = finishDrawingAndPanel(&open)
             guard hasWork else {
                 return closes + [.restoreDrafts]
@@ -929,7 +938,7 @@ public struct SessionFlow: Equatable, Sendable {
             return ask
         }
         let closes = open.panel == .comment ? closePanel(&open) : []
-        guard facts.notes > 0 || open.holdsClip || (open.isDrawing && (facts.hasWireframes || facts.shapes > 0)) else {
+        guard hasCancelableWork(in: open) else {
             return closes + [.clearNotice, .cancelSession]
         }
         open.question = .cancelSession
@@ -1215,7 +1224,7 @@ public struct SessionFlow: Equatable, Sendable {
             open.activity = .recording(.finishing(operation: nextOperation(), then: .send))
             return effects + [.finishClip]
         }
-        guard facts.notes > 0 || facts.shapes > 0 || facts.hasWireframes else {
+        guard facts.notes > 0 || facts.hasCanvasWork else {
             return effects
         }
         effects += finishDrawingAndPanel(&open)

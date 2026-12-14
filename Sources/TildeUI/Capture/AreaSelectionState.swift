@@ -20,13 +20,13 @@ struct AreaSelectionState: Equatable, Sendable {
     }
 
     enum Drag: Equatable, Sendable {
-        case creating(displayID: CGDirectDisplayID, anchor: CGPoint)
+        case creating(displayID: CGDirectDisplayID, anchor: CGPoint, rect: CGRect, previousSelection: ScreenArea?)
         case moving(displayID: CGDirectDisplayID, startPoint: CGPoint, initialRect: CGRect)
         case resizing(displayID: CGDirectDisplayID, handle: Handle, startPoint: CGPoint, initialRect: CGRect)
 
         var displayID: CGDirectDisplayID {
             switch self {
-            case .creating(let displayID, _), .moving(let displayID, _, _), .resizing(let displayID, _, _, _):
+            case .creating(let displayID, _, _, _), .moving(let displayID, _, _), .resizing(let displayID, _, _, _):
                 displayID
             }
         }
@@ -36,9 +36,7 @@ struct AreaSelectionState: Equatable, Sendable {
     private static let edgeHitBand: CGFloat = 10
 
     var selection: ScreenArea?
-    var draftRect: DraftRect?
     var drag: Drag?
-    private var previousSelection: ScreenArea?
 
     init(selection: ScreenArea? = nil) {
         self.selection = selection
@@ -46,8 +44,8 @@ struct AreaSelectionState: Equatable, Sendable {
 
     /// The rect currently shown on screen: an in-progress create drag, or the active selection.
     var displayed: DraftRect? {
-        if let draftRect {
-            return draftRect
+        if case .creating(let displayID, _, let rect, _) = drag {
+            return DraftRect(displayID: displayID, rect: rect)
         }
         return selection.map { DraftRect(displayID: $0.displayID, rect: $0.rect) }
     }
@@ -122,11 +120,10 @@ struct AreaSelectionState: Equatable, Sendable {
             }
             drag = .moving(displayID: display.displayID, startPoint: clampedPoint, initialRect: rect)
         case .outside:
-            previousSelection = selection
+            let previous = selection
             selection = nil
             let anchor = CGPoint(x: clampedPoint.x.rounded(), y: clampedPoint.y.rounded())
-            draftRect = DraftRect(displayID: display.displayID, rect: CGRect(origin: anchor, size: .zero))
-            drag = .creating(displayID: display.displayID, anchor: anchor)
+            drag = .creating(displayID: display.displayID, anchor: anchor, rect: CGRect(origin: anchor, size: .zero), previousSelection: previous)
         }
     }
 
@@ -143,12 +140,17 @@ struct AreaSelectionState: Equatable, Sendable {
         let py = min(max(clampedPoint.y.rounded(), dMinY), dMaxY)
 
         switch drag {
-        case .creating(let displayID, let anchor):
+        case .creating(let displayID, let anchor, _, let previous):
             let x1 = min(anchor.x, px)
             let x2 = max(anchor.x, px)
             let y1 = min(anchor.y, py)
             let y2 = max(anchor.y, py)
-            draftRect = DraftRect(displayID: displayID, rect: CGRect(x: x1, y: y1, width: x2 - x1, height: y2 - y1))
+            self.drag = .creating(
+                displayID: displayID,
+                anchor: anchor,
+                rect: CGRect(x: x1, y: y1, width: x2 - x1, height: y2 - y1),
+                previousSelection: previous
+            )
 
         case .moving(let displayID, let startPoint, let initialRect):
             let dx = (clampedPoint.x - startPoint.x).rounded()
@@ -196,22 +198,17 @@ struct AreaSelectionState: Equatable, Sendable {
         guard let drag else {
             return
         }
-        defer {
-            self.drag = nil
-            draftRect = nil
-            previousSelection = nil
-        }
-        guard case .creating(let displayID, _) = drag else {
+        self.drag = nil
+        guard case .creating(let displayID, _, let rect, let previous) = drag else {
             return
         }
-        if let draft = draftRect,
-           draft.rect.width >= ScreenArea.minSize.width,
-           draft.rect.height >= ScreenArea.minSize.height,
-           let valid = ScreenArea.clamped(draft.rect, to: display.frame)
+        if rect.width >= ScreenArea.minSize.width,
+           rect.height >= ScreenArea.minSize.height,
+           let valid = ScreenArea.clamped(rect, to: display.frame)
         {
             selection = ScreenArea(displayID: displayID, rect: valid)
         } else {
-            selection = previousSelection
+            selection = previous
         }
     }
 
@@ -223,12 +220,10 @@ struct AreaSelectionState: Equatable, Sendable {
     /// Cancels any active drag and re-validates the selection across a display change, keeping
     /// display-local coordinates on the same display before clamping.
     mutating func revalidate(from previousDisplays: [DisplayBounds], to displays: [DisplayBounds]) {
-        if case .creating = drag {
-            selection = previousSelection
+        if case .creating(_, _, _, let previous) = drag {
+            selection = previous
         }
         drag = nil
-        draftRect = nil
-        previousSelection = nil
         selection = selection.flatMap { ScreenArea.resolve($0, from: previousDisplays, to: displays) }
     }
 

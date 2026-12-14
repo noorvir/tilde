@@ -13,6 +13,21 @@ final class DrawingPanel {
         let bounds: CGRect
     }
 
+    /// Outcome of taking untaken shapes from the active canvas; distinguishes an empty canvas
+    /// from an unavailable or failed WKWebView evaluation so saved notes are never deleted on error.
+    enum TakeResult {
+        case shapes(Drawing)
+        case empty
+        case unavailable
+
+        var drawing: Drawing? {
+            if case .shapes(let drawing) = self, !drawing.ids.isEmpty {
+                return drawing
+            }
+            return nil
+        }
+    }
+
     /// One for each screen frame drawn on.
     private var canvases: [DrawingCanvas] = []
     private var active: DrawingCanvas?
@@ -258,16 +273,19 @@ final class DrawingPanel {
         active.newShapes(done)
     }
 
-    func takeNewShapes(_ done: @escaping (Drawing?) -> Void) {
+    func takeNewShapes(_ done: @escaping (TakeResult) -> Void) {
         guard let active else {
-            done(nil)
+            done(.unavailable)
             return
         }
         active.takeNewShapes(done)
     }
 
-    func takeNewShapes() async -> Drawing? {
-        await active?.takeNewShapes()
+    func takeNewShapes() async -> TakeResult {
+        guard let active else {
+            return .unavailable
+        }
+        return await active.takeNewShapes()
     }
 
     /// Wherever they are: shapes can stay on the canvas of a screen that Draw has left.

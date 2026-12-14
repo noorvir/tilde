@@ -212,6 +212,8 @@ final class AreaSelectionView: NSView {
         }
 
         switch controller.presentation {
+        case .closed:
+            break
         case .selecting, .adjustable:
             let isValid = localRect.width >= ScreenArea.minSize.width && localRect.height >= ScreenArea.minSize.height
             if isValid {
