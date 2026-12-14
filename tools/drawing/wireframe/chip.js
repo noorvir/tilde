@@ -25,7 +25,7 @@ handleOutline.style.cssText = "position:fixed;pointer-events:none;z-index:9997;d
 export const chip = document.createElement("div");
 chip.id = "tilde-chip";
 chip.dataset.wireframeHandle = "";
-chip.style.cssText = "position:fixed;z-index:9999;display:none;align-items:center;gap:2px;height:22px;padding:0 4px 0 8px;border-radius:11px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;cursor:move;user-select:none;white-space:nowrap";
+chip.style.cssText = "position:fixed;z-index:9998;display:none;align-items:center;gap:2px;height:22px;padding:0 4px 0 8px;border-radius:11px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;cursor:move;user-select:none;white-space:nowrap";
 // A square on each corner, with the cursor of its diagonal. Over the grip: where the two meet on
 // a narrow component, the corners win.
 const cornerNames = ["nw", "ne", "sw", "se"];
@@ -71,8 +71,8 @@ otherOutlines.id = "tilde-outlines";
 export const chipStyle = document.createElement("style");
 chipStyle.textContent = `
 #tilde-chip::before { content: ""; position: absolute; left: -6px; right: -6px; }
-#tilde-chip[data-side="below"]::before { top: -8px; height: 8px; }
-#tilde-chip[data-side="above"]::before { bottom: -8px; height: 8px; }
+#tilde-chip[data-side="below"]::before { top: -4px; height: 4px; }
+#tilde-chip[data-side="above"]::before { bottom: -4px; height: 4px; }
 #tilde-chip [data-menu]:hover, #tilde-chip [data-action]:hover, #tilde-kinds [data-kind]:hover, #tilde-kinds [data-action]:hover { background: rgba(255,255,255,.16); }
 `;
 const gap = { below: 4, above: 4 };
