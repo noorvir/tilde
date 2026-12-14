@@ -137,7 +137,16 @@ extension AnnotationController {
         // Reset wireframe window-tracking and canvas interaction state on session end.
         editWireframeTask?.cancel()
         editWireframeTask = nil
+        drawSaveTime.cancel()
+        liveDrawGroup = nil
+        liveDrawToken = UUID()
+        keepingDrawToken = UUID()
+        keepingDraw = nil
+        movingDrawToken = UUID()
+        movingDraw = nil
         pendingDrawBackup = nil
+        movingDrawBackup = nil
+        pendingEditDraft = nil
         wireframe.reset()
         drawing.panel.endSession()
         commentBox.close()
@@ -196,6 +205,12 @@ extension AnnotationController {
             // Draw and Wireframe shapes finish capturing first so Send includes them.
             await keepingDraw?.value
             await movingDraw?.value
+            guard self.session?.id == session.id,
+                  case .sending(let activeOperation, _) = self.mode,
+                  activeOperation == operation
+            else {
+                return
+            }
             let notes = drafts
             guard !notes.isEmpty else {
                 log.error("nothing to send")
@@ -319,9 +334,13 @@ extension AnnotationController {
         pendingDrawBackup = nil
         movingDrawBackup = nil
         pendingEditDraft = nil
+        let hadShownNote = wireframe.shownNote != nil
         wireframe.shownNote = nil
         wireframe.hasLoadedShownNote = false
         drawing.panel.cancelPendingRestore()
+        if hadShownNote {
+            drawing.panel.discardNewShapes()
+        }
         saver.markRestored(record)
         if let session {
             drafts = SessionSaver.drafts(from: record, archive: archive, into: session.id)

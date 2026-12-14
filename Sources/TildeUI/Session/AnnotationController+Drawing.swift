@@ -118,11 +118,14 @@ extension AnnotationController {
         }
     }
 
-    /// Esc in Draw (with no wireframe components): discards untaken shapes and their crash draft.
+    /// Esc in Draw (with no wireframe components): discards untaken shapes and their crash draft,
+    /// cancelling any active Edit Drawing session without deleting the original saved note.
     func discardDrawnShapes() {
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
+        wireframe.shownNote = nil
+        wireframe.hasLoadedShownNote = false
         drawing.panel.cancelPendingRestore()
         drawing.panel.discardNewShapes()
         saver.save()
@@ -176,9 +179,15 @@ extension AnnotationController {
         }
         let sessionID = session?.id
         let epoch = draftsEpoch
+        let hasShapes = drawing.panel.hasGroup || drawing.panel.hasWireframes
         let replaces = wireframe.shownNote
+        let hadLoadedReplaces = wireframe.hasLoadedShownNote && !drawing.panel.hasPendingRestore
         wireframe.shownNote = nil
         wireframe.hasLoadedShownNote = false
+        drawing.panel.cancelPendingRestore()
+        if !hasShapes, let replaces, hadLoadedReplaces, drafts.contains(where: { $0.id == replaces }) {
+            removeDraft(replaces)
+        }
         drawSaveTime.cancel()
         let outgoingBackup = liveDrawGroup
         liveDrawGroup = nil

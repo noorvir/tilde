@@ -7,14 +7,23 @@ import { labelled, endLabel } from "./labels.js";
 
 export const wireframeHistory = { undo: [], redo: [] };
 let afterRestore = null;
+let isEditableTaken = () => false;
 
 export function onHistoryRestore(callback) {
   afterRestore = callback;
 }
 
+export function setEditableTaken(predicate) {
+  isEditableTaken = predicate;
+}
+
+function isHistoryElement(element) {
+  return !element.isDeleted && (!taken.has(element.id) || isEditableTaken(element.id));
+}
+
 function activeElements(scene) {
   return scene
-    .filter((element) => !element.isDeleted && !taken.has(element.id))
+    .filter(isHistoryElement)
     .map((element) => ({ ...element, locked: false }));
 }
 
@@ -50,8 +59,9 @@ function restoreScene(from, to) {
   if (!entry) return;
   const current = api.getSceneElementsIncludingDeleted();
   to.push({ elements: activeElements(current), dx: 0, dy: 0 });
-  // Keep shapes already taken by an earlier note untouched so undo never resurrects or drops them.
-  const kept = current.filter((element) => !element.isDeleted && taken.has(element.id));
+  // Keep shapes already taken by an earlier note untouched so undo never resurrects or drops them,
+  // while still allowing Undo/Redo for shapes actively being edited beside an open comment box.
+  const kept = current.filter((element) => !element.isDeleted && taken.has(element.id) && !isEditableTaken(element.id));
   api.updateScene({ elements: [...kept, ...applyOffset(entry)], appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
   afterRestore?.();
   showHandles();

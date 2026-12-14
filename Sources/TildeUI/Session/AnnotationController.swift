@@ -658,12 +658,16 @@ final class AnnotationController: ObservableObject {
         case .redoShape:
             drawing.panel.redoCanvas()
         case .openShapeComment:
+            let sessionID = session?.id
+            let epoch = draftsEpoch
             let previousDraw = keepingDraw
             let token = UUID()
             keepingDrawToken = token
             keepingDraw = Task {
                 await previousDraw?.value
-                await addDrawingNote()
+                if session?.id == sessionID, draftsEpoch == epoch, keepingDrawToken == token, isDrawing {
+                    await addDrawingNote()
+                }
                 if keepingDrawToken == token {
                     keepingDraw = nil
                 }
@@ -775,9 +779,13 @@ final class AnnotationController: ObservableObject {
             pendingDrawBackup = nil
             movingDrawBackup = nil
             pendingEditDraft = nil
+            let hadShownNote = wireframe.shownNote != nil
             wireframe.shownNote = nil
             wireframe.hasLoadedShownNote = false
             drawing.panel.cancelPendingRestore()
+            if hadShownNote {
+                drawing.panel.discardNewShapes()
+            }
             drafts.forEach(ClipRecorder.deleteVideo)
             drafts = []
         case .deleteAskedNote:

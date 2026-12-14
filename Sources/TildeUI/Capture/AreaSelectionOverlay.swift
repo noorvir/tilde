@@ -130,6 +130,7 @@ final class AreaSelectionController {
     }
 
     func close() {
+        let wasOpen = isOpen || actionBarPanel != nil
         actionBarPanel?.close()
         actionBarPanel = nil
         actionBarPlacement = .hidden
@@ -139,7 +140,9 @@ final class AreaSelectionController {
         panels = []
         state.drag = nil
         state.draftRect = nil
-        NSCursor.arrow.set()
+        if wasOpen {
+            NSCursor.arrow.set()
+        }
     }
 
     func makeKey() {

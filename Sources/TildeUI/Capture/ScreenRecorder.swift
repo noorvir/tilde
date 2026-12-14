@@ -133,16 +133,19 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             let tilde = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
             let kept = content.windows.filter { Int($0.windowID) == browserWindow }
             let displayFilter = SCContentFilter(display: shared, excludingApplications: tilde, exceptingWindows: kept)
+            let displayBounds = CGRect(origin: .zero, size: shared.frame.size)
             let geometry: (sourceRect: CGRect, width: Int, height: Int)?
             if let areaLocalRect {
+                let fitted = ScreenArea.clamped(areaLocalRect, to: displayBounds) ?? areaLocalRect
                 geometry = areaCaptureGeometry(
-                    area: areaLocalRect,
-                    displayFrame: CGRect(origin: .zero, size: shared.frame.size),
+                    area: fitted,
+                    displayFrame: displayBounds,
                     pointPixelScale: CGFloat(displayFilter.pointPixelScale)
                 )
             } else {
+                let fitted = ScreenArea.clamped(selection.rect, to: shared.frame) ?? selection.rect
                 geometry = areaCaptureGeometry(
-                    area: selection.rect,
+                    area: fitted,
                     displayFrame: shared.frame,
                     pointPixelScale: CGFloat(displayFilter.pointPixelScale)
                 )

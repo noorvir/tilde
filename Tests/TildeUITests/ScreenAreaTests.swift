@@ -524,4 +524,65 @@ struct ScreenAreaTests {
         #expect(activeScreen.contains(CGPoint(x: translatedBounds.minX, y: translatedBounds.minY)))
         #expect(activeScreen.contains(CGPoint(x: translatedBounds.maxX, y: translatedBounds.maxY)))
     }
+
+    @MainActor
+    @Test func discardDrawnShapesCancelsEditWithoutDeletingSavedNote() async throws {
+        let controller = try await Fixtures.controller()
+        let draft = Fixtures.drafts(1, withImages: false)[0]
+        var open = SessionFlow.Open()
+        open.isDrawing = true
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [draft], mode: .open(open))
+        controller.wireframe.shownNote = draft.id
+        controller.wireframe.hasLoadedShownNote = true
+
+        // Pressing Esc to discard canvas shapes cancels the edit without deleting the saved note on Done.
+        controller.discardDrawnShapes()
+        let clearedShown = controller.wireframe.shownNote == nil
+        let clearedLoaded = !controller.wireframe.hasLoadedShownNote
+        #expect(clearedShown)
+        #expect(clearedLoaded)
+
+        controller.dispatch(.finishDrawing)
+        let remaining = controller.drafts.count
+        #expect(remaining == 1)
+    }
+
+    @MainActor
+    @Test func stopAnnotatingClearsMovingDrawAndBackup() async throws {
+        let controller = try await Fixtures.controller()
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .open(SessionFlow.Open()))
+        let waiter = Task<Void, Never> { try? await Task.sleep(for: .seconds(5)) }
+        defer { waiter.cancel() }
+        controller.movingDraw = waiter
+        controller.movingDrawBackup = SessionRecord.Note(
+            id: UUID(), comment: "", target: .drawing(shapes: "{}"),
+            frame: CGRect(x: 10, y: 10, width: 100, height: 80), marker: CGPoint(x: 110, y: 10),
+            chip: "Drawing", anchor: nil, isUnfinished: true
+        )
+
+        controller.stopAnnotating()
+        let clearedTask = controller.movingDraw == nil
+        let clearedBackup = controller.movingDrawBackup == nil
+        #expect(clearedTask)
+        #expect(clearedBackup)
+    }
+
+    @MainActor
+    @Test func syncAreaOverlayClosesDuringSendingMode() async throws {
+        let controller = try await Fixtures.controller()
+        let display = try #require(DisplayBounds.active.first)
+        let area = ScreenArea(
+            displayID: display.displayID,
+            rect: CGRect(x: display.frame.minX + 40, y: display.frame.minY + 40, width: 240, height: 180)
+        )
+        let open = SessionFlow.Open(activity: .recording(.ready))
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .sending(operation: 1, returnTo: open))
+        controller.scope.set(.area(area))
+        controller.areaSelection.present(.adjustable(area))
+        defer { controller.areaSelection.close() }
+
+        controller.syncAreaOverlay()
+        let isClosed = !controller.areaSelection.isOpen
+        #expect(isClosed)
+    }
 }

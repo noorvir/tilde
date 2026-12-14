@@ -1644,6 +1644,32 @@ struct WireframeCanvasTests {
         #expect(afterUndo.first?["rect"]?.doubles == before)
     }
 
+    /// Undoing a move on a Draw shape while its comment box is open (`editShapes`) restores the
+    /// shape's prior position and posts `"edited"` so the native comment box follows it.
+    @Test func undoRestoresShapeEditedBesideOpenCommentAndPostsEdited() async throws {
+        try await page.draw("setTool('rectangle')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 200, y: 180), to: CGPoint(x: 340, y: 280))
+        let taken = try await page.takeShapes()
+        let id = try #require(taken.ids.first)
+        let initialRect = try #require(taken.shapes.first?["rect"]?.doubles)
+
+        try await page.draw("editShapes(['\(id)'])")
+        // Drag the border of the edited rectangle by (+60, +40).
+        try await page.drag(from: CGPoint(x: 200, y: 230), to: CGPoint(x: 260, y: 270))
+        let movedJSON = try #require(try await page.run("window.tildeDraw.shapesOf(['\(id)'])") as? String)
+        let movedShapes = try JSONDecoder().decode([JSONObject].self, from: Data(movedJSON.utf8))
+        let movedRect = try #require(movedShapes.first?["rect"]?.doubles)
+        #expect(movedRect[0] > initialRect[0] + 20)
+
+        let beforeMessages = page.messages.count
+        try await page.draw("undoCanvas()")
+        let restoredJSON = try #require(try await page.run("window.tildeDraw.shapesOf(['\(id)'])") as? String)
+        let restoredShapes = try JSONDecoder().decode([JSONObject].self, from: Data(restoredJSON.utf8))
+        #expect(restoredShapes.first?["rect"]?.doubles == initialRect)
+        #expect(page.messages.dropFirst(beforeMessages).contains("edited"))
+    }
+
     private func restore(_ shapes: String) async throws {
         try await start(tool: "card")
         try await page.draw("restoreWireframe({shapes: \(shapes), origin: [0, 0]})")

@@ -227,7 +227,7 @@ extension AnnotationController {
     /// click-through with Pause/Stop while recording, and hidden whenever preview/comment/question
     /// is open, the session is inactive, or another source/mode is active.
     func syncAreaOverlay() {
-        guard isOpen, !isInactive, !overlays.isEmpty, let open = flow.session,
+        guard isOpen, !isInactive, !overlays.isEmpty, case .open(let open) = flow.mode,
               open.panel == nil, open.question == nil
         else {
             areaSelection.close()

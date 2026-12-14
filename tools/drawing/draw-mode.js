@@ -6,7 +6,7 @@ import { cursorRing, isSelectMode, setMoveCursor, setSelectMode } from "./cursor
 import { api, taken, post, postPointer, live, changeElements, isTextField } from "./scene.js";
 import { isHandle, selectGroup, selection, trashIcon } from "./wireframe/chip.js";
 import { clamp, componentAt, kindNames } from "./wireframe/components.js";
-import { onHistoryRestore, record } from "./wireframe/history.js";
+import { onHistoryRestore, record, setEditableTaken } from "./wireframe/history.js";
 import { setLookSuspended } from "./wireframe/look.js";
 import { setWireframeTool, wireframeTool } from "./wireframe/mode.js";
 import { isOverComponent, isResent, wireframeReleased } from "./wireframe/pointer.js";
@@ -350,6 +350,8 @@ function syncDrawHover(x, y, target = null) {
   }
 }
 
+setEditableTaken((id) => Boolean(editing?.has(id)));
+
 onHistoryRestore(() => {
   hideDrawChip();
   hoveredDrawId = null;
@@ -357,6 +359,11 @@ onHistoryRestore(() => {
   const wasHoverEditing = hoverEditingDraw;
   hoverEditingDraw = false;
   committedSelectedIds = {};
+  if (editing) {
+    selectEdited();
+    post("edited");
+    return;
+  }
   if (isSelectMode) {
     lockNonDrawElements();
     if (!isOverComponent) setMoveCursor("default");
