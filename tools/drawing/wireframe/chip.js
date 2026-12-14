@@ -15,7 +15,7 @@ import { rowsOf, allBorders, kindNames, kindOrder, kindKeys, frameOf, clamp } fr
 import { descendantsOf } from "./groups.js";
 import { record } from "./history.js";
 import { labelled } from "./labels.js";
-import { paletteOf, setActiveTag, shownTagWidth, tagTop } from "./look.js";
+import { paletteOf, setActiveTag, shownTagWidth, tagHeight, tagTop } from "./look.js";
 import { isWireframeEditing } from "./mode.js";
 
 const menuStyle = "position:fixed;z-index:10000;display:none;flex-direction:column;padding:4px;border-radius:10px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;user-select:none";
@@ -74,12 +74,12 @@ otherOutlines.id = "tilde-outlines";
 // component, and its handles stay.
 export const chipStyle = document.createElement("style");
 chipStyle.textContent = `
-#tilde-chip::before { content: ""; position: absolute; left: 0; right: 0; }
-#tilde-chip[data-side="below"]::before { top: -6px; height: 6px; }
-#tilde-chip[data-side="above"]::before { bottom: -6px; height: 6px; }
-#tilde-chip [data-menu]:hover, #tilde-chip [data-action]:hover, #tilde-kinds [data-kind]:hover { background: rgba(255,255,255,.16); }
+#tilde-chip::before { content: ""; position: absolute; left: -6px; right: -6px; }
+#tilde-chip[data-side="below"]::before { top: -8px; height: 8px; }
+#tilde-chip[data-side="above"]::before { bottom: -8px; height: 8px; }
+#tilde-chip [data-menu]:hover, #tilde-chip [data-action]:hover, #tilde-kinds [data-kind]:hover, #tilde-kinds [data-action]:hover { background: rgba(255,255,255,.16); }
 `;
-const gap = { below: 6, above: 6 };
+const gap = { below: 4, above: 4 };
 
 // The component under the pointer, the component that a click selected (its handles show
 // while the pointer is not over another one), the other selected ones, and the chip's menu
@@ -123,28 +123,47 @@ function commentButton(hasComment) {
   return `<span data-menu="comment" role="button" aria-label="Comment" aria-expanded="${isOpen}" title="Comment" style="${chipButton};${background}margin-left:2px">${bubble}</span>`;
 }
 
-// − and + around a count of rows or columns.
-function stepper(name, value) {
-  const unit = name === "rows" ? "rows" : "cols";
-  return `<span data-action="${name}:-1" title="Fewer ${name}" style="${chipButton};margin-left:6px">−</span><span style="min-width:40px;text-align:center">${value} ${unit}</span><span data-action="${name}:1" title="More ${name}" style="${chipButton}">+</span>`;
+// − and + around a count of rows or columns inside the kind dropdown.
+function menuStepper(name, label, value) {
+  const stepBtn = "display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:5px;cursor:pointer;background:rgba(255,255,255,.1)";
+  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 8px">
+    <span style="opacity:.75">${label}</span>
+    <span style="display:inline-flex;align-items:center;gap:4px">
+      <span data-action="${name}:-1" title="Fewer ${name}" style="${stepBtn}">−</span>
+      <span style="min-width:18px;text-align:center;font-family:ui-monospace,Menlo,monospace">${value}</span>
+      <span data-action="${name}:1" title="More ${name}" style="${stepBtn}">+</span>
+    </span>
+  </div>`;
 }
 
-function fillToggle(isOn) {
+function menuFillToggle(isOn) {
   const square = `<svg width="12" height="12"><rect x="1" y="1" width="10" height="10" rx="2" fill="${isOn ? "#fff" : "none"}" stroke="#fff" stroke-width="1.5"/></svg>`;
-  return `<span data-action="filled" title="Filled or outline" style="${chipButton};gap:4px;margin-left:6px;padding:0 6px;background:rgba(255,255,255,.12)">${square}${isOn ? "Filled" : "Outline"}</span>`;
+  return `<span data-action="filled" title="Filled or outline" style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer">${square}<span>${isOn ? "Filled" : "Outline"}</span></span>`;
+}
+
+function kindOptions(frame) {
+  const data = frame.customData;
+  const kind = data.tildeWireframe;
+  const divider = `<span role="separator" style="height:1px;margin:4px 6px;background:rgba(255,255,255,.14)"></span>`;
+  if (kind === "table") {
+    const counts = rowsOf(kind, frame, data);
+    return divider + menuStepper("rows", "Rows", counts.rows) + menuStepper("columns", "Cols", counts.columns);
+  }
+  if (kind === "list") {
+    const counts = rowsOf(kind, frame, data);
+    return divider + menuStepper("rows", "Rows", counts.rows);
+  }
+  if (kind === "ellipse") {
+    return divider + menuFillToggle(data.filled);
+  }
+  return "";
 }
 
 function chipControls(frame) {
   const data = frame.customData;
   const kind = data.tildeWireframe;
   if (kind === "text") return commentButton(Boolean(data.comment));
-  let controls = bordersButton(data.borders ?? []) + commentButton(Boolean(data.comment));
-  if (kind === "table" || kind === "list") {
-    const counts = rowsOf(kind, frame, data);
-    controls += stepper("rows", counts.rows) + (kind === "table" ? stepper("columns", counts.columns) : "");
-  }
-  if (kind === "ellipse") controls += fillToggle(data.filled);
-  return controls;
+  return bordersButton(data.borders ?? []) + commentButton(Boolean(data.comment));
 }
 
 // All borders, then each side, each on or off.
@@ -266,7 +285,7 @@ export function showHandles() {
       const iconSlot = `<span style="display:flex;justify-content:center;width:18px">${icon}</span>`;
       const shortcut = kindKeys[value] ? `<span style="margin-left:auto;padding-left:14px;opacity:.5;font:600 10px ui-monospace,Menlo,monospace">${kindKeys[value]}</span>` : "";
       return `<span data-kind="${value}" style="${background}display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer">${iconSlot}${name}${shortcut}</span>`;
-    }).join("");
+    }).join("") + kindOptions(frame);
     if (lastTypeMenuHTML !== items) { lastTypeMenuHTML = items; typeMenu.innerHTML = items; }
     placeMenu(typeMenu, chip.querySelector("[data-menu=kinds]"));
   }
@@ -277,18 +296,26 @@ export function showHandles() {
   }
 }
 
-// The chip goes just above the component, right-aligned with its right edge, and never over
-// the label's tag; where it would leave the screen at the top, just below it. It stays on the
-// screen.
+// The chip sits flush on the same baseline as the label tag (4 pt above the component),
+// right-aligned with its right edge, and never covers the label tag. If there is no room above
+// or beside the tag without leaving the screen, it moves just below the component.
 function placeChip(frame) {
   if (!lastChipSize) { const rect = chip.getBoundingClientRect(); lastChipSize = { width: rect.width, height: rect.height }; }
   const { width, height } = lastChipSize;
+  const minLeftAfterTag = frame.x + shownTagWidth(frame) + 6;
   let side = "above";
-  const left = Math.max(frame.x + frame.width - width, frame.x + shownTagWidth(frame) + 4);
+  let left = Math.max(frame.x + frame.width - width, minLeftAfterTag);
   let top = frame.y - gap.above - height;
-  if (top < 0) {
-    side = "below";
-    top = frame.y + frame.height + gap.below;
+  if (top < 0 || left + width > window.innerWidth) {
+    if (top < 0) {
+      side = "below";
+      top = frame.y + frame.height + gap.below;
+    } else if (window.innerWidth - width < minLeftAfterTag) {
+      // Near the right edge where clamping left would cover the tag: drop below instead.
+      side = "below";
+      top = frame.y + frame.height + gap.below;
+      left = frame.x + frame.width - width;
+    }
   }
   chip.dataset.side = side;
   Object.assign(chip.style, {
@@ -304,7 +331,7 @@ function placeGrip(frame) {
   grip.style.background = paletteOf(frame.customData.tildeWireframe).main;
   let left = frame.x + frame.width / 2 - gripSize.width / 2;
   let top = frame.y - 2;
-  const tag = { left: frame.x, right: frame.x + shownTagWidth(frame), top: tagTop(frame), bottom: tagTop(frame) + 15 };
+  const tag = { left: frame.x, right: frame.x + shownTagWidth(frame), top: tagTop(frame), bottom: tagTop(frame) + tagHeight };
   const isOverTag = (x, y) => x < tag.right && x + gripSize.width > tag.left && y < tag.bottom && y + gripSize.height > tag.top;
   if (isOverTag(left, top)) {
     const afterTag = tag.right + 4;

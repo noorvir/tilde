@@ -6,14 +6,14 @@ import { api } from "../scene.js";
 import { hideHandles } from "./chip.js";
 import { frameOf, rebuild } from "./components.js";
 import { record } from "./history.js";
-import { paletteOf, tagTop, tagWidth, textCentre, textHeight, textWidth } from "./look.js";
+import { paletteOf, tagHeight, tagTop, tagWidth, textCentre, textHeight, textWidth } from "./look.js";
 
 export const labelField = document.createElement("input");
 labelField.id = "tilde-label";
-labelField.style.cssText = "position:fixed;z-index:10000;box-sizing:border-box;margin:0;border:0;border-radius:0;display:none";
+labelField.style.cssText = "position:fixed;z-index:10000;box-sizing:border-box;margin:0;border:0;border-radius:6px;display:none";
 const fieldStyles = {
-  label: { height: "15px", padding: "0 5px", color: "#fff", caretColor: "#fff", font: "11px ui-monospace,Menlo,monospace" },
-  text: { height: `${textHeight + 2}px`, padding: "0 4px", color: "", caretColor: "", font: "13px -apple-system,system-ui,sans-serif" },
+  label: { height: `${tagHeight}px`, padding: "0 6px", borderRadius: "6px", color: "#fff", caretColor: "#fff", font: "11px ui-monospace,Menlo,monospace" },
+  text: { height: `${textHeight + 2}px`, padding: "0 4px", borderRadius: "2px", color: "", caretColor: "", font: "13px -apple-system,system-ui,sans-serif" },
 };
 export const labelStyle = document.createElement("style");
 labelStyle.textContent = "#tilde-label[data-key=label]::placeholder { color: rgba(255,255,255,.7); } [data-kind]:hover, [data-action]:hover { background: rgba(255,255,255,.14); }";

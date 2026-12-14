@@ -28,6 +28,14 @@ export let adjusting = null;
 // The pointer is over a component that moves, or over a tag: a press there draws nothing.
 export let isOverComponent = false;
 let lastMoveCursor = "";
+let hoverHideTimer = null;
+
+function cancelHoverHide() {
+  if (hoverHideTimer) {
+    clearTimeout(hoverHideTimer);
+    hoverHideTimer = null;
+  }
+}
 
 // ⌘ or ⌃ with a click: the click adds to the selection.
 const addsToSelection = (event) => event.metaKey || event.ctrlKey;
@@ -51,6 +59,7 @@ export function pointerCameBack(x, y) {
 
 // The mode ended: no move is under way.
 export function stopAdjusting() {
+  cancelHoverHide();
   adjusting = null;
 }
 
@@ -64,6 +73,7 @@ export function takesPointer(x, y) {
 // The pointer went through to the app behind, which gets its moves meanwhile: as over empty
 // space here, no component is under it, and a press there ends the selection.
 export function pointerWentThrough(isPress) {
+  cancelHoverHide();
   isOverComponent = false;
   lastPointer = null;
   if (isPress) selectGroup(null);
@@ -279,6 +289,7 @@ function editWireframe(event) {
       return true;
     }
     if (event.type === "pointerdown") {
+      cancelHoverHide();
       const component = movableAt(event);
       if (component) {
         event.stopImmediatePropagation();
@@ -293,8 +304,20 @@ function editWireframe(event) {
       const prevMenu = selection.menu;
       // Over a tag is over its component.
       const group = (componentAt(event.clientX, event.clientY) ?? tagged)?.groupIds[0] ?? null;
-      if (group !== selection.hovered) selection.menu = null;
-      selection.hovered = group;
+      if (group) {
+        cancelHoverHide();
+        if (group !== selection.hovered) selection.menu = null;
+        selection.hovered = group;
+      } else if (selection.hovered && !selection.menu && !hoverHideTimer) {
+        // Short grace window so moving diagonally from the component to the chip keeps it visible.
+        hoverHideTimer = setTimeout(() => {
+          hoverHideTimer = null;
+          if (!selection.menu) {
+            selection.hovered = null;
+            showHandles();
+          }
+        }, 220);
+      }
       const isMovable = (Boolean(movableAt(event)) || Boolean(texted)) && !labelled;
       isOverComponent = isMovable || (Boolean(tagged) && !labelled);
       let cursor = isSelectMode ? "default" : "";
@@ -302,10 +325,11 @@ function editWireframe(event) {
       if (tagged && !labelled) cursor = "text";
       const nextCursorRule = cursor ? `canvas { cursor: ${cursor} !important; }` : "";
       if (lastMoveCursor !== nextCursorRule) { lastMoveCursor = nextCursorRule; moveCursor.textContent = nextCursorRule; }
-      if (group !== prevHovered || selection.menu !== prevMenu) showHandles();
+      if (selection.hovered !== prevHovered || selection.menu !== prevMenu) showHandles();
     }
     return false;
   }
+  cancelHoverHide();
   event.stopImmediatePropagation();
   event.preventDefault();
   cursorRing.style.display = "none";

@@ -43,8 +43,10 @@ export function setLookSuspended(value) {
   suspended = value;
 }
 
+export const tagHeight = 22;
+
 export function tagTop({ y }) {
-  return y >= 17 ? y - 17 : y + 2;
+  return y >= tagHeight + 4 ? y - tagHeight - 4 : y + 4;
 }
 
 export function tagWidth(text) {
@@ -78,7 +80,7 @@ export function shownTagWidth(frame) {
 export function tagAt(x, y) {
   return live().filter((element) => isComponent(element) && !taken.has(element.id) && element.customData.typing !== "label").reverse().find((frame) => {
     const top = tagTop(frame);
-    return x >= frame.x && x <= frame.x + shownTagWidth(frame) && y >= top && y <= top + 15;
+    return x >= frame.x && x <= frame.x + shownTagWidth(frame) && y >= top && y <= top + tagHeight;
   });
 }
 
@@ -314,14 +316,14 @@ function componentNodes({ kind, rect: { x, y, width, height }, data, tag }, isNe
   if (data.typing !== "label" && tag.isShown) {
     const labelTop = tagTop({ y });
     const color = tag.isPlaceholder ? "rgba(255,255,255,.7)" : "#FFFFFF";
-    add("rect", { x, y: labelTop, width: widthOf(tag), height: 15, fill: tag.isActive ? dark : main });
+    add("rect", { x, y: labelTop, width: widthOf(tag), height: tagHeight, rx: 6, ry: 6, fill: tag.isActive ? dark : main });
     if (tag.text) {
-      const text = add("text", { x: x + 5, y: labelTop + 11, "font-size": 11, fill: color, "font-family": "ui-monospace,Menlo,monospace" });
+      const text = add("text", { x: x + 6, y: labelTop + 15, "font-size": 11, fill: color, "font-family": "ui-monospace,Menlo,monospace" });
       text.textContent = tag.text;
     }
     if (tag.isGrouped) {
       const left = x + tagWidth(tag.text) - 2;
-      add("path", { "data-group-mark": "", d: `M${left + 0.5} ${labelTop + 3.5}h6v6h-6zM${left + 3.5} ${labelTop + 6.5}h6v6h-6z`, fill: "none", stroke: color, "stroke-width": 1 });
+      add("path", { "data-group-mark": "", d: `M${left + 0.5} ${labelTop + 7}h6v6h-6zM${left + 3.5} ${labelTop + 10}h6v6h-6z`, fill: "none", stroke: color, "stroke-width": 1 });
     }
   }
   return { under, top };
