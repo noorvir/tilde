@@ -5,9 +5,9 @@
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import { isSelectMode, moveCursor } from "../cursor.js";
 import { api, taken, live, isTextField, post } from "../scene.js";
-import { selection, setKindIcons, deleteComponent, selectGroup, hideHandles } from "./chip.js";
-import { kindNames, wireframeElements } from "./components.js";
-import { clearHistory, undoWireframe, redoWireframe } from "./history.js";
+import { selection, setKindIcons, deleteComponent, selectGroup, showHandles, hideHandles, kindKeys } from "./chip.js";
+import { kindNames, wireframeElements, frameOf, changedKind, rebuild } from "./components.js";
+import { clearHistory, record, undoWireframe, redoWireframe } from "./history.js";
 import { commented, closeComment } from "./comment.js";
 import { labelled, endLabel } from "./labels.js";
 import { stopAdjusting } from "./pointer.js";
@@ -17,6 +17,13 @@ import { windowOutline, setWireframeWindow } from "./window.js";
 // Active wireframe kind being drawn ("card" when the Wireframe tool is chosen), or null when
 // another Draw tool or no tool is active.
 export let wireframeTool = null;
+let lastDrawnGroup = null;
+
+export function setLastDrawnGroup(group) {
+  lastDrawnGroup = group;
+}
+
+const shortcutToKind = Object.fromEntries(Object.entries(kindKeys).map(([kind, letter]) => [letter.toLowerCase(), kind]));
 
 export function setWireframeTool(kind) {
   wireframeTool = kind;
@@ -47,6 +54,7 @@ export function isWireframeEditing() {
 
 export function resetWireframeSession() {
   wireframeTool = null;
+  lastDrawnGroup = null;
   stopAdjusting();
   if (commented) closeComment(true);
   selectGroup(null);
@@ -128,7 +136,9 @@ export function finishEdits() {
   windowOutline.style.display = "none";
 }
 
-// ⌘Z / ⇧⌘Z undo and redo the unified scene; Delete removes a hovered or selected wireframe component.
+// ⌘Z / ⇧⌘Z undo and redo the unified scene; Delete removes a hovered or selected wireframe
+// component; single-letter shortcuts (S, C, O, B, G, L, D) switch the hovered, selected, or
+// last-drawn wireframe component's kind.
 export function keyPressed(event) {
   if (isTextField(event.target)) return;
   const isUndo = event.metaKey && event.key.toLowerCase() === "z";
@@ -139,10 +149,27 @@ export function keyPressed(event) {
     else undoWireframe();
     return;
   }
-  const target = isWireframeEditing() ? (selection.hovered ?? selection.selected) : null;
+  if (!isWireframeEditing()) return;
+  const target = selection.hovered ?? selection.selected;
   const isDelete = (event.key === "Backspace" || event.key === "Delete") && target;
-  if (!isDelete) return;
+  if (isDelete) {
+    event.stopPropagation();
+    event.preventDefault();
+    deleteComponent(target);
+    return;
+  }
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const kind = shortcutToKind[event.key.toLowerCase()];
+  if (!kind) return;
+  const group = target ?? lastDrawnGroup;
+  const frame = group ? frameOf(group) : null;
+  if (!frame || frame.customData.tildeWireframe === "text" || taken.has(frame.id)) return;
   event.stopPropagation();
   event.preventDefault();
-  deleteComponent(target);
+  if (frame.customData.tildeWireframe !== kind) {
+    record();
+    rebuild(group, frame, changedKind(frame, kind));
+    selection.menu = null;
+    showHandles();
+  }
 }

@@ -975,10 +975,17 @@ struct WireframeCanvasTests {
 
     // MARK: - The chip
 
-    /// The chip's name opens the kinds; a kind changes the component and keeps its place, its
-    /// label, its text and its borders.
+    /// The chip's inline icon strip changes the kind in one click without a dropdown, and single-
+    /// letter shortcuts (S, C, O, B, G, L, D) switch the hovered or last-drawn component's kind
+    /// while keeping its place, label, text, and borders.
     @Test func theChipChangesTheKind() async throws {
         try await drawComponent("card")
+        // Right after drawing, letter shortcuts switch the last-drawn component directly.
+        #expect(try await page.press("b"))
+        #expect(try await page.shapes().map(\.type) == ["button"])
+        #expect(try await page.press("c"))
+        #expect(try await page.shapes().map(\.type) == ["card"])
+
         try await page.click(tag)
         try await page.typeLabel("Plans")
         try await page.press("Enter")
@@ -986,10 +993,8 @@ struct WireframeCanvasTests {
         try await page.typeLabel("Compare")
         try await page.press("Enter")
         try await page.hover(inside)
-        #expect(try await !page.shows("[data-kind=\"table\"]"))
-
-        try await page.click(on: Self.chip)
         #expect(try await page.shows("[data-kind=\"table\"]"))
+
         try await page.click(on: "[data-kind=\"table\"]")
         let changed = try await page.shapes()
         #expect(changed.map(\.type) == ["table"])
@@ -997,7 +1002,12 @@ struct WireframeCanvasTests {
         #expect(changed.map(\.text) == ["Compare"])
         #expect(changed.map(\.rect) == [[200, 150, 240, 120]])
         #expect(changed.map(\.borders) == [allBorders])
-        #expect(try await !page.shows("[data-kind=\"table\"]"))
+
+        // Letter shortcuts also switch a hovered component's kind (and Undo reverts it).
+        for (letter, expected) in [("s", "section"), ("l", "list"), ("d", "dropdown"), ("o", "ellipse"), ("g", "table")] {
+            #expect(try await page.press(letter))
+            #expect(try await page.shapes().map(\.type) == [expected], "\(letter)")
+        }
     }
 
     /// The chip's controls set the borders, the rows and columns of a table, and the fill of an
@@ -1091,16 +1101,16 @@ struct WireframeCanvasTests {
 
     // MARK: - Esc
 
-    /// Esc steps back one level at a time: the kinds, then the selection; only with nothing
-    /// selected does it reach Tilde, which puts the tool down.
+    /// Esc steps back one level at a time: the borders menu, then the selection; only with
+    /// nothing selected does it reach Tilde, which puts the tool down.
     @Test func escStepsBackBeforeItReachesTilde() async throws {
         try await drawComponent("card")
         try await page.click(inside)
-        try await page.click(on: Self.chip)
-        #expect(try await page.shows("[data-kind=\"card\"]"))
+        try await page.click(on: Self.bordersButton)
+        #expect(try await page.shows("#tilde-borders"))
 
         #expect(try await page.press("Escape"))
-        #expect(try await !page.shows("[data-kind=\"card\"]"))
+        #expect(try await !page.shows("#tilde-borders"))
         #expect(!page.messages.contains("escape"))
 
         #expect(try await page.press("Escape"))

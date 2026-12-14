@@ -11,14 +11,14 @@
 import { moveCursor, cursorRing, isSelectMode } from "../cursor.js";
 import { editing, isPressed } from "../draw-mode.js";
 import { api, postPointer, live } from "../scene.js";
-import { typeMenu, bordersMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles, toggleMenu } from "./chip.js";
+import { bordersMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles, toggleMenu } from "./chip.js";
 import { kindNames, newData, changedKind, changedData, wireframeElements, frameOf, componentAt, rebuild } from "./components.js";
 import { commentBox, commented, openComment, closeComment } from "./comment.js";
 import { copiesOf, descendantsOf, newKey, outerOf, setKey } from "./groups.js";
 import { record } from "./history.js";
 import { labelField, labelled, editLabel, editText, endLabel, isDoubleClick } from "./labels.js";
 import { tagAt, textAt, textBox, textHeight } from "./look.js";
-import { isWireframeEditing, wireframeTool } from "./mode.js";
+import { isWireframeEditing, setLastDrawnGroup, wireframeTool } from "./mode.js";
 import { snapLines, nearest, nearestOf, hideGuides, showGuides } from "./snap.js";
 
 // The press that may draw a component: the elements before it, its place, its time and the tool
@@ -102,7 +102,9 @@ function finishWireframeShape(press) {
   const parent = outer && (outer.customData.key ?? newKey());
   const data = parent ? { ...newData(press.tool), parent } : newData(press.tool);
   record(rest);
-  api.updateScene({ elements: [...rest, ...wireframeElements(press.tool, box, data)], appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+  const createdElements = wireframeElements(press.tool, box, data);
+  api.updateScene({ elements: [...rest, ...createdElements], appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+  setLastDrawnGroup(createdElements[0]?.groupIds[0] ?? null);
   if (outer) setKey(outer, parent);
 }
 
@@ -237,22 +239,27 @@ function editWireframe(event) {
     event.preventDefault();
     if (event.type === "pointermove") adjust(event);
     if (event.type === "pointerup") {
-      const { from, moved, menuBefore, pressedAt, adds } = adjusting;
+      const { from, moved, pressedAt, adds, kind: pickedKind } = adjusting;
       const frame = frameOf(adjusting.group);
       adjusting = null;
       hideGuides();
-      // A click on a component or its text selects it; a double-click, or the Text tool's
-      // click, types its text.
+      // A click on a component or its text selects it; a double-click types its text.
       if (!moved && frame && adds && (from === "body" || from === "text")) {
         toggleSelected(frame.groupIds[0]);
       } else if (!moved && frame && (from === "body" || from === "text")) {
         selectGroup(frame.groupIds[0]);
         if (isDoubleClick(frame.groupIds[0], pressedAt)) editText(frame);
       }
-      // A click on the grip selects the component, as one on it does.
-      if (!moved && frame && from === "grip") selectGroup(frame.groupIds[0]);
-      // A click on the chip's name opens the kinds, or closes them. A free text has none.
-      if (!moved && frame && from === "chip" && kindNames[frame.customData.tildeWireframe]) selection.menu = menuBefore === "kinds" ? null : "kinds";
+      // A click on a kind icon switches the kind; dragging from anywhere on the chip moves it.
+      if (!moved && frame && from === "kind" && pickedKind) {
+        if (frame.customData.tildeWireframe !== pickedKind) {
+          record();
+          rebuild(frame.groupIds[0], frame, changedKind(frame, pickedKind));
+        }
+        selection.menu = null;
+      }
+      // A click on the grip or chip handle selects the component.
+      if (!moved && frame && (from === "grip" || from === "chip")) selectGroup(frame.groupIds[0]);
       showHandles();
     }
     return true;
@@ -347,13 +354,11 @@ function editWireframe(event) {
   }
   const kind = event.target.closest("[data-kind]")?.dataset.kind;
   if (kind) {
-    record();
-    rebuild(group, frame, changedKind(frame, kind));
-    selection.menu = null;
-    showHandles();
+    startAdjusting(event, frame, "move", "kind");
+    adjusting.kind = kind;
     return true;
   }
-  if (typeMenu.contains(event.target) || bordersMenu.contains(event.target)) return true;
+  if (bordersMenu.contains(event.target)) return true;
   const corner = event.target.closest("[data-corner]")?.dataset.corner;
   if (corner) {
     startAdjusting(event, frame, "resize", "corner", corner);
