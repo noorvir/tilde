@@ -1418,7 +1418,8 @@ struct WireframeCanvasTests {
     /// Clicking inside a wireframe ellipse's bounding-box corner (outside the ellipse curve) hits a
     /// wireframe card behind it instead of the ellipse.
     @Test func ellipseCornerHitsUnderlyingCard() async throws {
-        try await drawComponent("card", from: CGPoint(x: 100, y: 100), to: CGPoint(x: 420, y: 420))
+        // Card overlaps the ellipse's top-left corner without enclosing it (so they are not parent/child).
+        try await drawComponent("card", from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 300))
         try await drawComponent("ellipse", from: CGPoint(x: 160, y: 160), to: CGPoint(x: 360, y: 360))
         try await putToolDown()
 
