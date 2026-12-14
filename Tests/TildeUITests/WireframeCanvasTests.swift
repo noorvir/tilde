@@ -1524,6 +1524,63 @@ struct WireframeCanvasTests {
         #expect(drawn[1].rect == [220, 180, 140, 80])
     }
 
+    /// Restoring and re-describing Draw `diamond` and `line` shapes preserves them cleanly.
+    @Test func diamondAndLineRoundTripThroughRestoreWireframe() async throws {
+        try await restore("[{type: 'diamond', rect: [150, 150, 120, 80], color: '#FF3B30'}, {type: 'line', points: [[150, 280], [270, 320]], color: '#FF3B30'}]")
+        let shapes = try await page.rawShapes()
+        #expect(shapes.map { $0["type"]?.stringValue } == ["diamond", "line"])
+        #expect(shapes[0]["rect"]?.doubles == [150, 150, 120, 80])
+        #expect(shapes[1]["points"]?.arrayValue?.count == 2)
+    }
+
+    /// Editing an existing Draw text element in no-tool mode keeps `takesPointer` true while the
+    /// editor is open, and clearing the text to empty records an undo entry so Cmd-Z restores it.
+    @Test func editingExistingDrawTextToEmptyTakesPointerAndIsUndoable() async throws {
+        try await restore("[{type: 'text', rect: [220, 200, 100, 28], text: 'Title', color: '#FF3B30', fontSize: 20}]")
+        try await putToolDown()
+
+        try await page.doubleClick(CGPoint(x: 260, y: 214))
+        try await page.settle()
+        #expect(try await page.shows(".excalidraw-wysiwyg"))
+        // While editing Draw text in no-tool mode, pointer events stay on the canvas.
+        #expect(try await page.takesPointer(CGPoint(x: 260, y: 214)))
+
+        try await page.run("""
+            (() => {
+              const field = document.querySelector('.excalidraw-wysiwyg');
+              field.focus();
+              field.value = '';
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+              field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+              field.dispatchEvent(new FocusEvent('blur'));
+              field.blur();
+              return 0;
+            })()
+        """)
+        try await page.settle()
+        try await page.settle()
+        #expect(try await page.rawShapes().isEmpty)
+
+        try await page.draw("undoCanvas()")
+        let restored = try await page.rawShapes()
+        #expect(restored.map { $0["text"]?.stringValue } == ["Title"])
+    }
+
+    /// A newer unrelated card stacks above an earlier nested child rather than losing to global
+    /// nesting depth sorting.
+    @Test func newerUnrelatedCardStacksAboveEarlierNestedChild() async throws {
+        try await drawComponent("section", from: CGPoint(x: 100, y: 100), to: CGPoint(x: 400, y: 300))
+        try await drawComponent("button", from: CGPoint(x: 150, y: 150), to: CGPoint(x: 260, y: 210))
+        try await drawComponent("card", from: CGPoint(x: 180, y: 130), to: CGPoint(x: 460, y: 260))
+        try await putToolDown()
+
+        // (220, 180) overlaps both the earlier nested child button and the newer unrelated card.
+        try await page.hover(CGPoint(x: 220, y: 180))
+        try await page.press("Delete")
+
+        #expect(try await page.shapes().map(\.type) == ["section", "button"])
+    }
+
     private func restore(_ shapes: String) async throws {
         try await start(tool: "card")
         try await page.draw("restoreWireframe({shapes: \(shapes), origin: [0, 0]})")

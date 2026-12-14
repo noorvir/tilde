@@ -98,6 +98,7 @@ extension AnnotationController {
         holdsKeyboard = false
         drafts = []
         layouts = [:]
+        pendingEditDraft = nil
         scope.reset()
         browserOffer.reset()
 
@@ -310,6 +311,7 @@ extension AnnotationController {
         movingDrawToken = UUID()
         movingDraw = nil
         pendingDrawBackup = nil
+        pendingEditDraft = nil
         saver.markRestored(record)
         if let session {
             drafts = SessionSaver.drafts(from: record, archive: archive, into: session.id)

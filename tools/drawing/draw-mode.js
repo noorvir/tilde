@@ -564,7 +564,7 @@ export function deselect() {
 // selection tool so they can be selected, moved and resized; presses on empty space are blocked
 // from starting a marquee box and clear Draw's selection.
 export function blockPressWithNoTool(event) {
-  if (!isSelectMode || editing) return;
+  if (!isSelectMode || editing || isTextField(event.target)) return;
   if (noToolDragging) {
     if (event.type === "pointerup") noToolDragging = false;
     return;
@@ -869,11 +869,15 @@ export function commitTextHistory(event) {
   sceneBeforeText = null;
   setTimeout(() => {
     if (before) {
-      const beforeVersions = new Map(before.filter((e) => !e.isDeleted).map((e) => [e.id, e.version]));
+      const beforeLive = before.filter((e) => !e.isDeleted);
+      const beforeVersions = new Map(beforeLive.map((e) => [e.id, e.version]));
+      const currentLive = live();
+      const liveIds = new Set(currentLive.map((e) => e.id));
       // Only select edited/created text elements: hideShapesForText/showShapesAgain bump version
       // on unrelated container shapes (rectangles, ellipses, arrows) while text editing starts.
-      const changed = live().filter((e) => e.type === "text" && beforeVersions.get(e.id) !== e.version && !taken.has(e.id) && !e.customData?.tildeWireframe);
-      if (changed.length) {
+      const changed = currentLive.filter((e) => e.type === "text" && beforeVersions.get(e.id) !== e.version && !taken.has(e.id) && !e.customData?.tildeWireframe);
+      const deletedText = beforeLive.some((e) => e.type === "text" && !taken.has(e.id) && !e.customData?.tildeWireframe && !liveIds.has(e.id));
+      if (changed.length || deletedText) {
         record(before);
         committedSelectedIds = Object.fromEntries(changed.map((e) => [e.id, true]));
         api.updateScene({ appState: { selectedElementIds: committedSelectedIds }, captureUpdate: "NEVER" });

@@ -83,29 +83,51 @@ export function frameOf(group) {
   return live().find((element) => element.customData?.tildeWireframe && element.groupIds[0] === group);
 }
 
-// Wireframe components sorted in paint order so every child stacks above its parent while
-// preserving drawn order among siblings and ungrouped components.
+// Wireframe components sorted in paint order so every child stacks directly above its own parent
+// while preserving scene order across unrelated roots and sibling groups.
 export function orderedComponents(elements) {
   const byKey = new Map();
   for (const element of elements) {
     const key = element.customData?.key;
     if (key) byKey.set(key, element);
   }
-  const depths = new Map();
-  const depthOf = (element, seen = new Set()) => {
-    if (depths.has(element.id)) return depths.get(element.id);
-    const parentKey = element.customData?.parent;
-    const parent = parentKey && !seen.has(parentKey) ? byKey.get(parentKey) : null;
-    if (!parent) {
-      depths.set(element.id, 0);
-      return 0;
+  const childrenByParentId = new Map();
+  const roots = [];
+  const isCycle = (element, parent) => {
+    const seen = new Set([element.id]);
+    let cur = parent;
+    while (cur) {
+      if (seen.has(cur.id)) return true;
+      seen.add(cur.id);
+      const pk = cur.customData?.parent;
+      cur = pk ? byKey.get(pk) : null;
     }
-    seen.add(parentKey);
-    const depth = 1 + depthOf(parent, seen);
-    depths.set(element.id, depth);
-    return depth;
+    return false;
   };
-  return [...elements].sort((a, b) => depthOf(a) - depthOf(b));
+  for (const element of elements) {
+    const parentKey = element.customData?.parent;
+    const parent = parentKey ? byKey.get(parentKey) : null;
+    if (parent && !isCycle(element, parent)) {
+      let list = childrenByParentId.get(parent.id);
+      if (!list) {
+        list = [];
+        childrenByParentId.set(parent.id, list);
+      }
+      list.push(element);
+    } else {
+      roots.push(element);
+    }
+  }
+  const result = [];
+  const emit = (node) => {
+    result.push(node);
+    const children = childrenByParentId.get(node.id);
+    if (children) {
+      for (const child of children) emit(child);
+    }
+  };
+  for (const root of roots) emit(root);
+  return result;
 }
 
 export function componentAt(x, y) {

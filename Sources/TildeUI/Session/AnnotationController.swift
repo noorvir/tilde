@@ -248,6 +248,8 @@ final class AnnotationController: ObservableObject {
     /// Recovery backup of the outgoing Draw group while `keepingDraw` finishes capturing its images.
     var pendingDrawBackup: SessionRecord.Note?
     var editWireframeTask: Task<Void, Never>?
+    /// A saved drawing note waiting to restore once an active clip finishes switching to Draw.
+    var pendingEditDraft: Draft.ID?
     /// Draw's canvas is on its way to the pointer's screen; Send and Quit wait for it.
     var movingDraw: Task<Void, Never>? {
         didSet {
@@ -494,12 +496,21 @@ final class AnnotationController: ObservableObject {
             guard let self else {
                 return
             }
+            if hasWireframes, wireframe.shownNote != nil {
+                wireframe.hasLoadedShownNote = true
+            }
             if !hasWireframes, wireframe.trackedWindow != nil, wireframe.shownNote == nil {
                 wireframe.resetWindow()
             }
         }
         canvas.onGroupChanged = { [weak self] in
-            self?.objectWillChange.send()
+            guard let self else {
+                return
+            }
+            if wireframe.shownNote != nil, drawing.panel.hasGroup || drawing.panel.hasWireframes {
+                wireframe.hasLoadedShownNote = true
+            }
+            objectWillChange.send()
         }
         canvas.onAddComment = { [weak self] in _ = self?.endDrawingGroup() }
         canvas.onComponentComment = { [weak self] target in self?.openComponentComment(target) }
@@ -611,6 +622,13 @@ final class AnnotationController: ObservableObject {
         if confirmation != .restore {
             restoreRecord = nil
         }
+        if !isDrawing {
+            if case .finishing(_, then: .switchTo(.draw)) = recording {
+                // Keep `pendingEditDraft` until the clip finishes switching to Draw.
+            } else {
+                pendingEditDraft = nil
+            }
+        }
         syncChromeState()
         syncAreaOverlay()
     }
@@ -656,8 +674,10 @@ final class AnnotationController: ObservableObject {
                 // Shapes and wireframe components with no comment yet stay as a note.
                 let hasShapes = drawing.panel.hasGroup || drawing.panel.hasWireframes
                 let replaces = wireframe.shownNote
+                let hadLoadedReplaces = wireframe.hasLoadedShownNote && !drawing.panel.hasPendingRestore
                 let targetWindow = wireframe.trackedWindow
                 wireframe.shownNote = nil
+                wireframe.hasLoadedShownNote = false
                 wireframe.resetWindow()
                 // Clear live Draw recovery state synchronously so a fast re-entry into Draw
                 // cannot have its own recovery state wiped by this outgoing task, while keeping
@@ -666,7 +686,7 @@ final class AnnotationController: ObservableObject {
                 let outgoingBackup = liveDrawGroup
                 liveDrawGroup = nil
                 liveDrawToken = UUID()
-                if !hasShapes, let replaces, drafts.contains(where: { $0.id == replaces }) {
+                if !hasShapes, let replaces, hadLoadedReplaces, drafts.contains(where: { $0.id == replaces }) {
                     // User opened an existing drawing via Edit Drawing, deleted all its shapes, and finished.
                     removeDraft(replaces)
                 }
@@ -747,6 +767,7 @@ final class AnnotationController: ObservableObject {
             movingDrawToken = UUID()
             movingDraw = nil
             pendingDrawBackup = nil
+            pendingEditDraft = nil
             drafts.forEach(ClipRecorder.deleteVideo)
             drafts = []
         case .deleteAskedNote:

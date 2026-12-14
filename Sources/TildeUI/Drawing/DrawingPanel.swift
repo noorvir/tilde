@@ -209,6 +209,11 @@ final class DrawingPanel {
 
     /// A wireframe note's shapes, as its report has them, from `origin` in Quartz screen
     /// coordinates.
+    /// True while a restored drawing is still queued waiting for its WKWebView to finish loading.
+    var hasPendingRestore: Bool {
+        canvases.contains { $0.restoredWireframe != nil }
+    }
+
     func restoreWireframe(shapes: [JSONObject], origin: CGPoint) {
         guard let active else {
             return

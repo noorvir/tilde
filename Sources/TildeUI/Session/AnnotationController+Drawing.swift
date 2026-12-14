@@ -9,6 +9,12 @@ extension AnnotationController {
         hover = nil
         drawing.start()
         updateOverlayInput()
+        if let pendingID = pendingEditDraft {
+            pendingEditDraft = nil
+            if let draft = drafts.first(where: { $0.id == pendingID }), let saved = WireframeMode.Saved(draft) {
+                restoreSavedDrawing(saved, of: draft)
+            }
+        }
     }
 
     func setDrawingTool(_ tool: String) {
@@ -277,24 +283,41 @@ extension AnnotationController {
     }
 
     private func openWireframeForEditing(_ saved: WireframeMode.Saved, of draft: Draft) {
-        let targetScreen = Self.screen(for: saved, of: draft, picker: picker)
         if !isDrawing {
+            pendingEditDraft = draft.id
             dispatch(.startDrawing)
-        } else if isDrawingPaused {
+            // If `.startDrawing` entered Draw synchronously, `showCanvas()` already restored it.
+            // If a clip is still finishing (`then: .switchTo(.draw)`), `pendingEditDraft` stays
+            // queued until `showCanvas()` runs after clip finalization.
+            return
+        }
+        if isDrawingPaused {
             dispatch(.resume)
         }
         if isDrawing {
-            if let targetScreen, drawing.panel.activeScreenFrame != targetScreen.frame {
-                drawing.start(on: targetScreen)
-                updateOverlayInput()
-            }
-            if DrawingShapes.containsWireframe(saved.shapes) {
-                setDrawingTool("wireframe")
-            } else if drawing.isWireframeTool || drawing.isToolDown {
-                setDrawingTool("arrow")
-            }
-            wireframe.show(saved, of: draft)
+            pendingEditDraft = nil
+            restoreSavedDrawing(saved, of: draft)
         }
+    }
+
+    private func restoreSavedDrawing(_ saved: WireframeMode.Saved, of draft: Draft) {
+        let targetScreen = Self.screen(for: saved, of: draft, picker: picker)
+        if let targetScreen, drawing.panel.activeScreenFrame != targetScreen.frame {
+            drawing.start(on: targetScreen)
+            updateOverlayInput()
+        }
+        if DrawingShapes.containsWireframe(saved.shapes) {
+            setDrawingTool("wireframe")
+        } else if drawing.isWireframeTool || drawing.isToolDown {
+            setDrawingTool("arrow")
+        }
+        let originOverride: CGPoint?
+        if targetScreen == nil, let activeFrame = (drawing.panel.activeScreenFrame ?? NSScreen.main?.frame ?? NSScreen.screens.first?.frame)?.flipped {
+            originOverride = WireframeMode.originOnScreen(for: saved, of: draft, picker: picker, activeScreen: activeFrame)
+        } else {
+            originOverride = nil
+        }
+        wireframe.show(saved, of: draft, originOverride: originOverride)
     }
 
     /// The screen containing `saved`'s restored bounds in Quartz coordinates, or nil when none matches.

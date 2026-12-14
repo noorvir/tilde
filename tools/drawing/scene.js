@@ -70,7 +70,7 @@ export function describe(element) {
     shape.from = points[0];
     shape.to = points[points.length - 1];
     if (points.length > 2) shape.points = points;
-  } else if (element.type === "freedraw") {
+  } else if (element.type === "freedraw" || element.type === "line") {
     // Keep all points so repeated Edit Drawing / Done cycles do not progressively decimate strokes.
     shape.points = points;
   } else {

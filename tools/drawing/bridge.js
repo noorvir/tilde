@@ -76,7 +76,7 @@ function setSnapTargetsHere(targets) {
 // With a tool, every press is; with none, only presses on wireframe components, their handles,
 // or Draw shapes' strokes/handles/chip (letting hollow interiors pass through to apps behind).
 function takesPointer(x, y) {
-  if (!isSelectMode || isContextMenuOpen()) return true;
+  if (!isSelectMode || isContextMenuOpen() || api?.getAppState().editingTextElement) return true;
   return wireframeTakesPointer(x, y) || isNoToolDragging() || isDrawChipAt(x, y) || isDrawHit(x, y, null, false);
 }
 

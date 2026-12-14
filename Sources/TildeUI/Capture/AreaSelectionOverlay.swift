@@ -97,7 +97,7 @@ final class AreaSelectionController {
                 state = AreaSelectionState(selection: seed.flatMap { ScreenArea.resolve($0) })
             }
         case .adjustable(let seed):
-            if !wasOpen || !wasInteractive {
+            if !wasOpen || !wasInteractive || wasSelecting {
                 state = AreaSelectionState(selection: seed.flatMap { ScreenArea.resolve($0) })
             } else if state.drag == nil, let seed, state.selection != seed {
                 state.selection = ScreenArea.resolve(seed) ?? seed
@@ -657,9 +657,9 @@ private final class AreaSelectionView: NSView {
             }
             return
         }
-        // In explicit `.selecting` mode, the configured Record shortcut confirms and starts
-        // recording; in `.adjustable` Record-ready mode, let `controller.onKey` handle shortcuts.
-        if controller.presentation.allowsCreateAnywhere, controller.matchesRecordShortcut(event) {
+        // Configured Record shortcut confirms and starts recording when idle, and is consumed
+        // while a drag/resize is in progress so it never starts capture with a stale rect.
+        if controller.matchesRecordShortcut(event) {
             if controller.state.canConfirm {
                 controller.record()
             }
@@ -678,7 +678,7 @@ private final class AreaSelectionView: NSView {
             switch drag {
             case .creating: desired = .crosshair
             case .moving: desired = .closedHand
-            case .resizing(_, let handle, _): desired = cursor(for: handle)
+            case .resizing(_, let handle, _, _): desired = cursor(for: handle)
             }
         } else if controller.state.selection == nil {
             desired = .crosshair

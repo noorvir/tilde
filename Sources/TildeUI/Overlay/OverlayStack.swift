@@ -34,10 +34,15 @@ final class OverlayStack {
         overlays.count
     }
 
+    private var matchesCurrentScreens: Bool {
+        let screenFrames = NSScreen.screens.map(\.frame)
+        return overlays.count == screenFrames.count && zip(overlays, screenFrames).allSatisfy { $0.frame == $1 }
+    }
+
     /// Puts one overlay on each screen, or one on `scoped`, the window the session is limited
     /// to, unless the overlays are that already. Returns whether it made new ones.
     func layout(on scoped: ElementPicker.WindowInfo?) -> Bool {
-        if !overlays.isEmpty, window == scoped?.number {
+        if !overlays.isEmpty, window == scoped?.number, scoped != nil || matchesCurrentScreens {
             return false
         }
         close()

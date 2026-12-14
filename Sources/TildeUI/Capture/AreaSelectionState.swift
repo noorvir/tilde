@@ -22,11 +22,11 @@ struct AreaSelectionState: Equatable, Sendable {
     enum Drag: Equatable, Sendable {
         case creating(displayID: CGDirectDisplayID, anchor: CGPoint)
         case moving(displayID: CGDirectDisplayID, startPoint: CGPoint, initialRect: CGRect)
-        case resizing(displayID: CGDirectDisplayID, handle: Handle, initialRect: CGRect)
+        case resizing(displayID: CGDirectDisplayID, handle: Handle, startPoint: CGPoint, initialRect: CGRect)
 
         var displayID: CGDirectDisplayID {
             switch self {
-            case .creating(let displayID, _), .moving(let displayID, _, _), .resizing(let displayID, _, _):
+            case .creating(let displayID, _), .moving(let displayID, _, _), .resizing(let displayID, _, _, _):
                 displayID
             }
         }
@@ -115,7 +115,7 @@ struct AreaSelectionState: Equatable, Sendable {
             guard let rect = selection?.rect else {
                 return
             }
-            drag = .resizing(displayID: display.displayID, handle: handle, initialRect: rect)
+            drag = .resizing(displayID: display.displayID, handle: handle, startPoint: clampedPoint, initialRect: rect)
         case .interior:
             guard let rect = selection?.rect else {
                 return
@@ -159,7 +159,9 @@ struct AreaSelectionState: Equatable, Sendable {
             let y = min(max(initialRect.minY + dy, dMinY), maxY)
             selection = ScreenArea(displayID: displayID, rect: CGRect(x: x, y: y, width: initialRect.width, height: initialRect.height))
 
-        case .resizing(let displayID, let handle, let initialRect):
+        case .resizing(let displayID, let handle, let startPoint, let initialRect):
+            let dx = (clampedPoint.x - startPoint.x).rounded()
+            let dy = (clampedPoint.y - startPoint.y).rounded()
             var minX = initialRect.minX
             var maxX = initialRect.maxX
             var minY = initialRect.minY
@@ -167,18 +169,18 @@ struct AreaSelectionState: Equatable, Sendable {
 
             switch handle {
             case .topLeft, .left, .bottomLeft:
-                minX = min(max(px, dMinX), maxX - ScreenArea.minSize.width)
+                minX = min(max(initialRect.minX + dx, dMinX), maxX - ScreenArea.minSize.width)
             case .topRight, .right, .bottomRight:
-                maxX = max(min(px, dMaxX), minX + ScreenArea.minSize.width)
+                maxX = max(min(initialRect.maxX + dx, dMaxX), minX + ScreenArea.minSize.width)
             case .top, .bottom:
                 break
             }
 
             switch handle {
             case .topLeft, .top, .topRight:
-                minY = min(max(py, dMinY), maxY - ScreenArea.minSize.height)
+                minY = min(max(initialRect.minY + dy, dMinY), maxY - ScreenArea.minSize.height)
             case .bottomLeft, .bottom, .bottomRight:
-                maxY = max(min(py, dMaxY), minY + ScreenArea.minSize.height)
+                maxY = max(min(initialRect.maxY + dy, dMaxY), minY + ScreenArea.minSize.height)
             case .left, .right:
                 break
             }

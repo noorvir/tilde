@@ -447,6 +447,7 @@ final class NoteTracker: ObservableObject {
 
     private struct ContentCheck: Sendable {
         let id: Draft.ID
+        let revision: Int
         let window: Int
         let windowFrame: CGRect?
         let pid: pid_t?
@@ -518,7 +519,7 @@ final class NoteTracker: ObservableObject {
                 return nil
             }
             return ContentCheck(
-                id: draft.id, window: window, windowFrame: windowFrames[window], pid: draft.sourcePID,
+                id: draft.id, revision: elementRevisions[draft.id] ?? 0, window: window, windowFrame: windowFrames[window], pid: draft.sourcePID,
                 frame: draft.pictureArea ?? frames[draft.id] ?? draft.annotation.frame, fingerprint: fingerprint, page: draft.page,
                 isElementConfirmed: elements[draft.id] != nil && !goneElements.contains(draft.id),
                 isElementGone: goneElements.contains(draft.id)
@@ -544,9 +545,10 @@ final class NoteTracker: ObservableObject {
         }
         isCheckingContent = true
         let runGen = generation
+        let revisions = Dictionary(uniqueKeysWithValues: checks.map { ($0.id, $0.revision) })
         Task { [weak self] in
             let similarities = await Self.similarities(of: checks, allowScreenshots: allowScreenshots)
-            self?.applyContentChecks(similarities, generation: runGen)
+            self?.applyContentChecks(similarities, revisions: revisions, generation: runGen)
         }
     }
 
@@ -579,14 +581,14 @@ final class NoteTracker: ObservableObject {
         return similarities
     }
 
-    private func applyContentChecks(_ similarities: [Draft.ID: Double], generation runGen: Int) {
+    private func applyContentChecks(_ similarities: [Draft.ID: Double], revisions: [Draft.ID: Int], generation runGen: Int) {
         guard runGen == generation else {
             return
         }
         isCheckingContent = false
         let currentIDs = Set(notes.map(\.id))
         var gone = contentGone
-        for (id, similarity) in similarities where currentIDs.contains(id) {
+        for (id, similarity) in similarities where currentIDs.contains(id) && (elementRevisions[id] ?? 0) == revisions[id] {
             var visibility = visibilities[id] ?? NoteVisibility()
             if visibility.update(similarity: similarity) {
                 // Back on its page: its element may be a new one, or in a tab that left.

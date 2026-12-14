@@ -333,6 +333,9 @@ extension AnnotationController {
         }
         areaSelection.screensChanged(from: previous, to: displays)
         syncAreaOverlay()
+        if isOpen, !overlays.isEmpty {
+            layoutOverlays()
+        }
     }
 
     // MARK: - Source and scope

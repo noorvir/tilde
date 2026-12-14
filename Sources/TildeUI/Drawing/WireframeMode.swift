@@ -15,6 +15,8 @@ final class WireframeMode {
         }
     }
     var onShownNote: (Draft.ID?) -> Void = { _ in }
+    /// True once the restored `shownNote` shapes have been reported live by the canvas.
+    var hasLoadedShownNote = false
     /// The pictures of an area of the screen as it is with the canvas on it, and as it is under it.
     var pictures: (CGRect) async -> Captures
 
@@ -65,6 +67,7 @@ final class WireframeMode {
     func reset() {
         resetWindow()
         shownNote = nil
+        hasLoadedShownNote = false
         canvas.resetWireframe()
     }
 
@@ -253,11 +256,35 @@ final class WireframeMode {
         let origin: CGPoint
         let isOnWindow: Bool
 
+        private static func isRestorableShape(_ shape: JSONObject) -> Bool {
+            guard let type = shape["type"]?.stringValue else {
+                return false
+            }
+            if shape["color"] == nil, DrawingShapes.wireframeKinds.contains(type) || type == "text" {
+                return shape["rect"]?.doubles?.count == 4
+            }
+            switch type {
+            case "arrow":
+                return shape["from"]?.doubles?.count == 2 && shape["to"]?.doubles?.count == 2
+            case "freehand":
+                return (shape["points"]?.arrayValue?.isEmpty == false)
+            case "line":
+                return (shape["points"]?.arrayValue?.count ?? 0) >= 2
+            case "rectangle", "ellipse", "diamond":
+                return shape["rect"]?.doubles?.count == 4
+            case "text":
+                return shape["rect"]?.doubles?.count == 4 && shape["text"]?.stringValue != nil
+            default:
+                return false
+            }
+        }
+
         init?(_ draft: Draft) {
             guard case .drawing(let json) = draft.annotation.target,
                   let report = try? JSONDecoder().decode(DrawingShapes.ReportPayload.self, from: Data(json.utf8)),
                   report.origin.count == 2,
-                  !report.shapes.isEmpty
+                  !report.shapes.isEmpty,
+                  report.shapes.allSatisfy(Self.isRestorableShape)
             else {
                 return nil
             }
@@ -267,15 +294,29 @@ final class WireframeMode {
         }
     }
 
+    /// Computes a visible Quartz origin when a saved drawing's original display is disconnected.
+    static func originOnScreen(for saved: Saved, of draft: Draft, picker: ElementPicker, activeScreen: CGRect) -> CGPoint {
+        let baseOrigin = (saved.isOnWindow ? draft.sourceWindow.flatMap { picker.currentWindow(number: $0)?.frame.origin } : nil) ?? saved.origin
+        let localBounds = DrawingShapes.bounds(of: saved.shapes)
+        let globalBounds = localBounds.offsetBy(dx: baseOrigin.x, dy: baseOrigin.y)
+        guard !localBounds.isEmpty, !activeScreen.isEmpty, !activeScreen.intersects(globalBounds) else {
+            return baseOrigin
+        }
+        let targetX = activeScreen.minX + max(24, (activeScreen.width - globalBounds.width) / 2)
+        let targetY = activeScreen.minY + max(24, (activeScreen.height - globalBounds.height) / 2)
+        return CGPoint(x: baseOrigin.x + (targetX - globalBounds.minX), y: baseOrigin.y + (targetY - globalBounds.minY))
+    }
+
     /// Restores a saved wireframe note's shapes onto the canvas so editing replaces that note.
-    func show(_ saved: Saved, of draft: Draft) {
+    func show(_ saved: Saved, of draft: Draft, originOverride: CGPoint? = nil) {
         resetWindow()
+        hasLoadedShownNote = false
         shownNote = draft.id
         var window: ElementPicker.WindowInfo?
-        if saved.isOnWindow {
+        if originOverride == nil, saved.isOnWindow {
             window = draft.sourceWindow.flatMap { picker.currentWindow(number: $0) }
         }
-        canvas.restoreWireframe(shapes: saved.shapes, origin: window?.frame.origin ?? saved.origin)
+        canvas.restoreWireframe(shapes: saved.shapes, origin: originOverride ?? window?.frame.origin ?? saved.origin)
         if let window {
             follow(window)
         }

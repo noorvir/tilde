@@ -352,16 +352,81 @@ struct ScreenAreaTests {
     }
 
     @MainActor
-    @Test func finishingEditDrawingWithZeroShapesDeletesEditedNote() async throws {
+    @Test func finishingEditDrawingWithZeroShapesDeletesOnlyAfterCanvasLoaded() async throws {
         let controller = try await Fixtures.controller()
         let draft = Fixtures.drafts(1, withImages: false)[0]
         var open = SessionFlow.Open()
         open.isDrawing = true
         controller.setStateForTesting(session: Fixtures.session(), drafts: [draft], mode: .open(open))
         controller.wireframe.shownNote = draft.id
+        controller.wireframe.hasLoadedShownNote = false
 
+        // Pressing Done before the restored shapes finished loading must keep the saved note.
+        controller.dispatch(.finishDrawing)
+        let keptCount = controller.drafts.count
+        #expect(keptCount == 1)
+
+        // Once the restored note has loaded and the user deletes all shapes, Done deletes the note.
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [draft], mode: .open(open))
+        controller.wireframe.shownNote = draft.id
+        controller.wireframe.hasLoadedShownNote = true
         controller.dispatch(.finishDrawing)
         let remaining = controller.drafts.count
         #expect(remaining == 0)
+    }
+
+    @MainActor
+    @Test func escapingMidDragInSelectingResetsStateOnReturnToAdjustable() throws {
+        let display = try #require(DisplayBounds.active.first)
+        let initial = ScreenArea(
+            displayID: display.displayID,
+            rect: CGRect(x: display.frame.minX + 40, y: display.frame.minY + 40, width: 200, height: 140)
+        )
+        let selection = AreaSelectionController()
+        defer { selection.close() }
+
+        selection.present(.selecting(initial))
+        selection.mouseDown(at: CGPoint(x: display.frame.minX + 300, y: display.frame.minY + 240), on: display)
+        selection.mouseDragged(to: CGPoint(x: display.frame.minX + 540, y: display.frame.minY + 420), on: display)
+        #expect(selection.state.drag != nil)
+
+        selection.present(.adjustable(initial))
+        #expect(selection.state.drag == nil)
+        #expect(selection.state.selection == initial)
+
+        // Late mouse-up after cancel must not apply the cancelled drag.
+        selection.mouseUp(on: display)
+        #expect(selection.state.selection == initial)
+    }
+
+    @Test func resizeAppliesDeltaFromGrabPointWithoutInitialJump() {
+        let initialRect = CGRect(x: 400, y: 300, width: 300, height: 200)
+        var state = AreaSelectionState(selection: ScreenArea(displayID: primary.displayID, rect: initialRect))
+
+        // Grab 8 pt left and 7 pt above the top-left corner (still inside the 12 pt corner hit radius).
+        state.mouseDown(at: CGPoint(x: 392, y: 293), display: primary)
+        state.mouseDragged(to: CGPoint(x: 402, y: 298), display: primary)
+        #expect(state.selection?.rect == CGRect(x: 410, y: 305, width: 290, height: 195))
+    }
+
+    @MainActor
+    @Test func wireframeSavedRejectsUnknownShapeTypesAndTranslatesOffScreenOrigin() throws {
+        let unknownPayload = #"{"origin":[0,0],"shapes":[{"type":"image","rect":[10,10,100,100],"color":"#FF3B30"}]}"#
+        let unknownDraft = Draft(
+            annotation: Annotation(id: UUID(), comment: "", target: .drawing(shapes: unknownPayload), frame: CGRect(x: 10, y: 10, width: 100, height: 100)),
+            marker: CGPoint(x: 110, y: 10), chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) }
+        )
+        #expect(WireframeMode.Saved(unknownDraft) == nil)
+
+        let offScreenPayload = #"{"origin":[-2000,0],"shapes":[{"type":"diamond","rect":[100,100,120,80],"color":"#FF3B30"},{"type":"line","points":[[100,200],[220,240]],"color":"#FF3B30"}]}"#
+        let offScreenDraft = Draft(
+            annotation: Annotation(id: UUID(), comment: "", target: .drawing(shapes: offScreenPayload), frame: CGRect(x: -1900, y: 100, width: 120, height: 140)),
+            marker: CGPoint(x: -1780, y: 100), chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) }
+        )
+        let saved = try #require(WireframeMode.Saved(offScreenDraft))
+        let activeScreen = CGRect(x: 0, y: 0, width: 1800, height: 1169)
+        let translatedOrigin = WireframeMode.originOnScreen(for: saved, of: offScreenDraft, picker: ElementPicker(), activeScreen: activeScreen)
+        let translatedBounds = DrawingShapes.bounds(of: saved.shapes).offsetBy(dx: translatedOrigin.x, dy: translatedOrigin.y)
+        #expect(activeScreen.contains(translatedBounds))
     }
 }

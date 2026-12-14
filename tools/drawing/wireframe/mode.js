@@ -121,7 +121,15 @@ export function restoreWireframe({ shapes, origin: [left, top] }) {
         strokeColor: color, strokeWidth: 2, roughness: 0,
       }], null, { refreshDimensions: true }));
     }
-    if ((shape.type === "rectangle" || shape.type === "ellipse") && shape.rect) {
+    if (shape.type === "line" && shape.points?.length >= 2) {
+      const [x0, y0] = shape.points[0];
+      const points = shape.points.map(([px, py]) => [px - x0, py - y0]);
+      return withComment(convertToExcalidrawElements([{
+        type: "line", x: x0 + left, y: y0 + top, points,
+        strokeColor: color, strokeWidth: 2, roughness: 0,
+      }]));
+    }
+    if ((shape.type === "rectangle" || shape.type === "ellipse" || shape.type === "diamond") && shape.rect) {
       const [x, y, width, height] = shape.rect;
       return withComment(convertToExcalidrawElements([{
         type: shape.type, x: x + left, y: y + top, width, height,
