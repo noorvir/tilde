@@ -1337,6 +1337,7 @@ struct WireframeCanvasTests {
         try await page.drag(from: CGPoint(x: 150, y: 150), to: CGPoint(x: 350, y: 260))
 
         try await page.draw("setTool('text')")
+        try await page.hover(CGPoint(x: 500, y: 200))
         try await page.click(CGPoint(x: 500, y: 200))
         try await page.settle()
         try await page.run("""
@@ -1357,9 +1358,10 @@ struct WireframeCanvasTests {
         #expect(try await !page.shows(".excalidraw-wysiwyg"))
         #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["rectangle", "text"])
 
-        try await page.press("Backspace")
+        let used = try await page.press("Backspace")
         let remaining = try await page.rawShapes().map { $0["type"]?.stringValue }
-        #expect(remaining == ["rectangle"], "expected only rectangle after deleting text, got \(remaining)")
+        let activeTag = try await page.run("document.activeElement?.tagName ?? 'none'") as? String ?? "?"
+        #expect(used && remaining == ["rectangle"], "used=\(used) active=\(activeTag) remaining=\(remaining)")
     }
 
     private func restore(_ shapes: String) async throws {
