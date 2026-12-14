@@ -848,8 +848,9 @@ public struct SessionFlow: Equatable, Sendable {
         if open.panel == .preview {
             return closePreview(&open)
         }
-        // Esc cancels: first Draw's shapes that ↩ has not finished. One shape goes at once;
-        // more are work to lose, so it asks first. Then it puts the tool down, so that nothing draws; with no tool it ends Draw, as Done does. Only the pause command pauses it.
+        // Esc cancels: first Draw's plain shapes that ↩ has not finished. One shape goes at once;
+        // more are work to lose, so it asks first. Otherwise Esc ends Draw directly, as Done does
+        // (saving any wireframes on screen). Only the pause command pauses it.
         if open.isDrawing {
             guard open.pauses.isEmpty else {
                 return []
@@ -860,9 +861,6 @@ public struct SessionFlow: Equatable, Sendable {
                 }
                 open.question = .discardShapes
                 return [.clearNotice]
-            }
-            guard facts.toolIsDown else {
-                return [.putToolDown]
             }
             return leaveDrawing(&open)
         }

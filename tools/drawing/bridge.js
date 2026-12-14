@@ -4,7 +4,7 @@
 import { isSelectMode, setOverLabel } from "./cursor.js";
 import { clickArrow, cancelClickArrow, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, shapeAt, drawSelection } from "./draw-mode.js";
 import { api, taken, post, live, changeElements, describe, withGroups, isTextField } from "./scene.js";
-import { selection, selectGroup, showHandles } from "./wireframe/chip.js";
+import { selection, showHandles } from "./wireframe/chip.js";
 import { frameOf } from "./wireframe/components.js";
 import { clearHistory, undoWireframe, redoWireframe } from "./wireframe/history.js";
 import { drawLook } from "./wireframe/look.js";
@@ -137,19 +137,15 @@ export function swallowToolKey(event) {
   }
 }
 
-// Esc reaches Tilde only when the page has nothing of its own to step back from.
+// Esc reaches Tilde unless the style menu or an in-progress click-arrow is open.
 export function escapePressed(event) {
   if (event.key !== "Escape") return;
   if (isTextField(event.target)) return;
   event.preventDefault();
-  if (selection.menu || selection.selected) {
+  if (selection.menu) {
     event.stopPropagation();
-    if (selection.menu) {
-      selection.menu = null;
-      showHandles();
-    } else {
-      selectGroup(null);
-    }
+    selection.menu = null;
+    showHandles();
     return;
   }
   if (clickArrow) {
