@@ -68,7 +68,7 @@
         {
           "anchor": "screenArea",
           "title": "Record a screen area",
-          "text": "Pick part of your screen to record. Tilde remembers the area next time.",
+          "text": "Pick part of your screen to record.",
           "advance": "screenAreaPicked"
         }
       ]
