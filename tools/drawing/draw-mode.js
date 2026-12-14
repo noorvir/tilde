@@ -243,15 +243,20 @@ function restoreActiveDrawTool() {
 
 function enterDrawHover(element, sync = false) {
   const needsToolSwitch = !isSelectMode && !hoverEditingDraw;
-  const needsSelection = hoveredDrawId !== element.id || !api.getAppState().selectedElementIds[element.id];
+  const committed = isSelectMode ? liveCommittedSelectedIds() : {};
+  const keepMulti = isSelectMode && Boolean(committed[element.id]) && Object.keys(committed).length > 1;
+  const selectedElementIds = keepMulti ? committed : { [element.id]: true };
+  const currentSelected = api.getAppState().selectedElementIds ?? {};
+  const selectionMatches = Object.keys(selectedElementIds).length === Object.keys(currentSelected).length
+    && Object.keys(selectedElementIds).every((id) => Boolean(currentSelected[id]));
+  const needsSelection = hoveredDrawId !== element.id || !selectionMatches;
   hoveredDrawId = element.id;
   if (needsToolSwitch) {
     hoverEditingDraw = true;
     lockNonDrawElements();
   }
   if (isSelectMode) setMoveCursor("");
-  const selectedElementIds = { [element.id]: true };
-  const selectedLinearElement = element.type === "arrow" ? new globalThis.TildeLinearElementEditor(element) : null;
+  const selectedLinearElement = keepMulti ? null : (element.type === "arrow" ? new globalThis.TildeLinearElementEditor(element) : null);
   runSync(sync, () => {
     if (needsToolSwitch) api.setActiveTool({ type: "selection" });
     if (needsToolSwitch || needsSelection) {
@@ -540,7 +545,16 @@ export function blockPressWithNoTool(event) {
     const hit = hitDrawAt(event.clientX, event.clientY, event.target, false);
     if (hit) {
       noToolDragging = true;
-      if (hoveredDrawId !== hit.id) enterDrawHover(hit, true);
+      if (event.shiftKey) {
+        const committed = liveCommittedSelectedIds();
+        hoveredDrawId = null;
+        hideDrawChip();
+        flushSync(() => {
+          api.updateScene({ appState: { selectedElementIds: committed, selectedLinearElement: linearEditorFor(committed) }, captureUpdate: "NEVER" });
+        });
+      } else if (hoveredDrawId !== hit.id) {
+        enterDrawHover(hit, true);
+      }
       return;
     }
     event.stopImmediatePropagation();
@@ -834,7 +848,9 @@ export function commitTextHistory(event) {
   setTimeout(() => {
     if (before) {
       const beforeVersions = new Map(before.filter((e) => !e.isDeleted).map((e) => [e.id, e.version]));
-      const changed = live().filter((e) => beforeVersions.get(e.id) !== e.version && !taken.has(e.id) && !e.customData?.tildeWireframe);
+      // Only select edited/created text elements: hideShapesForText/showShapesAgain bump version
+      // on unrelated container shapes (rectangles, ellipses, arrows) while text editing starts.
+      const changed = live().filter((e) => e.type === "text" && beforeVersions.get(e.id) !== e.version && !taken.has(e.id) && !e.customData?.tildeWireframe);
       if (changed.length) {
         record(before);
         committedSelectedIds = Object.fromEntries(changed.map((e) => [e.id, true]));

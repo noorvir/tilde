@@ -195,4 +195,26 @@ struct ScreenAreaTests {
         #expect(state.drag == nil)
         #expect(state.selection == nil)
     }
+
+    @Test func resolveAcrossDisplayRearrangementPreservesLocalPosition() {
+        // Secondary starts to the right of primary at x = 1800; selection is 300 pt in from its left edge.
+        let initial = ScreenArea(displayID: secondary.displayID, rect: CGRect(x: 2100, y: 100, width: 400, height: 300))
+        let movedSecondary = DisplayBounds(displayID: secondary.displayID, frame: CGRect(x: -1920, y: 0, width: 1920, height: 1080))
+
+        let resolved = ScreenArea.resolve(initial, from: [primary, secondary], to: [primary, movedSecondary])
+        #expect(resolved == ScreenArea(displayID: secondary.displayID, rect: CGRect(x: -1620, y: 100, width: 400, height: 300)))
+
+        var state = AreaSelectionState(selection: initial)
+        state.revalidate(from: [primary, secondary], to: [primary, movedSecondary])
+        #expect(state.selection == resolved)
+    }
+
+    @Test func selectingPresentationAllowsCreateAnywhereWhileAdjustableDoesNot() {
+        let area = ScreenArea(displayID: primary.displayID, rect: CGRect(x: 100, y: 100, width: 300, height: 200))
+        #expect(AreaSelectionController.Presentation.selecting(area).isInteractive)
+        #expect(AreaSelectionController.Presentation.selecting(area).allowsCreateAnywhere)
+        #expect(AreaSelectionController.Presentation.adjustable(area).isInteractive)
+        #expect(!AreaSelectionController.Presentation.adjustable(area).allowsCreateAnywhere)
+        #expect(!AreaSelectionController.Presentation.recording(area, .recording).isInteractive)
+    }
 }

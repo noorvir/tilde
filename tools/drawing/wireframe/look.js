@@ -204,6 +204,24 @@ export function drawLook() {
 
 let lastMaskKey = "";
 
+function visualBoundsOf({ kind, rect, data }) {
+  if (!data.text) return rect;
+  let x0 = rect.x;
+  let y0 = rect.y;
+  let x1 = rect.x + rect.width;
+  let y1 = rect.y + rect.height;
+  if (kind === "text") {
+    x1 = Math.max(x1, rect.x + textWidth(data.text) + 8);
+  } else {
+    const box = textBox(rect);
+    x0 = Math.min(x0, box.x);
+    x1 = Math.max(x1, box.x + box.width);
+    y0 = Math.min(y0, box.y);
+    y1 = Math.max(y1, box.y + box.height);
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
 function applyOcclusionMasks(components, entries, bounds) {
   if (!bounds) {
     if (lastMaskKey) {
@@ -216,11 +234,12 @@ function applyOcclusionMasks(components, entries, bounds) {
   const maskSpecs = [];
   for (let i = 0; i < components.length; i++) {
     const component = components[i];
+    const componentBounds = visualBoundsOf(component);
     const occluders = [];
     for (let j = i + 1; j < components.length; j++) {
       const other = components[j];
       if (other.kind === "text") continue;
-      if (overlapsRect(component.rect, other.rect)) {
+      if (overlapsRect(componentBounds, other.rect)) {
         occluders.push({ rect: other.rect, isEllipse: other.kind === "ellipse" });
       }
     }

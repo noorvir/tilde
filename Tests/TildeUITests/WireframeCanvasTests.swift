@@ -1307,6 +1307,55 @@ struct WireframeCanvasTests {
         #expect(try await page.shapes().map(\.type) == ["card"])
     }
 
+    /// Restoring and re-describing a freehand stroke keeps all points without 4x decimation.
+    @Test func freehandRoundTripPreservesAllPoints() async throws {
+        let points = (0..<12).map { i in "[\(150 + i * 10), \(250 + (i % 3) * 8)]" }.joined(separator: ", ")
+        try await restore("[{type: 'freehand', points: [\(points)], color: '#FF3B30'}]")
+        let round1 = try await page.rawShapes()
+        let pts1 = try #require(round1.first?["points"]?.arrayValue)
+        #expect(pts1.count == 12)
+    }
+
+    /// With no tool, a hollow Draw rectangle takes the pointer on its border and lets its interior
+    /// pass through to windows behind.
+    @Test func noToolLetsHollowDrawRectangleInteriorPassThrough() async throws {
+        try await page.draw("setTool('rectangle')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 200, y: 150), to: CGPoint(x: 440, y: 310))
+        try await page.draw("setNoTool()")
+
+        // Border takes the pointer; hollow centre passes through.
+        #expect(try await page.takesPointer(CGPoint(x: 200, y: 230)))
+        #expect(try await !page.takesPointer(CGPoint(x: 320, y: 230)))
+    }
+
+    /// Adding Draw text next to an existing Draw rectangle selects only the new text so Delete
+    /// removes only the text and leaves the rectangle untouched.
+    @Test func addingDrawTextDoesNotSelectExistingDrawShapes() async throws {
+        try await page.draw("setTool('rectangle')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 150, y: 150), to: CGPoint(x: 350, y: 260))
+
+        try await page.draw("setTool('text')")
+        try await page.click(CGPoint(x: 500, y: 200))
+        try await page.settle()
+        try await page.run("""
+            (() => {
+              const field = document.querySelector('.excalidraw-wysiwyg');
+              if (!field) return 0;
+              field.value = 'Note';
+              field.dispatchEvent(new Event('input', { bubbles: true }));
+              field.blur();
+              return 1;
+            })()
+        """)
+        try await page.settle()
+        #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["rectangle", "text"])
+
+        try await page.press("Backspace")
+        #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["rectangle"])
+    }
+
     private func restore(_ shapes: String) async throws {
         try await start(tool: "card")
         try await page.draw("restoreWireframe({shapes: \(shapes), origin: [0, 0]})")

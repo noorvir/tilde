@@ -153,6 +153,8 @@ final class AnnotationController: ObservableObject {
     var appIcon: (pid_t) -> NSImage? = { NSRunningApplication(processIdentifier: $0)?.icon }
     /// Active displays in Quartz points; tests may override to exercise multi-display persistence.
     var activeDisplays: () -> [DisplayBounds] = { DisplayBounds.active }
+    /// Last observed display bounds, used to preserve display-local area position across rearrangements.
+    var lastDisplays: [DisplayBounds] = []
 
     // MARK: - Parts
 
@@ -199,6 +201,12 @@ final class AnnotationController: ObservableObject {
         selection.onStop = { [weak self] in self?.dispatch(.stop) }
         selection.onCancel = { [weak self] in self?.cancelAreaMode() }
         selection.onKey = { [weak self] event in self?.handleKey(event, in: .overlay(hoveredNote: nil)) ?? false }
+        selection.onRelinquishKey = { [weak self] in
+            guard let self, self.isOpen, !self.commentBox.isOpen, self.previewCard.id == nil else {
+                return
+            }
+            self.overlays.makeKey()
+        }
         selection.isOverPanel = { [weak self] point in self?.isOverPanel(point) ?? false }
         selection.hintDisplayID = { [weak self] in self?.hud.display }
         return selection
@@ -738,8 +746,10 @@ final class AnnotationController: ObservableObject {
         case .enterRecording:
             hover = nil
             scope.enterRecording()
+            let displays = activeDisplays()
+            lastDisplays = displays
             if scope.source == nil, defaults.bool(forKey: ScreenArea.usesSavedKey),
-               let saved = ScreenArea.load(from: defaults, displays: activeDisplays())
+               let saved = ScreenArea.load(from: defaults, displays: displays)
             {
                 scope.set(.area(saved))
             }

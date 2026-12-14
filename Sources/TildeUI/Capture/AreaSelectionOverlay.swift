@@ -14,15 +14,25 @@ final class AreaSelectionController {
     }
 
     enum Presentation: Equatable {
-        /// Always-adjustable interactive mode (both when picking an area and when Record-ready on
-        /// an `.area` source): dimmed cutout, 8 resize handles, W×H badge, draggable Record / Cancel pill.
-        /// Once a selection exists, clicks inside and outside pass through to apps behind.
+        /// Explicit area-picking mode ("Select screen area"): full-screen drag creation across all
+        /// displays while still letting the user move/resize any seeded selection.
+        case selecting(ScreenArea?)
+        /// Record-ready mode on an `.area` source: dimmed cutout, 8 resize handles, W×H badge,
+        /// draggable Record / Cancel pill. Once a selection exists, clicks inside and outside pass
+        /// through to apps behind.
         case adjustable(ScreenArea?)
         /// Click-through dimmed cutout while recording/paused with Pause/Resume + Stop pill.
         case recording(ScreenArea, ClipPhase)
 
         var isInteractive: Bool {
-            if case .adjustable = self {
+            switch self {
+            case .selecting, .adjustable: true
+            case .recording: false
+            }
+        }
+
+        var allowsCreateAnywhere: Bool {
+            if case .selecting = self {
                 return true
             }
             return false
@@ -55,6 +65,8 @@ final class AreaSelectionController {
     /// Leaves area mode / cancels selection.
     var onCancel: () -> Void = {}
     var onKey: (NSEvent) -> Bool = { _ in false }
+    /// Called when leaving interactive mode (e.g. starting recording) so another Tilde window takes key focus.
+    var onRelinquishKey: () -> Void = {}
     var isOverPanel: (CGPoint) -> Bool = { _ in false }
     /// Preferred display for the empty-state hint (typically the HUD's or pointer's display).
     var hintDisplayID: () -> CGDirectDisplayID? = { nil }
@@ -80,7 +92,7 @@ final class AreaSelectionController {
         presentation = next
 
         switch next {
-        case .adjustable(let seed):
+        case .selecting(let seed), .adjustable(let seed):
             if !wasOpen || !wasInteractive {
                 state = AreaSelectionState(selection: seed.flatMap { ScreenArea.resolve($0) })
             } else if state.drag == nil, let seed, state.selection != seed {
@@ -112,6 +124,9 @@ final class AreaSelectionController {
             }
         } else {
             NSCursor.arrow.set()
+            if wasInteractive {
+                onRelinquishKey()
+            }
         }
     }
 
@@ -145,7 +160,8 @@ final class AreaSelectionController {
         guard isOpen else {
             return
         }
-        state.revalidate(in: DisplayBounds.active)
+        let previousDisplays = panels.map(\.display)
+        state.revalidate(from: previousDisplays, to: DisplayBounds.active)
         for panel in panels {
             panel.close()
         }
@@ -162,11 +178,15 @@ final class AreaSelectionController {
     }
 
     /// Whether `AreaSelectionPanel` on `displayID` takes pointer events at `point` (Quartz global
-    /// points): always during an active drag or before an area exists, and only on resize handles
-    /// once a selection exists so clicks inside and outside pass straight through to apps behind.
+    /// points): always in explicit `.selecting` mode, during an active drag, or before an area
+    /// exists; in `.adjustable` record-ready mode, only on resize handles so clicks inside and
+    /// outside pass straight through to apps behind.
     fileprivate func takesPointer(at point: CGPoint, on displayID: CGDirectDisplayID) -> Bool {
         guard presentation.isInteractive else {
             return false
+        }
+        if presentation.allowsCreateAnywhere {
+            return true
         }
         if let drag = state.drag {
             return drag.displayID == displayID
@@ -275,14 +295,14 @@ final class AreaSelectionController {
             panel.callbacks.onRecord = { [weak self] in
                 guard let self else { return }
                 switch self.presentation {
-                case .adjustable: self.record()
+                case .selecting, .adjustable: self.record()
                 case .recording: self.onTogglePause()
                 }
             }
             panel.callbacks.onSecondary = { [weak self] in
                 guard let self else { return }
                 switch self.presentation {
-                case .adjustable: self.cancel()
+                case .selecting, .adjustable: self.cancel()
                 case .recording: self.onStop()
                 }
             }
@@ -318,7 +338,7 @@ final class AreaSelectionController {
         let activeSelection: ScreenArea?
         let barMode: AreaActionBar.Mode
         switch presentation {
-        case .adjustable:
+        case .selecting, .adjustable:
             if case .moving = state.drag {
                 activeSelection = state.selection
             } else {
@@ -623,7 +643,9 @@ private final class AreaSelectionView: NSView {
 
     override func keyDown(with event: NSEvent) {
         guard controller.presentation.isInteractive else {
-            super.keyDown(with: event)
+            if !controller.onKey(event) {
+                super.keyDown(with: event)
+            }
             return
         }
         let key = Int(event.keyCode)
@@ -658,7 +680,8 @@ private final class AreaSelectionView: NSView {
         } else {
             switch controller.state.hitTest(at: point, on: display.displayID) {
             case .handle(let handle): desired = cursor(for: handle)
-            case .interior, .outside: desired = .arrow
+            case .interior: desired = controller.presentation.allowsCreateAnywhere ? .openHand : .arrow
+            case .outside: desired = controller.presentation.allowsCreateAnywhere ? .crosshair : .arrow
             }
         }
         if NSCursor.current != desired {

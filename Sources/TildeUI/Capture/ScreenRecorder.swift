@@ -187,6 +187,23 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
                 }
                 stream.updateConfiguration(moved) { _ in }
             }
+        } else if case .area = source {
+            recorder.moveArea = { [stream] localRect in
+                let updated = SCStreamConfiguration()
+                updated.width = configuration.width
+                updated.height = configuration.height
+                updated.minimumFrameInterval = configuration.minimumFrameInterval
+                updated.showsCursor = true
+                updated.ignoreShadowsSingleWindow = true
+                updated.pixelFormat = configuration.pixelFormat
+                updated.captureResolution = .best
+                updated.sourceRect = localRect
+                if #available(macOS 15.0, *), let microphone {
+                    updated.captureMicrophone = true
+                    updated.microphoneCaptureDeviceID = microphone
+                }
+                stream.updateConfiguration(updated) { _ in }
+            }
         }
         recorder.takeStill = { [filter, configuration] in
             try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: configuration)
@@ -339,6 +356,11 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
     /// the display that it started on.
     func follow(windowFrame frame: CGRect) {
         moveArea(frame)
+    }
+
+    /// Updates an active screen-area clip's display-local `sourceRect` when display bounds change.
+    func updateAreaSourceRect(_ localRect: CGRect) {
+        moveArea(localRect)
     }
 
     func pause() {

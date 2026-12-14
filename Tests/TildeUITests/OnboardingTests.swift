@@ -518,5 +518,49 @@ struct OnboardingTests {
         controller.dispatch(.selectArea)
         try await until { onboarding.model.flow.phase == .idle }
         #expect(controller.isPickingArea)
+        // Taking the tour must not overwrite the user's saved window-picker preference.
+        #expect(controller.flow.choosesInPicker)
+    }
+
+    /// Skipping the 0.3.16 screen-area tour preserves `ChoosesInPicker` and restores active
+    /// unpaused Annotate mode when the tour started from Annotate.
+    @Test func screenAreaTourSkipPreservesPickerPreferenceAndRestoresActiveAnnotating() async throws {
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.16", defaults: defaults)
+        let onboarding = controller.onboarding
+        let content = NSSize(width: 700, height: 600)
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 944)
+        let hudFrame = NSRect(x: 406, y: screen.maxY - content.height, width: content.width, height: content.height)
+        let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: HUDView(controller: controller))
+        onboarding.showTours(beside: window)
+
+        // Start in active (unpaused) Annotate with ChoosesInPicker = true.
+        show(.open(SessionFlow.Open()))
+        controller.dispatch(.toggleRecordingMode)
+        controller.dispatch(.pickSource)
+        controller.dispatch(.openPicker)
+        controller.dispatch(.toggleAnnotating)
+        #expect(controller.flow.choosesInPicker)
+        #expect(controller.pauses.isEmpty)
+        #expect(!controller.isRecordMode)
+        try await until { onboarding.anchors.frames["hud"] != nil }
+
+        onboarding.takeTour()
+        try await until {
+            controller.isPickingOnScreen
+                && onboarding.machine.phase == .coachMark(step: 1, anchor: "screenArea")
+                && onboarding.anchors.frames["screenArea"] != nil
+        }
+        #expect(controller.flow.choosesInPicker)
+
+        // Dismiss via the coach mark's Skip action: preserves picker preference and restores active Annotate.
+        onboarding.skipTour()
+        try await until { onboarding.model.flow.phase == .idle }
+        #expect(controller.flow.choosesInPicker)
+        #expect(!controller.isRecordMode)
+        #expect(!controller.isPickingWindow)
+        #expect(controller.pauses.isEmpty)
     }
 }

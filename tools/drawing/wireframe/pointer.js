@@ -115,10 +115,7 @@ function finishWireframeShape(press) {
   if (!box || box.width < 4 || box.height < 4) {
     if (box) api.updateScene({ elements: rest, appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
     if (!wireframeTool) return;
-    const component = live().filter((element) => {
-      const { x, y } = press;
-      return element.customData?.tildeWireframe && x >= element.x && x <= element.x + element.width && y >= element.y && y <= element.y + element.height;
-    }).pop();
+    const component = componentAt(press.x, press.y);
     if (press.adds) {
       if (component) toggleSelected(component.groupIds[0]);
       return;

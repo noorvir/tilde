@@ -2,7 +2,7 @@
 // must know of.
 
 import { isSelectMode, setOverLabel } from "./cursor.js";
-import { clickArrow, cancelClickArrow, clearDrawHover, isDrawChipAt, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, shapeAt, isOnSelectedDrawShape, isNoToolDragging, drawSelection } from "./draw-mode.js";
+import { clickArrow, cancelClickArrow, clearDrawHover, isDrawChipAt, isDrawHit, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, isNoToolDragging, drawSelection } from "./draw-mode.js";
 import { api, taken, post, live, changeElements, describe, withGroups, isTextField } from "./scene.js";
 import { selection, showHandles } from "./wireframe/chip.js";
 import { frameOf } from "./wireframe/components.js";
@@ -73,10 +73,10 @@ function setSnapTargetsHere(targets) {
 
 // Whether a press at this point, in points from the top left of the canvas, is for the page.
 // With a tool, every press is; with none, only presses on wireframe components, their handles,
-// or Draw shapes.
+// or Draw shapes' strokes/handles/chip (letting hollow interiors pass through to apps behind).
 function takesPointer(x, y) {
   if (!isSelectMode) return true;
-  return wireframeTakesPointer(x, y) || isNoToolDragging() || isDrawChipAt(x, y) || Boolean(shapeAt(x, y)) || isOnSelectedDrawShape(x, y);
+  return wireframeTakesPointer(x, y) || isNoToolDragging() || isDrawChipAt(x, y) || isDrawHit(x, y, null, false);
 }
 
 // The pointer went through the canvas to a window behind, such as one of Tilde's own.

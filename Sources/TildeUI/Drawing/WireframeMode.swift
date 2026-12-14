@@ -291,22 +291,28 @@ extension Draft {
         WireframeMode.Saved(self) != nil
     }
 
-    /// The note with its wireframe drawn again: the new components and their pictures, and
-    /// the comment it had.
-    func redrawn(as note: NewNote) -> Draft {
+    /// The note with its wireframe or drawing updated in place: rebuilds target, window, page,
+    /// and fingerprint from `note` while keeping the note's id and existing comment.
+    @MainActor
+    func redrawn(as note: NewNote, browser: BrowserController? = nil) -> Draft {
         let captures = note.captures ?? Captures(image: annotation.image, contextImage: annotation.contextImage)
         let annotation = Annotation(
             id: id, comment: annotation.comment, target: note.target, frame: note.frame, image: captures.image, contextImage: captures.contextImage
         )
-        var fingerprint = fingerprint
-        if let window = note.window {
-            let frame = note.frame
-            fingerprint = Task { await NoteFingerprint.capture(window: CGWindowID(window.number), area: frame) }
+        var fingerprint: Task<NoteFingerprint?, Never>?
+        var page: Task<PageIdentity?, Never>?
+        if note.anchor == nil, let window = note.window {
+            let windowID = CGWindowID(window.number)
+            let area = note.pictureArea ?? note.frame
+            fingerprint = Task { await NoteFingerprint.capture(window: windowID, area: area) }
+            if window.number != browser?.windowNumber {
+                page = Task.detached { PageIdentity.read(pid: window.pid, windowFrame: window.frame) }
+            }
         }
         return Draft(
-            annotation: annotation, marker: note.marker, chip: note.chip, capture: Task { captures }, anchor: note.anchor ?? anchor,
-            sourceWindow: note.window?.number ?? sourceWindow, fingerprint: fingerprint, page: page, sourcePID: note.window?.pid ?? sourcePID,
-            pictureArea: note.pictureArea ?? pictureArea
+            annotation: annotation, marker: note.marker, chip: note.chip, capture: Task { captures }, anchor: note.anchor,
+            sourceWindow: note.window?.number, fingerprint: fingerprint, page: page, sourcePID: note.window?.pid,
+            pictureArea: note.pictureArea
         )
     }
 }

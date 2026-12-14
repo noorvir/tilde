@@ -158,6 +158,18 @@ final class NoteTracker: ObservableObject {
         startTracking()
     }
 
+    /// Stops tracking a replaced or moved note's previous element and cached visibility state.
+    func unfollow(_ id: Draft.ID) {
+        elements.removeValue(forKey: id)
+        frames.removeValue(forKey: id)
+        hidden.remove(id)
+        goneElements.remove(id)
+        elementsToFindAgain.remove(id)
+        searches.removeValue(forKey: id)
+        visibilities.removeValue(forKey: id)
+        contentGone.remove(id)
+    }
+
     func stop() {
         generation += 1
         stopTrackingTimer()

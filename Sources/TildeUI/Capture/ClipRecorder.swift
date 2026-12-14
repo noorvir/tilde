@@ -112,6 +112,14 @@ final class ClipRecorder {
         }
     }
 
+    /// Updates an active screen-area clip's display-local `sourceRect` after display bounds change.
+    func updateArea(_ area: ScreenArea, displayFrame: CGRect) {
+        if case .active(let clip) = state {
+            let local = area.rect.offsetBy(dx: -displayFrame.minX, dy: -displayFrame.minY)
+            clip.recorder.updateAreaSourceRect(local)
+        }
+    }
+
     func pause() {
         guard case .active(var clip) = state, !clip.isPaused else {
             return

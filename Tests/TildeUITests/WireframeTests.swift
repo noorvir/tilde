@@ -353,6 +353,35 @@ struct WireframeTests {
         #expect(captures.image == Data([1]))
     }
 
+    /// Redrawing a note onto a different target (or onto the desktop with no window) clears stale
+    /// window, PID, anchor, page, and pictureArea fields instead of keeping the old target's.
+    @Test func redrawnClearsStaleTargetFieldsWhenMovedOffWindow() {
+        var old = Fixtures.wireframe()
+        old.sourceWindow = 77
+        old.sourcePID = 12
+        old.pictureArea = CGRect(x: 10, y: 20, width: 30, height: 40)
+        old.anchor = PageAnchor(url: "https://example.com", selector: "#btn", text: "Save", documentRect: CGRect(x: 10, y: 20, width: 30, height: 40))
+        old.page = Task { nil }
+
+        let note = NewNote(
+            target: .drawing(shapes: WireframeMode.report(of: Fixtures.wireframeShapes, origin: .zero, isOnWindow: false)),
+            frame: CGRect(x: 400, y: 300, width: 200, height: 100),
+            marker: CGPoint(x: 600, y: 300),
+            chip: "Drawing",
+            window: nil,
+            anchor: nil,
+            pictureArea: nil,
+            captures: Captures(image: Data([3]), contextImage: nil)
+        )
+        let redrawn = old.redrawn(as: note)
+        #expect(redrawn.sourceWindow == nil)
+        #expect(redrawn.sourcePID == nil)
+        #expect(redrawn.anchor == nil)
+        #expect(redrawn.pictureArea == nil)
+        #expect(redrawn.page == nil)
+        #expect(redrawn.fingerprint == nil)
+    }
+
     /// Edit Wireframe on a wireframe's note enters Draw mode with the Wireframe tool and closes
     /// the preview; on another note it does nothing.
     @Test func editWireframeStartsDrawOnlyForAWireframeNote() {

@@ -215,13 +215,19 @@ struct AreaSelectionState: Equatable, Sendable {
 
     /// Cancels any active drag and re-validates the selection against current displays.
     mutating func revalidate(in displays: [DisplayBounds]) {
+        revalidate(from: [], to: displays)
+    }
+
+    /// Cancels any active drag and re-validates the selection across a display change, keeping
+    /// display-local coordinates on the same display before clamping.
+    mutating func revalidate(from previousDisplays: [DisplayBounds], to displays: [DisplayBounds]) {
         if case .creating = drag {
             selection = previousSelection
         }
         drag = nil
         draftRect = nil
         previousSelection = nil
-        selection = selection.flatMap { ScreenArea.resolve($0, in: displays) }
+        selection = selection.flatMap { ScreenArea.resolve($0, from: previousDisplays, to: displays) }
     }
 
     private static func clamp(_ point: CGPoint, to frame: CGRect) -> CGPoint {

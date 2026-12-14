@@ -95,7 +95,7 @@ final class HUDOnboarding {
 
     private enum TourCleanup {
         case none
-        case exitRecordMode
+        case restoreMode(wasAnnotating: Bool, wasDrawing: Bool)
         case closePicker
     }
 
@@ -250,7 +250,13 @@ final class HUDOnboarding {
             var stateChanged = false
             let openedSourceForTour = effects.contains(.dispatchSession(.pickSource))
             if openedSourceForTour {
-                tourCleanup = effects.contains(.dispatchSession(.toggleRecordingMode)) ? .exitRecordMode : .closePicker
+                if effects.contains(.dispatchSession(.toggleRecordingMode)) {
+                    let wasDrawing = controller?.isDrawing == true
+                    let wasAnnotating = controller.map { !$0.isRecordMode && !$0.isDrawing && $0.pauses.isEmpty } ?? false
+                    tourCleanup = .restoreMode(wasAnnotating: wasAnnotating, wasDrawing: wasDrawing)
+                } else {
+                    tourCleanup = .closePicker
+                }
             }
             for effect in effects {
                 switch effect {
@@ -274,12 +280,13 @@ final class HUDOnboarding {
                     endTimer.cancel()
                 }
             }
-            // The screen-area tour always opens the compact source dropdown rather than the full window picker.
+            // The screen-area tour always opens the compact source dropdown rather than the full
+            // window picker, without mutating the user's `ChoosesInPicker` preference.
             if openedSourceForTour,
                model.flow.step?.step.anchor == Anchor.screenArea.rawValue,
                let controller, controller.isSourcePickerOpen, controller.accepts(.escape)
             {
-                controller.dispatch(.escape)
+                controller.openSourceDropdownWithoutChangingPreference()
                 stateChanged = true
             }
             if !stateChanged {
@@ -298,6 +305,20 @@ final class HUDOnboarding {
         }
     }
 
+    func skipTour() {
+        model.send(.skip)
+        if model.flow.phase == .idle {
+            finishTourCleanup()
+        }
+    }
+
+    func advanceTour() {
+        model.send(.next)
+        if model.flow.phase == .idle {
+            finishTourCleanup()
+        }
+    }
+
     private func finishTourCleanup() {
         let cleanup = tourCleanup
         tourCleanup = .none
@@ -307,8 +328,12 @@ final class HUDOnboarding {
         switch cleanup {
         case .none:
             break
-        case .exitRecordMode:
-            if controller.accepts(.toggleRecordingMode) {
+        case .restoreMode(let wasAnnotating, let wasDrawing):
+            if wasDrawing, controller.accepts(.startDrawing) {
+                controller.dispatch(.startDrawing)
+            } else if wasAnnotating, controller.accepts(.toggleAnnotating) {
+                controller.dispatch(.toggleAnnotating)
+            } else if controller.accepts(.toggleRecordingMode) {
                 controller.dispatch(.toggleRecordingMode)
             }
         case .closePicker:
@@ -482,17 +507,11 @@ final class HUDOnboarding {
         let model = self.model
         func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
             CoachMark(step: shown, values: values, keys: keys, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) { [weak self] in
-                model.send(.skip)
-                if model.flow.phase == .idle {
-                    self?.finishTourCleanup()
-                }
+                self?.skipTour()
             } onBack: {
                 model.send(.back)
             } onNext: { [weak self] in
-                model.send(.next)
-                if model.flow.phase == .idle {
-                    self?.finishTourCleanup()
-                }
+                self?.advanceTour()
             }
         }
 

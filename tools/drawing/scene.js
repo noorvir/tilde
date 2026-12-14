@@ -65,7 +65,8 @@ export function describe(element) {
     shape.from = points[0];
     shape.to = points[points.length - 1];
   } else if (element.type === "freedraw") {
-    shape.points = points.filter((_, index) => index % 4 === 0 || index === points.length - 1);
+    // Keep all points so repeated Edit Drawing / Done cycles do not progressively decimate strokes.
+    shape.points = points;
   } else {
     shape.rect = [element.x, element.y, element.width, element.height].map(Math.round);
   }

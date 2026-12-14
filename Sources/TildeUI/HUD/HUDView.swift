@@ -438,7 +438,8 @@ struct HUDView: View {
     private var cancelQuestion: String {
         let count = controller.drafts.count
         switch (count, controller.flow.holdsClip) {
-        case (0, _): return "Close and discard the recording?"
+        case (0, true): return "Close and discard the recording?"
+        case (0, false): return "Discard the drawing and close?"
         case (_, true): return "Close and discard everything?"
         case (1, false): return "Discard the note and close?"
         default: return "Discard \(count) notes and close?"

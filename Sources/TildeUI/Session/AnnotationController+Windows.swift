@@ -229,13 +229,14 @@ extension AnnotationController {
         switch open.activity {
         case .picking(.area):
             let displays = activeDisplays()
+            lastDisplays = displays
             let initial: ScreenArea?
             if case .area(let current) = scope.source {
                 initial = ScreenArea.resolve(current, in: displays) ?? ScreenArea.load(from: defaults, displays: displays)
             } else {
                 initial = ScreenArea.load(from: defaults, displays: displays)
             }
-            areaSelection.present(.adjustable(initial))
+            areaSelection.present(.selecting(initial))
         case .recording(let clip):
             guard case .area(let area) = clipSource else {
                 areaSelection.close()
@@ -260,7 +261,9 @@ extension AnnotationController {
 
     /// Persists an adjusted screen area immediately on mouse-up and updates the active source when ready.
     func areaSelectionChanged(_ area: ScreenArea) {
-        ScreenArea.save(area, to: defaults, displays: activeDisplays())
+        let displays = activeDisplays()
+        lastDisplays = displays
+        ScreenArea.save(area, to: defaults, displays: displays)
         if !isPickingArea, recording == .ready {
             defaults.set(true, forKey: ScreenArea.usesSavedKey)
             if scope.source != .area(area) {
@@ -275,7 +278,9 @@ extension AnnotationController {
             chooseAndRecord(area)
             return
         }
-        ScreenArea.save(area, to: defaults, displays: activeDisplays())
+        let displays = activeDisplays()
+        lastDisplays = displays
+        ScreenArea.save(area, to: defaults, displays: displays)
         defaults.set(true, forKey: ScreenArea.usesSavedKey)
         if scope.source != .area(area) {
             scope.set(.area(area))
@@ -301,18 +306,42 @@ extension AnnotationController {
         dispatch(.escape)
     }
 
-    /// Display configuration changed: re-validate any selected recording area against active displays.
+    /// Display configuration changed: re-validate any selected recording area against active
+    /// displays, preserving display-local coordinates and keeping any active stream aligned.
     func screensChanged() {
+        let previous = lastDisplays
+        let displays = activeDisplays()
+        lastDisplays = displays
         if case .area(let area) = scope.source {
-            if let valid = ScreenArea.resolve(area, in: activeDisplays()) {
+            if let valid = ScreenArea.resolve(area, from: previous, to: displays) {
                 if valid != area {
                     scope.set(.area(valid))
+                }
+                if let display = displays.first(where: { $0.displayID == valid.displayID }) {
+                    clips.updateArea(valid, displayFrame: display.frame)
                 }
             } else {
                 scope.set(nil)
             }
         }
         syncAreaOverlay()
+    }
+
+    /// Opens the compact source dropdown for an onboarding tour without overwriting the user's
+    /// saved `ChoosesInPicker` preference.
+    func openSourceDropdownWithoutChangingPreference() {
+        guard isSourcePickerOpen, accepts(.escape) else {
+            return
+        }
+        let savedFlowPreference = flow.choosesInPicker
+        let savedDefaultsValue = defaults.object(forKey: "ChoosesInPicker")
+        dispatch(.escape)
+        flow.choosesInPicker = savedFlowPreference
+        if let savedDefaultsValue {
+            defaults.set(savedDefaultsValue, forKey: "ChoosesInPicker")
+        } else {
+            defaults.removeObject(forKey: "ChoosesInPicker")
+        }
     }
 
     // MARK: - Source and scope
@@ -344,7 +373,9 @@ extension AnnotationController {
 
     private func applyChosenSource(_ source: RecordingSource) {
         if case .area(let area) = source {
-            ScreenArea.save(area, to: defaults, displays: activeDisplays())
+            let displays = activeDisplays()
+            lastDisplays = displays
+            ScreenArea.save(area, to: defaults, displays: displays)
             defaults.set(true, forKey: ScreenArea.usesSavedKey)
         } else {
             defaults.set(false, forKey: ScreenArea.usesSavedKey)

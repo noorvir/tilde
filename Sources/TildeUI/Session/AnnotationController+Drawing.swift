@@ -161,6 +161,8 @@ extension AnnotationController {
             return
         }
         let sessionID = session?.id
+        let replaces = wireframe.shownNote
+        wireframe.shownNote = nil
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
@@ -172,7 +174,7 @@ extension AnnotationController {
             }
             if let left, !left.ids.isEmpty {
                 if session?.id == sessionID {
-                    await keepDrawingDraft(of: left)
+                    await keepDrawingDraft(of: left, replacing: replaces)
                 } else {
                     drawing.panel.remove(left.ids)
                 }
@@ -209,8 +211,12 @@ extension AnnotationController {
         if let session, note.captures != nil {
             saver.forgetImages(of: id, in: session.id)
         }
-        drafts[index] = drafts[index].redrawn(as: note)
+        tracker.unfollow(id)
+        drafts[index] = drafts[index].redrawn(as: note, browser: browser)
         drafts[index].isUnfinished = false
+        if let tracked = note.tracked {
+            tracker.follow(id, element: tracked)
+        }
         drawing.panel.remove(note.drawingIDs)
         saver.save()
         return id
@@ -250,12 +256,17 @@ extension AnnotationController {
     }
 
     private func openWireframeForEditing(_ saved: WireframeMode.Saved, of draft: Draft) {
+        let targetScreen = Self.screen(for: saved, of: draft, picker: picker)
         if !isDrawing {
             dispatch(.startDrawing)
         } else if isDrawingPaused {
             dispatch(.resume)
         }
         if isDrawing {
+            if let targetScreen, drawing.panel.activeScreenFrame != targetScreen.frame {
+                drawing.start(on: targetScreen)
+                updateOverlayInput()
+            }
             if DrawingShapes.containsWireframe(saved.shapes) {
                 setDrawingTool("wireframe")
             } else if drawing.isWireframeTool || drawing.isToolDown {
@@ -263,5 +274,16 @@ extension AnnotationController {
             }
             wireframe.show(saved, of: draft)
         }
+    }
+
+    /// The screen containing `saved`'s restored bounds in Quartz coordinates, or nil when none matches.
+    static func screen(for saved: WireframeMode.Saved, of draft: Draft, picker: ElementPicker, screens: [NSScreen] = NSScreen.screens) -> NSScreen? {
+        let windowOrigin = saved.isOnWindow ? draft.sourceWindow.flatMap { picker.currentWindow(number: $0)?.frame.origin } : nil
+        let origin = windowOrigin ?? saved.origin
+        let localBounds = DrawingShapes.bounds(of: saved.shapes)
+        let globalBounds = localBounds.offsetBy(dx: origin.x, dy: origin.y)
+        let center = CGPoint(x: globalBounds.midX, y: globalBounds.midY)
+        return screens.first { $0.frame.flipped.contains(center) }
+            ?? screens.first { $0.frame.flipped.intersects(globalBounds) }
     }
 }

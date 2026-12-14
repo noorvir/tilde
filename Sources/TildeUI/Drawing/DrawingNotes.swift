@@ -24,10 +24,10 @@ final class DrawingNotes: ObservableObject {
         self.picker = picker
     }
 
-    /// Opens the canvas on the screen with the pointer.
-    func start() {
+    /// Opens the canvas on `screen`, or on the screen with the pointer when nil.
+    func start(on screen: NSScreen? = nil) {
         let pointer = NSEvent.mouseLocation
-        if let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main {
+        if let screen = screen ?? NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main {
             isToolDown = false
             panel.startDrawing(on: screen, tool: tool)
         }

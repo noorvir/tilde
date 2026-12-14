@@ -56,9 +56,27 @@ struct ScreenArea: Equatable, Sendable {
     /// Validates `area` against `displays`, clamping to the display's current bounds.
     /// Returns nil when its display is not connected.
     static func resolve(_ area: ScreenArea, in displays: [DisplayBounds]) -> ScreenArea? {
-        guard let display = displays.first(where: { $0.displayID == area.displayID }),
-              let clamped = clamped(area.rect, to: display.frame)
-        else {
+        resolve(area, from: [], to: displays)
+    }
+
+    /// Validates `area` after a display layout change, preserving its display-local position on
+    /// the same display before clamping to the display's new bounds.
+    static func resolve(_ area: ScreenArea, from previousDisplays: [DisplayBounds], to displays: [DisplayBounds]) -> ScreenArea? {
+        guard let next = displays.first(where: { $0.displayID == area.displayID }) else {
+            return nil
+        }
+        let mapped: CGRect
+        if let previous = previousDisplays.first(where: { $0.displayID == area.displayID }) {
+            mapped = CGRect(
+                x: next.frame.minX + (area.rect.minX - previous.frame.minX),
+                y: next.frame.minY + (area.rect.minY - previous.frame.minY),
+                width: area.rect.width,
+                height: area.rect.height
+            )
+        } else {
+            mapped = area.rect
+        }
+        guard let clamped = clamped(mapped, to: next.frame) else {
             return nil
         }
         return ScreenArea(displayID: area.displayID, rect: clamped)
