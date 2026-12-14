@@ -156,24 +156,36 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             height = geometry.height
         }
 
-        let configuration = SCStreamConfiguration()
-        configuration.width = width
-        configuration.height = height
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 30)
-        configuration.showsCursor = true
-        configuration.ignoreShadowsSingleWindow = true
-        configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        if let sourceRect {
-            configuration.sourceRect = sourceRect
-        }
+        let isAreaSource: Bool
         if case .area = source {
-            configuration.captureResolution = .best
+            isAreaSource = true
+        } else {
+            isAreaSource = false
+        }
+        @Sendable func makeConfiguration(sourceRect: CGRect?, withMicrophone: Bool) -> SCStreamConfiguration {
+            let config = SCStreamConfiguration()
+            config.width = width
+            config.height = height
+            config.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+            config.showsCursor = true
+            config.ignoreShadowsSingleWindow = true
+            config.pixelFormat = kCVPixelFormatType_32BGRA
+            if let sourceRect {
+                config.sourceRect = sourceRect
+            }
+            if isAreaSource {
+                config.captureResolution = .best
+            }
+            if withMicrophone, #available(macOS 15.0, *), let microphone {
+                config.captureMicrophone = true
+                config.microphoneCaptureDeviceID = microphone
+            }
+            return config
         }
 
+        let configuration = makeConfiguration(sourceRect: sourceRect, withMicrophone: true)
         var recordsMicrophone = false
-        if #available(macOS 15.0, *), let microphone {
-            configuration.captureMicrophone = true
-            configuration.microphoneCaptureDeviceID = microphone
+        if #available(macOS 15.0, *), microphone != nil {
             recordsMicrophone = true
         }
 
@@ -183,44 +195,23 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         recorder.endCapture = {
             try? await stream.stopCapture()
         }
-        let activeConfiguration = OSAllocatedUnfairLock(initialState: configuration)
+        let activeSourceRect = OSAllocatedUnfairLock(initialState: sourceRect)
         if let windowArea {
-            recorder.moveArea = { [stream, activeConfiguration] frame in
+            recorder.moveArea = { [stream, activeSourceRect] frame in
                 let origin = CGPoint(x: frame.minX + windowArea.offset.dx - windowArea.display.minX, y: frame.minY + windowArea.offset.dy - windowArea.display.minY)
-                let moved = SCStreamConfiguration()
-                moved.width = configuration.width
-                moved.height = configuration.height
-                moved.minimumFrameInterval = configuration.minimumFrameInterval
-                moved.showsCursor = true
-                moved.pixelFormat = configuration.pixelFormat
-                moved.sourceRect = CGRect(origin: origin, size: windowArea.rect.size)
+                let rect = CGRect(origin: origin, size: windowArea.rect.size)
                 // A new configuration has no microphone: the sound would stop.
-                if #available(macOS 15.0, *), let microphone {
-                    moved.captureMicrophone = true
-                    moved.microphoneCaptureDeviceID = microphone
-                }
-                stream.updateConfiguration(moved) { [activeConfiguration] error in
+                let moved = makeConfiguration(sourceRect: rect, withMicrophone: true)
+                stream.updateConfiguration(moved) { [activeSourceRect] error in
                     if error == nil {
-                        activeConfiguration.withLock { $0 = moved }
+                        activeSourceRect.withLock { $0 = rect }
                     }
                 }
             }
-        } else if case .area = source {
-            recorder.moveArea = { [stream, activeConfiguration, weak recorder] localRect in
-                let updated = SCStreamConfiguration()
-                updated.width = configuration.width
-                updated.height = configuration.height
-                updated.minimumFrameInterval = configuration.minimumFrameInterval
-                updated.showsCursor = true
-                updated.ignoreShadowsSingleWindow = true
-                updated.pixelFormat = configuration.pixelFormat
-                updated.captureResolution = .best
-                updated.sourceRect = localRect
-                if #available(macOS 15.0, *), let microphone {
-                    updated.captureMicrophone = true
-                    updated.microphoneCaptureDeviceID = microphone
-                }
-                stream.updateConfiguration(updated) { [weak recorder, activeConfiguration] error in
+        } else if isAreaSource {
+            recorder.moveArea = { [stream, activeSourceRect, weak recorder] localRect in
+                let updated = makeConfiguration(sourceRect: localRect, withMicrophone: true)
+                stream.updateConfiguration(updated) { [weak recorder, activeSourceRect] error in
                     if let error {
                         recorder?.log.error("could not update area capture configuration: \(error.localizedDescription, privacy: .public)")
                         recorder?.queue.async {
@@ -228,13 +219,14 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
                         }
                         return
                     }
-                    activeConfiguration.withLock { $0 = updated }
+                    activeSourceRect.withLock { $0 = localRect }
                 }
             }
         }
-        recorder.takeStill = { [filter, activeConfiguration] in
-            let current = activeConfiguration.withLock { $0 }
-            return try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: current)
+        recorder.takeStill = { [filter, activeSourceRect] in
+            let rect = activeSourceRect.withLock { $0 }
+            let stillConfig = makeConfiguration(sourceRect: rect, withMicrophone: false)
+            return try? await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: stillConfig)
         }
         try stream.addStreamOutput(recorder, type: .screen, sampleHandlerQueue: recorder.queue)
         if #available(macOS 15.0, *), microphone != nil {
