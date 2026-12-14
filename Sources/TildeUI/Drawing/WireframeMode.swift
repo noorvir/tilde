@@ -300,7 +300,7 @@ extension Draft {
             fingerprint = Task { await NoteFingerprint.capture(window: CGWindowID(window.number), area: frame) }
         }
         return Draft(
-            annotation: annotation, marker: note.marker, chip: chip, capture: Task { captures }, anchor: anchor,
+            annotation: annotation, marker: note.marker, chip: note.chip, capture: Task { captures }, anchor: anchor,
             sourceWindow: note.window?.number ?? sourceWindow, fingerprint: fingerprint, page: page, sourcePID: note.window?.pid ?? sourcePID,
             pictureArea: pictureArea
         )

@@ -302,7 +302,7 @@ let hiddenForText = [];
 export function hideShapesForText(event) {
   const appState = api?.getAppState();
   if (event.button !== 0 || appState?.activeTool.type !== "text" || appState.editingTextElement || editing) return;
-  sceneBeforeText = api.getSceneElementsIncludingDeleted();
+  sceneBeforeText = api.getSceneElementsIncludingDeleted().map((element) => ({ ...element }));
   hiddenForText = live().filter((element) => containerTypes.has(element.type) && !element.customData?.tildeWireframe).map((element) => element.id);
   if (!hiddenForText.length) return;
   setLookSuspended(true);
@@ -366,7 +366,7 @@ export function pointerPressed(event) {
   pressAt = { x: event.clientX, y: event.clientY };
   const all = api?.getSceneElementsIncludingDeleted() ?? [];
   idsAtPress = new Set(all.map((element) => element.id));
-  if (!clickArrow) sceneBeforePress = all;
+  if (!clickArrow) sceneBeforePress = all.map((element) => ({ ...element }));
   isPressOnShape = true;
   if (editing && !isOnEditedShape(event.clientX, event.clientY)) {
     isPressOnShape = false;

@@ -205,6 +205,8 @@ final class AnnotationController: ObservableObject {
     var keepingDraw: Task<Void, Never>?
     /// Identifies the latest `keepingDraw` task so an older save never hides the canvas early.
     var keepingDrawToken = UUID()
+    /// Recovery backup of the outgoing Draw group while `keepingDraw` finishes capturing its images.
+    var pendingDrawBackup: SessionRecord.Note?
     var editWireframeTask: Task<Void, Never>?
     /// Draw's canvas is on its way to the pointer's screen.
     var movingDraw: Task<Void, Never>?
@@ -443,7 +445,15 @@ final class AnnotationController: ObservableObject {
         canvas.onCanvasChanged = { [weak self] in
             self?.drawChanged()
         }
-        canvas.onGroupChanged = { [weak self] in self?.objectWillChange.send() }
+        canvas.onGroupChanged = { [weak self] in
+            guard let self else {
+                return
+            }
+            if !drawing.panel.hasWireframes, wireframe.trackedWindow != nil, wireframe.shownNote == nil {
+                wireframe.resetWindow()
+            }
+            objectWillChange.send()
+        }
         canvas.onAddComment = { [weak self] in _ = self?.endDrawingGroup() }
         canvas.onComponentComment = { [weak self] target in self?.openComponentComment(target) }
         canvas.onClickAway = { [weak self] in
@@ -579,7 +589,16 @@ final class AnnotationController: ObservableObject {
         case .redoShape:
             drawing.panel.redoCanvas()
         case .openShapeComment:
-            Task { await addDrawingNote() }
+            let previousDraw = keepingDraw
+            let token = UUID()
+            keepingDrawToken = token
+            keepingDraw = Task {
+                await previousDraw?.value
+                await addDrawingNote()
+                if keepingDrawToken == token {
+                    keepingDraw = nil
+                }
+            }
         case .keepDrawing:
             drawing.panel.endEditing()
             drawing.panel.stopDrawing()
@@ -592,11 +611,16 @@ final class AnnotationController: ObservableObject {
                 wireframe.shownNote = nil
                 wireframe.resetWindow()
                 // Clear live Draw recovery state synchronously so a fast re-entry into Draw
-                // cannot have its own recovery state wiped by this outgoing task.
+                // cannot have its own recovery state wiped by this outgoing task, while keeping
+                // the outgoing backup until the capture finishes so Quit never loses it.
                 drawSaveTime.cancel()
+                let outgoingBackup = liveDrawGroup
                 liveDrawGroup = nil
                 liveDrawToken = UUID()
                 if hasShapes || keepingDraw != nil {
+                    if let outgoingBackup {
+                        pendingDrawBackup = outgoingBackup
+                    }
                     let sessionID = session?.id
                     var takenStream: AsyncStream<DrawingPanel.Drawing?>?
                     if hasShapes {
@@ -625,6 +649,7 @@ final class AnnotationController: ObservableObject {
                             }
                         }
                         if keepingDrawToken == token {
+                            pendingDrawBackup = nil
                             keepingDraw = nil
                             if !isDrawing {
                                 wireframe.reset()
@@ -633,6 +658,7 @@ final class AnnotationController: ObservableObject {
                         }
                     }
                 } else {
+                    pendingDrawBackup = nil
                     wireframe.reset()
                     drawing.panel.hide()
                 }

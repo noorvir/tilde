@@ -136,6 +136,7 @@ extension AnnotationController {
         // Reset wireframe window-tracking and canvas interaction state on session end.
         editWireframeTask?.cancel()
         editWireframeTask = nil
+        pendingDrawBackup = nil
         wireframe.reset()
         drawing.panel.endSession()
         commentBox.close()
@@ -259,6 +260,9 @@ extension AnnotationController {
                 anchor: pending.anchor, isUnfinished: true
             )
             unfinished.append(SessionSaver.Unfinished(note: note, capture: pending.capture))
+        }
+        if let pendingDrawBackup {
+            unfinished.append(SessionSaver.Unfinished(note: pendingDrawBackup, capture: nil))
         }
         if let liveDrawGroup {
             unfinished.append(SessionSaver.Unfinished(note: liveDrawGroup, capture: nil))

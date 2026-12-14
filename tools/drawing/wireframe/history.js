@@ -8,13 +8,15 @@ import { labelled, endLabel } from "./labels.js";
 export const wireframeHistory = { undo: [], redo: [] };
 
 function activeElements(scene) {
-  return scene.filter((element) => !element.isDeleted);
+  return scene
+    .filter((element) => !element.isDeleted && !taken.has(element.id))
+    .map((element) => ({ ...element }));
 }
 
 function applyOffset(entry) {
   if (!entry.dx && !entry.dy) return entry.elements;
   const { dx, dy } = entry;
-  return entry.elements.map((element) => (taken.has(element.id) ? element : { ...element, x: element.x + dx, y: element.y + dy }));
+  return entry.elements.map((element) => ({ ...element, x: element.x + dx, y: element.y + dy }));
 }
 
 export function shiftHistory(dx, dy) {
@@ -41,8 +43,11 @@ function restoreScene(from, to) {
   if (labelled) endLabel(true);
   const entry = from.pop();
   if (!entry) return;
-  to.push({ elements: activeElements(api.getSceneElementsIncludingDeleted()), dx: 0, dy: 0 });
-  api.updateScene({ elements: applyOffset(entry), appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+  const current = api.getSceneElementsIncludingDeleted();
+  to.push({ elements: activeElements(current), dx: 0, dy: 0 });
+  // Keep shapes already taken by an earlier note untouched so undo never resurrects or drops them.
+  const kept = current.filter((element) => !element.isDeleted && taken.has(element.id));
+  api.updateScene({ elements: [...kept, ...applyOffset(entry)], appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
   showHandles();
 }
 

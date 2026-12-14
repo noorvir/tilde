@@ -173,14 +173,16 @@ extension AnnotationController {
         if action == .wireframeTool, !wireframes.isOn {
             return false
         }
-        if isDrawing, !isDrawingPaused, drawing.panel.hasWireframes {
-            // D is a no-op while actively drawing; let it reach the canvas to switch a wireframe to Dropdown.
-            if action == .drawingMode {
+        if isDrawing, !isDrawingPaused, drawing.panel.hasWireframes,
+           event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+            let key = event.charactersIgnoringModifiers?.lowercased()
+            // D is a no-op while actively drawing; let bare D reach the canvas to switch a wireframe to Dropdown.
+            if action == .drawingMode, key == "d" {
                 return false
             }
             // While the Wireframe tool is chosen or the tool is down with wireframes on canvas,
-            // let O switch a wireframe component to Circle.
-            if action == .ellipseTool, drawing.isWireframeTool || drawing.isToolDown {
+            // let bare O switch a wireframe component to Circle without blocking a remapped Ellipse key.
+            if key == "o", drawing.isWireframeTool || drawing.isToolDown {
                 return false
             }
         }

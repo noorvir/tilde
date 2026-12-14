@@ -67,7 +67,7 @@ extension AnnotationController {
             drawing.panel.remove(note.drawingIDs)
             return
         }
-        if hasWireframes, let replaces {
+        if let replaces {
             keepWireframe(note, replacing: replaces)
             return
         }
@@ -145,6 +145,10 @@ extension AnnotationController {
         }
         guard let note = await drawing.note(of: taken), session?.id == sessionID else {
             drawing.panel.remove(taken.ids)
+            return
+        }
+        if let replaces {
+            keepWireframe(note, replacing: replaces)
             return
         }
         add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: false)

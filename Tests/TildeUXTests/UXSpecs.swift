@@ -1213,7 +1213,8 @@ struct UXSpecs {
             try await app.press("Edit Wireframe")
             try await app.waitToSee("Done, ⌘↩")
             let mark = after.mark
-            let cardRect = CGRect(x: mark + before.card + 10, y: middle - 10, width: 100, height: 20)
+            // Cover the card's top and bottom dashed borders (construction style has a light interior fill).
+            let cardRect = CGRect(x: mark + before.card + 10, y: middle - 24, width: 100, height: 48)
             try await waitFor(app, at: cardRect, Picture.isWireframe, atLeast: 100)
             try await app.key(.escape)
             try await app.hover(over: CGPoint(x: cardRect.midX, y: middle))
