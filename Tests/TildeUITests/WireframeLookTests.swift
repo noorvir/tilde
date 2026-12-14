@@ -61,7 +61,7 @@ struct WireframeLookTests {
         #expect(try await count(##"rect[fill="#FFFFFF"]"##) == 1)
 
         try await page.draw("setNoTool()")
-        try await page.drag(from: CGPoint(x: 60, y: 35), to: CGPoint(x: 60, y: 135))
+        try await page.drag(from: CGPoint(x: 60, y: 45), to: CGPoint(x: 60, y: 145))
         #expect(try under() == "[[10,110,100,50,0],[400,10,60,60,1]]")
 
         try await page.draw("clear()")

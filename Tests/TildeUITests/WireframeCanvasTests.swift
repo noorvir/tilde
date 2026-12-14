@@ -537,7 +537,7 @@ struct WireframeCanvasTests {
         // after it, so the grip goes under it.
         try await page.draw("restoreWireframe({shapes: [{type: 'card', rect: [100, 5, 100, 60], label: 'A long label'}], origin: [0, 0]})")
         try await page.hover(CGPoint(x: 150, y: 50))
-        #expect(try await gripInfo()?.hasPrefix("138,24,24,8,") == true)
+        #expect(try await gripInfo()?.hasPrefix("138,33,24,8,") == true)
 
         // At the bottom of the screen the chip is above the component, after the tag.
         try await page.draw("restoreWireframe({shapes: [{type: 'card', rect: [100, 740, 300, 50], label: 'Plan'}], origin: [0, 0]})")
@@ -1249,8 +1249,8 @@ struct WireframeCanvasTests {
         try await page.hover(CGPoint(x: 1150, y: 340))
         width = try await chipWidth()
         let right = try await chipBox()
-        // Near the right edge where clamping left would cover "Add label", the chip drops below.
-        #expect(right == [CanvasPage.size.width - width, 384, width], "\(right), \(width)")
+        // Near the right edge where clamping left would cover "Add label", the chip drops below, right-aligned with the component.
+        #expect(right == [1190 - width, 384, width], "\(right), \(width)")
 
         try await page.hover(CGPoint(x: 610, y: 520))
         width = try await chipWidth()

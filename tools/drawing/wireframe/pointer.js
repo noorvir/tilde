@@ -400,7 +400,7 @@ export function snapAgain() {
 export function snapPointer(event) {
   if (retargeted.has(event)) return;
   const active = isWireframeEditing();
-  if (!active && !adjusting && !commented && !labelled) return;
+  if (!active && !adjusting && !labelled) return;
   if (wireframeTool) {
     lastPointer = {
       target: event.target,
