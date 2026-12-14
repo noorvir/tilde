@@ -1343,12 +1343,15 @@ struct WireframeCanvasTests {
             (() => {
               const field = document.querySelector('.excalidraw-wysiwyg');
               if (!field) return 0;
+              field.focus();
               field.value = 'Note';
               field.dispatchEvent(new Event('input', { bubbles: true }));
               field.blur();
+              field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
               return 1;
             })()
         """)
+        try await page.settle()
         try await page.settle()
         #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["rectangle", "text"])
 

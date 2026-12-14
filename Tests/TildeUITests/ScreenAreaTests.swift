@@ -197,12 +197,12 @@ struct ScreenAreaTests {
     }
 
     @Test func resolveAcrossDisplayRearrangementPreservesLocalPosition() {
-        // Secondary starts to the right of primary at x = 1800; selection is 300 pt in from its left edge.
+        // Secondary starts at (1800, -271); selection is at local (300, 371) on that display.
         let initial = ScreenArea(displayID: secondary.displayID, rect: CGRect(x: 2100, y: 100, width: 400, height: 300))
         let movedSecondary = DisplayBounds(displayID: secondary.displayID, frame: CGRect(x: -1920, y: 0, width: 1920, height: 1080))
 
         let resolved = ScreenArea.resolve(initial, from: [primary, secondary], to: [primary, movedSecondary])
-        #expect(resolved == ScreenArea(displayID: secondary.displayID, rect: CGRect(x: -1620, y: 100, width: 400, height: 300)))
+        #expect(resolved == ScreenArea(displayID: secondary.displayID, rect: CGRect(x: -1620, y: 371, width: 400, height: 300)))
 
         var state = AreaSelectionState(selection: initial)
         state.revalidate(from: [primary, secondary], to: [primary, movedSecondary])
