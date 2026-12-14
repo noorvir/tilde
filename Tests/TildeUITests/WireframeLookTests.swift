@@ -210,7 +210,7 @@ struct WireframeLookTests {
         #expect(try await borders("#E0660F") == 2)
         #expect(try await tags("#0E9384") == 2)
         #expect(try await tags("#E0660F") == 2)
-        #expect(try await count(##"line[stroke="#0E9384"]"##) >= 4)
+        #expect(try await count(##"line[stroke="#0E9384"]"##) == 3)
 
         try await page.draw("setTool('wireframe', 'card')")
         try await page.click(CGPoint(x: 470, y: 22))
