@@ -73,6 +73,7 @@ struct HUDView: View {
                             .fixedSize()
                         if hud.isShown, controller.isPickingOnScreen {
                             HUDSourceDropdown(
+                                isAreaSelected: controller.isAreaClipSource,
                                 onSelectArea: { controller.dispatch(.selectArea) },
                                 onUsePicker: { controller.dispatch(.openPicker) }
                             )

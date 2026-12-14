@@ -10,6 +10,13 @@ extension AnnotationController {
         scope.source ?? .screen(hud.display ?? CGMainDisplayID())
     }
 
+    var isAreaClipSource: Bool {
+        if case .area = clipSource {
+            return true
+        }
+        return false
+    }
+
     /// The icon of the app whose window Record records; nil for a screen or a phone.
     var clipSourceAppIcon: NSImage? {
         guard case .window(let window) = clipSource else {

@@ -192,8 +192,11 @@ final class AnnotationController: ObservableObject {
     /// Dimmed cutout overlay panels for selecting a rectangular screen region to record.
     lazy var areaSelection: AreaSelectionController = {
         let selection = AreaSelectionController()
-        selection.onConfirm = { [weak self] area in self?.choose(.area(area)) }
         selection.onRecord = { [weak self] area in self?.chooseAndRecord(area) }
+        selection.onStartReadyRecord = { [weak self] in self?.dispatch(.record) }
+        selection.onAdjust = { [weak self] in self?.dispatch(.selectArea) }
+        selection.onTogglePause = { [weak self] in self?.dispatch(.record) }
+        selection.onStop = { [weak self] in self?.dispatch(.stop) }
         selection.onCancel = { [weak self] in self?.escapePressed() }
         selection.onKey = { [weak self] event in self?.handleKey(event, in: .overlay(hoveredNote: nil)) ?? false }
         selection.isOverPanel = { [weak self] point in self?.isOverPanel(point) ?? false }
@@ -591,6 +594,7 @@ final class AnnotationController: ObservableObject {
             restoreRecord = nil
         }
         syncChromeState()
+        syncAreaOverlay()
     }
 
     private func run(_ effect: SessionFlow.Effect) {
@@ -774,18 +778,11 @@ final class AnnotationController: ObservableObject {
         case .startAreaSelection:
             hover = nil
             sourcePicker.stopLoading()
-            let displays = activeDisplays()
-            let initial: ScreenArea?
-            if case .area(let current) = scope.source {
-                initial = ScreenArea.resolve(current, in: displays) ?? ScreenArea.load(from: defaults, displays: displays)
-            } else {
-                initial = ScreenArea.load(from: defaults, displays: displays)
-            }
-            areaSelection.open(initial: initial)
+            syncAreaOverlay()
             placeHUD()
             areaSelection.makeKey()
         case .stopAreaSelection:
-            areaSelection.close()
+            syncAreaOverlay()
         case .startSend: startSend()
         case .showSendFailure: notices.show(.reportNotSaved)
         }

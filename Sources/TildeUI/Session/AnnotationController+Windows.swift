@@ -195,18 +195,60 @@ extension AnnotationController {
         }
     }
 
-    /// Display configuration changed: re-validate any selected recording area against active displays.
-    func screensChanged() {
-        guard case .area(let area) = scope.source else {
+    /// Keeps the dimmed screen-area overlay and floating pill in step with the session state:
+    /// visible when selecting an area or in Record mode on an `.area` source, hidden whenever
+    /// preview/comment/question is open, the session is inactive, or another source/mode is active.
+    func syncAreaOverlay() {
+        guard isOpen, !isInactive, !overlays.isEmpty, let open = flow.session,
+              open.panel == nil, open.question == nil
+        else {
+            areaSelection.close()
             return
         }
-        if let valid = ScreenArea.resolve(area, in: activeDisplays()) {
-            if valid != area {
-                scope.set(.area(valid))
+        switch open.activity {
+        case .picking(.area):
+            let displays = activeDisplays()
+            let initial: ScreenArea?
+            if case .area(let current) = scope.source {
+                initial = ScreenArea.resolve(current, in: displays) ?? ScreenArea.load(from: defaults, displays: displays)
+            } else {
+                initial = ScreenArea.load(from: defaults, displays: displays)
             }
-        } else {
-            scope.set(nil)
+            areaSelection.present(.selecting, initialSelection: initial)
+        case .recording(let clip):
+            guard case .area(let area) = clipSource else {
+                areaSelection.close()
+                return
+            }
+            switch clip {
+            case .ready:
+                areaSelection.present(.ready(area))
+            case .starting:
+                areaSelection.present(.recording(area, .starting))
+            case .recording:
+                areaSelection.present(.recording(area, .recording))
+            case .paused:
+                areaSelection.present(.recording(area, .paused))
+            case .finishing:
+                areaSelection.present(.recording(area, .finishing))
+            }
+        case .annotating, .picking(.onScreen), .picking(.picker):
+            areaSelection.close()
         }
+    }
+
+    /// Display configuration changed: re-validate any selected recording area against active displays.
+    func screensChanged() {
+        if case .area(let area) = scope.source {
+            if let valid = ScreenArea.resolve(area, in: activeDisplays()) {
+                if valid != area {
+                    scope.set(.area(valid))
+                }
+            } else {
+                scope.set(nil)
+            }
+        }
+        syncAreaOverlay()
     }
 
     // MARK: - Source and scope
@@ -271,6 +313,9 @@ extension AnnotationController {
         hover = nil
         if isOpen, !overlays.isEmpty {
             layoutOverlays()
+        }
+        if !isDispatching {
+            syncAreaOverlay()
         }
         placeHUD()
         saver.saveSoon()

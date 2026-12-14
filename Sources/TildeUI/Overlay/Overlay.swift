@@ -394,6 +394,7 @@ final class OverlayView: NSView {
             blue.withAlphaComponent(0.6).setStroke()
             outline.stroke()
         } else if isActive, controller.isRecordMode, !controller.isPickingWindow,
+                  !controller.areaSelection.isOpen,
                   (window as? OverlayWindow)?.isWindowSized == false,
                   case .area(let area) = controller.clipSource,
                   (window?.screen?.displayID ?? area.displayID) == area.displayID

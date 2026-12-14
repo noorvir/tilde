@@ -91,22 +91,23 @@ private struct CameraButton: View {
 }
 
 /// While a click on screen chooses the source: a dropdown under the source button with the
-/// ways to choose. "Select on screen" has the check mark; "Select screen area" opens the area
-/// selection overlay; "Use window picker" opens the source picker in its place.
+/// ways to choose. The checkmark follows the active source kind ("Select screen area" when an
+/// area is active, else "Select on screen").
 struct HUDSourceDropdown: View {
     /// From the recording bar's leading end to the dropdown, so its rows line up with the
     /// source button above them.
     static let leadingInset = HUDAccessory.size.endInset - MenuCard<EmptyView>.padding
 
+    let isAreaSelected: Bool
     let onSelectArea: () -> Void
     let onUsePicker: () -> Void
 
     var body: some View {
         let width = HUDRecordingBar.sourceWidth
         MenuCard(width: width) {
-            // The current way to choose: selected, with nothing to do.
-            MenuRow(symbol: "cursorarrow", title: "Select on screen", isOn: true, width: width) {}
-            MenuRow(symbol: "rectangle.dashed", title: "Select screen area", width: width, action: onSelectArea)
+            // Clicking on screen picks a window or screen while this dropdown is open.
+            MenuRow(symbol: "cursorarrow", title: "Select on screen", isOn: !isAreaSelected, width: width) {}
+            MenuRow(symbol: "rectangle.dashed", title: "Select screen area", isOn: isAreaSelected, width: width, action: onSelectArea)
                 .tildeTooltip("Drag to record part of a screen")
                 .accessibilityHint("Drag to record part of a screen")
             MenuRow(symbol: "square.grid.2x2", title: "Use window picker", width: width, action: onUsePicker)
