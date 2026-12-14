@@ -114,7 +114,7 @@ private final class CanvasPicturePage {
         guard page.messages.all.contains("ready") else {
             throw Failed(reason: "the page did not load: \(page.messages.all)")
         }
-        _ = try await page.webView.evaluateJavaScript("window.tildeDraw.setWireframeIcons(\(WireframeMode.iconsJSON))")
+        _ = try await page.webView.evaluateJavaScript("window.tildeDraw.setWireframeIcons(\(WireframeMode.iconsJSON)); 0")
         return page
     }
 
