@@ -57,13 +57,11 @@
       "changes": [
         {
           "title": "Wireframes in Draw mode",
-          "text": "Sketch wireframe components alongside arrows, boxes, and text on one canvas."
+          "text": "Draw wireframes alongside arrows, shapes, and text on one canvas."
         }
       ],
       "improvements": [
-        "Switch wireframe kinds with single-letter shortcuts or one style menu with rows, columns, and borders.",
-        "Wireframe component comments now use the same comment box as Draw and Annotate.",
-        "Unified wireframes to one clean default style."
+        "Change wireframe types with single-letter shortcuts or one menu."
       ]
     },
     {
@@ -72,15 +70,11 @@
       "changes": [
         {
           "title": "Faster draw mode",
-          "text": "Draw and wireframe sessions are faster and more responsive."
+          "text": "Draw and wireframe sessions respond faster."
         }
       ],
-      "improvements": [
-        "More reliable mode switching, screen and camera recording, and Tilde Browser window handling.",
-        "Cleaner teardown of hot keys, event monitors, and background connections between sessions."
-      ],
       "fixes": [
-        "Fixed edge cases where rapid mode switches, clip stops, or slow screenshots could drop or overwrite work."
+        "More reliable mode switching, recording, and screenshots."
       ]
     },
     {
