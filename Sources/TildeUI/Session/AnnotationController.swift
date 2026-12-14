@@ -192,12 +192,11 @@ final class AnnotationController: ObservableObject {
     /// Dimmed cutout overlay panels for selecting a rectangular screen region to record.
     lazy var areaSelection: AreaSelectionController = {
         let selection = AreaSelectionController()
-        selection.onRecord = { [weak self] area in self?.chooseAndRecord(area) }
-        selection.onStartReadyRecord = { [weak self] in self?.dispatch(.record) }
-        selection.onAdjust = { [weak self] in self?.dispatch(.selectArea) }
+        selection.onRecord = { [weak self] area in self?.recordSelectedArea(area) }
+        selection.onAreaChanged = { [weak self] area in self?.areaSelectionChanged(area) }
         selection.onTogglePause = { [weak self] in self?.dispatch(.record) }
         selection.onStop = { [weak self] in self?.dispatch(.stop) }
-        selection.onCancel = { [weak self] in self?.escapePressed() }
+        selection.onCancel = { [weak self] in self?.cancelAreaMode() }
         selection.onKey = { [weak self] event in self?.handleKey(event, in: .overlay(hoveredNote: nil)) ?? false }
         selection.isOverPanel = { [weak self] point in self?.isOverPanel(point) ?? false }
         selection.hintDisplayID = { [weak self] in self?.hud.display }
@@ -793,6 +792,14 @@ final class AnnotationController: ObservableObject {
         // In the picker, Esc first goes from an app's windows back to the apps.
         if isSourcePickerOpen, sourcePicker.openApp != nil {
             sourcePicker.openApp = nil
+            return
+        }
+        if isPickingArea {
+            cancelAreaMode()
+            return
+        }
+        if recording == .ready, isAreaClipSource, confirmation == nil, !commentBox.isOpen, previewCard.id == nil {
+            cancelAreaMode()
             return
         }
         // In Draw without wireframes, Esc depends on how many shapes ↩ has not finished.

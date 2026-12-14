@@ -849,17 +849,7 @@ public struct SessionFlow: Equatable, Sendable {
             }
             return finishDrawingAndPanel(&open) + startPicking(&open)
 
-        case .selectArea:
-            guard open.activity == .recording(.ready) else {
-                return []
-            }
-            if let ask = guardOpenComment(&open) {
-                return ask
-            }
-            open.activity = .picking(.area)
-            return finishDrawingAndPanel(&open) + [.startPicking, .startAreaSelection]
-
-        case .openPicker, .choose, .chooseAndRecord:
+        case .openPicker, .selectArea, .choose, .chooseAndRecord:
             return []
 
         case .send:

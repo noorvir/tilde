@@ -132,10 +132,19 @@ extension AnnotationController {
         }
         // Before Tilde comes forward: macOS shows a Space with a window of the app it activates.
         overlays.moveToShownSpace()
-        // In recording mode the overlay takes the keys (Space records) without Tilde coming
-        // forward: an app that is not active shows no hover effects in the clip.
-        if recording != nil {
-            overlays.makeKey()
+        // In recording mode (including area selection), keep Tilde non-activating and defer key
+        // focus to the next turn so HUD button clicks always act on the very first click.
+        if recording != nil || isPickingArea {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isOpen, !self.commentBox.isOpen, self.previewCard.id == nil else {
+                    return
+                }
+                if self.areaSelection.isInteractive {
+                    self.areaSelection.makeKey()
+                } else if self.recording != nil {
+                    self.overlays.makeKey()
+                }
+            }
             return
         }
         otherApp.keyboardTaken()
@@ -143,7 +152,7 @@ extension AnnotationController {
         // An open comment box takes the typing, as before the session went inactive.
         if commentBox.isOpen {
             commentBox.focus()
-        } else if isPickingArea {
+        } else if areaSelection.isInteractive {
             areaSelection.makeKey()
         } else if !focusCanvas() {
             overlays.makeKey()
@@ -154,10 +163,10 @@ extension AnnotationController {
     /// or the preview has it or annotating is paused. In recording mode too, after a source is
     /// chosen, so Space records: the overlay takes keys there but not the pointer.
     func makeOverlayKey() {
-        guard overlayTakesInput || recording != nil || isPickingArea, !commentBox.isOpen, previewCard.id == nil else {
+        guard overlayTakesInput || recording != nil || areaSelection.isInteractive, !commentBox.isOpen, previewCard.id == nil else {
             return
         }
-        if isPickingArea {
+        if areaSelection.isInteractive {
             areaSelection.makeKey()
         } else if !focusCanvas() {
             overlays.makeKey()
@@ -181,14 +190,14 @@ extension AnnotationController {
     /// one that had it takes it back, so Esc and Tilde's keys never reach that app, as on the
     /// Space before.
     func activeSpaceChanged() {
-        guard overlayTakesInput || isPickingArea else {
+        guard overlayTakesInput || areaSelection.isInteractive else {
             return
         }
         if commentBox.isOpen {
             commentBox.focus()
         } else if previewCard.id != nil {
             previewCard.focus()
-        } else if isPickingArea {
+        } else if areaSelection.isInteractive {
             areaSelection.makeKey()
         } else {
             makeOverlayKey()
@@ -196,8 +205,9 @@ extension AnnotationController {
     }
 
     /// Keeps the dimmed screen-area overlay and floating pill in step with the session state:
-    /// visible when selecting an area or in Record mode on an `.area` source, hidden whenever
-    /// preview/comment/question is open, the session is inactive, or another source/mode is active.
+    /// interactive and adjustable when picking an area or Record-ready on an `.area` source,
+    /// click-through with Pause/Stop while recording, and hidden whenever preview/comment/question
+    /// is open, the session is inactive, or another source/mode is active.
     func syncAreaOverlay() {
         guard isOpen, !isInactive, !overlays.isEmpty, let open = flow.session,
               open.panel == nil, open.question == nil
@@ -214,7 +224,7 @@ extension AnnotationController {
             } else {
                 initial = ScreenArea.load(from: defaults, displays: displays)
             }
-            areaSelection.present(.selecting, initialSelection: initial)
+            areaSelection.present(.adjustable(initial))
         case .recording(let clip):
             guard case .area(let area) = clipSource else {
                 areaSelection.close()
@@ -222,7 +232,7 @@ extension AnnotationController {
             }
             switch clip {
             case .ready:
-                areaSelection.present(.ready(area))
+                areaSelection.present(.adjustable(area))
             case .starting:
                 areaSelection.present(.recording(area, .starting))
             case .recording:
@@ -235,6 +245,49 @@ extension AnnotationController {
         case .annotating, .picking(.onScreen), .picking(.picker):
             areaSelection.close()
         }
+    }
+
+    /// Persists an adjusted screen area immediately on mouse-up and updates the active source when ready.
+    func areaSelectionChanged(_ area: ScreenArea) {
+        ScreenArea.save(area, to: defaults, displays: activeDisplays())
+        if !isPickingArea, recording == .ready {
+            defaults.set(true, forKey: ScreenArea.usesSavedKey)
+            if scope.source != .area(area) {
+                scope.set(.area(area))
+            }
+        }
+    }
+
+    /// Starts recording the selected area from either area-picking or Record-ready mode.
+    func recordSelectedArea(_ area: ScreenArea) {
+        if isPickingArea {
+            chooseAndRecord(area)
+            return
+        }
+        ScreenArea.save(area, to: defaults, displays: activeDisplays())
+        defaults.set(true, forKey: ScreenArea.usesSavedKey)
+        if scope.source != .area(area) {
+            scope.set(.area(area))
+        }
+        dispatch(.record)
+    }
+
+    /// Leaves area mode cleanly without trapping the user in the dimmed overlay.
+    func cancelAreaMode() {
+        if isPickingArea {
+            if isAreaClipSource {
+                defaults.set(false, forKey: ScreenArea.usesSavedKey)
+                scope.set(nil)
+            }
+            dispatch(.escape)
+            return
+        }
+        if recording == .ready, isAreaClipSource {
+            defaults.set(false, forKey: ScreenArea.usesSavedKey)
+            scope.set(nil)
+            return
+        }
+        dispatch(.escape)
     }
 
     /// Display configuration changed: re-validate any selected recording area against active displays.
