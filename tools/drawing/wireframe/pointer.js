@@ -94,10 +94,16 @@ export function pointerWentThrough(isPress) {
   }
 }
 
-export function wireframeReleased() {
+export function wireframeReleased(onSettled) {
   const press = wireframePress;
   wireframePress = null;
-  setTimeout(() => finishWireframeShape(press), 0);
+  setTimeout(() => {
+    try {
+      finishWireframeShape(press);
+    } finally {
+      onSettled?.();
+    }
+  }, 0);
 }
 
 function finishWireframeShape(press) {

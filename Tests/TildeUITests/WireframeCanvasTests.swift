@@ -297,6 +297,17 @@ struct WireframeCanvasTests {
         #expect(restored[1]["color"]?.stringValue == "#FF3B30")
     }
 
+    /// Drawing the first wireframe component posts `hasWireframes` before `group` so Tilde never
+    /// treats the settling Excalidraw rectangle as a non-wireframe Draw shape.
+    @Test func firstWireframeComponentPostsHasWireframesBeforeGroup() async throws {
+        try await start(tool: "card")
+        page.messages.removeAll()
+        try await page.drag(from: corner, to: CGPoint(x: corner.x + 240, y: corner.y + 120))
+        let wfIndex = try #require(page.messages.firstIndex(of: "hasWireframes"))
+        let groupIndex = try #require(page.messages.firstIndex(of: "group"))
+        #expect(wfIndex < groupIndex, "expected hasWireframes before group, got \(page.messages)")
+    }
+
     /// A note's free text and a component's text show again from its report.
     @Test func aNotesTextShowsAgain() async throws {
         try await start(tool: "card")

@@ -1151,7 +1151,8 @@ struct UXSpecs {
             try await app.hover(over: grab)
             try await Task.sleep(for: .milliseconds(50))
             try await app.drag(from: grab, to: CGPoint(x: start.x + 80, y: start.y + 120))
-            try await waitFor(app, at: CGRect(x: start.x + 20, y: start.y + 137, width: 120, height: 6), Picture.isWireframe, atLeast: 40)
+            // Allow ±10 pt around start.y + 140 because moving without ⌘ snaps to nearby layout rows within 8 pt.
+            try await waitFor(app, at: CGRect(x: start.x + 20, y: start.y + 130, width: 120, height: 20), Picture.isWireframe, atLeast: 40)
             try await waitFor(app, at: CGRect(x: start.x + 20, y: start.y + 10, width: 120, height: 20), Picture.isWireframe, atMost: 0)
             step("tool down, the window behind clicked, card moved")
 

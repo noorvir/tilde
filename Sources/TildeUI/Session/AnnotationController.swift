@@ -467,14 +467,16 @@ final class AnnotationController: ObservableObject {
         canvas.onCanvasChanged = { [weak self] in
             self?.drawChanged()
         }
-        canvas.onGroupChanged = { [weak self] in
+        canvas.onWireframesChanged = { [weak self] hasWireframes in
             guard let self else {
                 return
             }
-            if !drawing.panel.hasWireframes, wireframe.trackedWindow != nil, wireframe.shownNote == nil {
+            if !hasWireframes, wireframe.trackedWindow != nil, wireframe.shownNote == nil {
                 wireframe.resetWindow()
             }
-            objectWillChange.send()
+        }
+        canvas.onGroupChanged = { [weak self] in
+            self?.objectWillChange.send()
         }
         canvas.onAddComment = { [weak self] in _ = self?.endDrawingGroup() }
         canvas.onComponentComment = { [weak self] target in self?.openComponentComment(target) }

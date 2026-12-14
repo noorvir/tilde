@@ -435,15 +435,17 @@ export function groupChanged() {
   const appState = api.getAppState();
   const unfinished = new Set([clickArrow?.id, appState.newElement?.id, appState.multiElement?.id, appState.editingTextElement?.id]);
   const untaken = live().filter((element) => !taken.has(element.id) && !unfinished.has(element.id));
-  const isGroup = !editing && untaken.length > 0;
-  if (isGroup !== hasGroup) {
-    hasGroup = isGroup;
-    post(isGroup ? "group" : "noGroup");
-  }
+  // Post wireframe presence before group presence so Tilde never sees a freshly drawn
+  // wireframe component as a non-wireframe Draw group in between the two messages.
   const hasWF = !editing && untaken.some((element) => Boolean(element.customData?.tildeWireframe));
   if (hasWF !== hasWireframeGroup) {
     hasWireframeGroup = hasWF;
     post(hasWF ? "hasWireframes" : "noWireframes");
+  }
+  const isGroup = !editing && untaken.length > 0;
+  if (isGroup !== hasGroup) {
+    hasGroup = isGroup;
+    post(isGroup ? "group" : "noGroup");
   }
   if (endsGroup && hasGroup) {
     endsGroup = false;
@@ -949,7 +951,13 @@ export function moveToRelease(event) {
 export function pointerReleased(event) {
   isPressed = false;
   if (wireframeTool && !hoverEditingDraw) {
-    wireframeReleased();
+    // Hold groupChanged until finishWireframeShape converts Excalidraw's raw rectangle into a
+    // wireframe component; otherwise onChange posts "group" without "hasWireframes".
+    isSettling = true;
+    wireframeReleased(() => {
+      isSettling = false;
+      groupChanged();
+    });
     return;
   }
   if (!isPressOnShape) return;

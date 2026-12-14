@@ -25,6 +25,8 @@ final class DrawingPanel {
     var onCanvasChanged: () -> Void = {}
     /// Whether Draw has unsubmitted shapes changed.
     var onGroupChanged: () -> Void = {}
+    /// Whether Draw has untaken wireframe components changed.
+    var onWireframesChanged: (Bool) -> Void = { _ in }
     var onClickAway: () -> Void = {}
     /// Add comment in the canvas's context menu.
     var onAddComment: () -> Void = {}

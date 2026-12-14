@@ -72,6 +72,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     private(set) var hasWireframes = false {
         didSet {
             if hasWireframes != oldValue {
+                owner?.onWireframesChanged(hasWireframes)
                 owner?.onGroupChanged()
             }
         }
