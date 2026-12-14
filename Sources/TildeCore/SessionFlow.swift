@@ -509,7 +509,7 @@ public struct SessionFlow: Equatable, Sendable {
         case .clearAll: facts.notes > 0
         case .cancelSession: facts.notes > 0 || open.holdsClip
         case .deleteNote: facts.notes > 0
-        case .discardShapes: open.canvas == .draw && facts.shapes > 0
+        case .discardShapes: open.isDrawing && facts.shapes > 0 && !facts.hasWireframes
         case .restore, nil: true
         }
         if !isAboutSomething {
