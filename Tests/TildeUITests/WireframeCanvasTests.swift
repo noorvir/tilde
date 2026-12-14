@@ -387,13 +387,10 @@ struct WireframeCanvasTests {
         try await page.press("Enter")
         #expect(try await !page.takesPointer(empty))
 
-        // So does a comment that is typed: a press elsewhere keeps it.
+        // Clicking the Comment button posts a componentComment request for Tilde's native panel.
         try await page.hover(inside)
         try await page.click(on: "#tilde-chip [data-menu=\"comment\"]")
-        #expect(try await page.shows("#tilde-comment"))
-        #expect(try await page.takesPointer(empty))
-        #expect(try await page.press("Escape"))
-        #expect(try await !page.takesPointer(empty))
+        #expect(page.messages.contains { $0.hasPrefix("componentComment:") })
     }
 
     // MARK: - Move, resize and copy
@@ -975,9 +972,9 @@ struct WireframeCanvasTests {
 
     // MARK: - The chip
 
-    /// The chip's inline icon strip changes the kind in one click without a dropdown, and single-
-    /// letter shortcuts (S, C, O, B, G, L, D) switch the hovered or last-drawn component's kind
-    /// while keeping its place, label, text, and borders.
+    /// The chip's style menu changes the kind and stays open so options can be adjusted at once,
+    /// and single-letter shortcuts (S, C, O, B, G, L, D) switch the hovered or last-drawn
+    /// component's kind while keeping its place, label, text, and borders.
     @Test func theChipChangesTheKind() async throws {
         try await drawComponent("card")
         // Right after drawing, letter shortcuts switch the last-drawn component directly.
@@ -993,8 +990,10 @@ struct WireframeCanvasTests {
         try await page.typeLabel("Compare")
         try await page.press("Enter")
         try await page.hover(inside)
-        #expect(try await page.shows("[data-kind=\"table\"]"))
+        #expect(try await !page.shows("#tilde-kinds"))
 
+        try await page.click(on: Self.chip)
+        #expect(try await page.shows("#tilde-kinds"))
         try await page.click(on: "[data-kind=\"table\"]")
         let changed = try await page.shapes()
         #expect(changed.map(\.type) == ["table"])
@@ -1002,36 +1001,40 @@ struct WireframeCanvasTests {
         #expect(changed.map(\.text) == ["Compare"])
         #expect(changed.map(\.rect) == [[200, 150, 240, 120]])
         #expect(changed.map(\.borders) == [allBorders])
+        // The menu stays open with Table's row/col controls visible right away.
+        #expect(try await page.shows("#tilde-kinds"))
+        #expect(try await page.shows("#tilde-kinds [data-action=\"rows:1\"]"))
+        #expect(try await page.press("Escape"))
+        #expect(try await !page.shows("#tilde-kinds"))
 
-        // Letter shortcuts also switch a hovered component's kind (and Undo reverts it).
+        // Letter shortcuts also switch a hovered component's kind.
         for (letter, expected) in [("s", "section"), ("l", "list"), ("d", "dropdown"), ("o", "ellipse"), ("g", "table")] {
             #expect(try await page.press(letter))
             #expect(try await page.shapes().map(\.type) == [expected], "\(letter)")
         }
     }
 
-    /// The chip's controls set the borders, the rows and columns of a table, and the fill of an
+    /// The unified style menu sets borders, the rows and columns of a table, and the fill of an
     /// ellipse, which the next ellipse takes.
     @Test func theChipSetsBordersRowsAndFill() async throws {
         try await drawComponent("table")
         try await page.hover(inside)
-        try await page.click(on: Self.bordersButton)
-        try await page.click(on: "[data-action=\"border:top\"]")
+        try await page.click(on: Self.chip)
+        try await page.click(on: "#tilde-kinds [data-action=\"border:top\"]")
         #expect(try await page.shapes().map(\.borders) == [["right", "bottom", "left"]])
-        try await page.click(on: "[data-action=\"border:left\"]")
+        try await page.click(on: "#tilde-kinds [data-action=\"border:left\"]")
         #expect(try await page.shapes().map(\.borders) == [["right", "bottom"]])
-        try await page.click(on: "[data-action=\"border:all\"]")
+        try await page.click(on: "#tilde-kinds [data-action=\"border:all\"]")
         #expect(try await page.shapes().map(\.borders) == [allBorders])
-        try await page.click(on: "[data-action=\"border:all\"]")
+        try await page.click(on: "#tilde-kinds [data-action=\"border:all\"]")
         #expect(try await page.shapes().map(\.borders) == [[]])
-        try await page.click(on: Self.bordersButton)
 
         // A table of 240 × 120 has 3 rows and 2 columns until they are set.
-        try await page.click(on: "[data-action=\"rows:1\"]")
-        try await page.click(on: "[data-action=\"columns:1\"]")
-        try await page.click(on: "[data-action=\"columns:1\"]")
-        try await page.click(on: "[data-action=\"rows:-1\"]")
-        try await page.click(on: "[data-action=\"rows:-1\"]")
+        try await page.click(on: "#tilde-kinds [data-action=\"rows:1\"]")
+        try await page.click(on: "#tilde-kinds [data-action=\"columns:1\"]")
+        try await page.click(on: "#tilde-kinds [data-action=\"columns:1\"]")
+        try await page.click(on: "#tilde-kinds [data-action=\"rows:-1\"]")
+        try await page.click(on: "#tilde-kinds [data-action=\"rows:-1\"]")
         let table = try await page.shapes()
         #expect(table.map(\.rows) == [2])
         #expect(table.map(\.columns) == [4])
@@ -1039,60 +1042,42 @@ struct WireframeCanvasTests {
 
         try await drawComponent("ellipse")
         try await page.hover(inside)
-        try await page.click(on: "[data-action=\"filled\"]")
+        try await page.click(on: Self.chip)
+        try await page.click(on: "#tilde-kinds [data-action=\"filled\"]")
         #expect(try await page.shapes().map(\.filled) == [false])
         try await drawComponent("ellipse", from: CGPoint(x: 600, y: 400), to: CGPoint(x: 800, y: 600))
         #expect(try await page.shapes().map(\.filled) == [false, false])
     }
 
-    /// The chip's Comment button opens a box for that component's comment only. ⌘Return, a
-    /// click elsewhere or a second click on the button keeps it, and the report has it; Esc
-    /// closes only the box and keeps the comment as it was, and leaves no step for Esc after.
+    /// The chip's Comment button posts a native comment request for that component, and
+    /// `setComponentComment` stores the comment on that component only.
     @Test func theChipsCommentButtonOpensTheComponentsComment() async throws {
         try await drawComponent("card")
         try await drawComponent("table", from: CGPoint(x: 600, y: 400), to: CGPoint(x: 800, y: 600))
         let button = "#tilde-chip [data-menu=\"comment\"]"
         try await page.hover(inside)
-        #expect(try await !page.shows("#tilde-comment"))
-
         try await page.click(on: button)
-        #expect(try await page.shows("#tilde-comment"))
-        try await typeComment("Use the brand blue")
-        #expect(try await page.press("Enter", meta: true))
-        #expect(try await !page.shows("#tilde-comment"))
+
+        let rawMessage = try #require(page.messages.last { $0.hasPrefix("componentComment:") })
+        let json = String(rawMessage.dropFirst("componentComment:".count))
+        let payload = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let group = try #require(payload["group"] as? String)
+        #expect(payload["chip"] as? String == "Card")
+        #expect(payload["comment"] as? String == "")
+
+        try await page.draw("setComponentComment('\(group)', 'Use the brand blue')")
         #expect(try await comments() == ["Use the brand blue", nil])
 
         try await page.hover(inside)
         try await page.click(on: button)
-        #expect(try await page.run("document.getElementById('tilde-comment-field').value") as? String == "Use the brand blue")
-        try await typeComment("Another")
-        #expect(try await page.press("Escape"))
-        #expect(try await !page.shows("#tilde-comment"))
-        #expect(try await comments() == ["Use the brand blue", nil])
-        // The comment took no step of Esc: the next one reaches Tilde.
-        #expect(!page.messages.contains("escape"))
-        try await page.press("Escape")
-        #expect(page.messages.contains("escape"))
+        let second = try #require(page.messages.last { $0.hasPrefix("componentComment:") })
+        #expect(second.contains(#""comment":"Use the brand blue""#))
 
-        try await page.hover(inside)
-        try await page.click(on: button)
-        try await typeComment("Wider")
-        try await page.click(CGPoint(x: 1000, y: 100))
-        #expect(try await comments() == ["Wider", nil])
-
-        try await page.hover(inside)
-        try await page.click(on: button)
-        try await typeComment("Narrower")
-        try await page.click(on: button)
-        #expect(try await !page.shows("#tilde-comment"))
+        try await page.draw("setComponentComment('\(group)', 'Narrower')")
         #expect(try await comments() == ["Narrower", nil])
 
         let taken = try await page.run("window.tildeDraw.takeNewShapes()") as? String ?? ""
         #expect(taken.contains(#""comment":"Narrower""#))
-    }
-
-    private func typeComment(_ text: String) async throws {
-        try await page.run("(() => { const field = document.getElementById('tilde-comment-field'); field.value = '\(text)'; return 0; })()")
     }
 
     private func comments() async throws -> [String?] {
@@ -1101,16 +1086,16 @@ struct WireframeCanvasTests {
 
     // MARK: - Esc
 
-    /// Esc steps back one level at a time: the borders menu, then the selection; only with
-    /// nothing selected does it reach Tilde, which puts the tool down.
+    /// Esc steps back one level at a time: the style menu, then the selection; only with nothing
+    /// selected does it reach Tilde, which puts the tool down.
     @Test func escStepsBackBeforeItReachesTilde() async throws {
         try await drawComponent("card")
         try await page.click(inside)
-        try await page.click(on: Self.bordersButton)
-        #expect(try await page.shows("#tilde-borders"))
+        try await page.click(on: Self.chip)
+        #expect(try await page.shows("#tilde-kinds"))
 
         #expect(try await page.press("Escape"))
-        #expect(try await !page.shows("#tilde-borders"))
+        #expect(try await !page.shows("#tilde-kinds"))
         #expect(!page.messages.contains("escape"))
 
         #expect(try await page.press("Escape"))
@@ -1223,14 +1208,13 @@ struct WireframeCanvasTests {
         #expect(try await page.rawShapes().first?["type"]?.stringValue == "ellipse")
     }
 
-    /// The chip goes just above the component, right-aligned with it. The pointer gets from the
-    /// component to the chip without the chip going.
+    /// The chip goes just above the component, right-aligned with it and flush with the tag.
     @Test func theChipIsAboveTheComponent() async throws {
         try await restore("[{type: 'card', rect: [200, 150, 240, 120], label: 'Plan'}]")
         try await page.hover(inside)
         let width = try await chipWidth()
-        // The chip is 22 high and 6 above the component; the tag "Plan" is 38 wide.
-        #expect(try await chipBox() == [max(440 - width, 242), 122, width])
+        // The chip is 22 high and 4 above the component; the tag "Plan" is 38 wide.
+        #expect(try await chipBox() == [max(440 - width, 244), 124, width])
 
         try await page.hover(CGPoint(x: 430, y: 147))
         #expect(try await page.shows("#tilde-chip"))
@@ -1244,70 +1228,68 @@ struct WireframeCanvasTests {
         try await restore("[{type: 'card', rect: [300, 10, 200, 60], label: 'Plan'}, {type: 'card', rect: [700, 10, 200, 60]}]")
         try await page.hover(CGPoint(x: 400, y: 40))
         var width = try await chipWidth()
-        #expect(try await chipBox() == [max(500 - width, 342), 76, width])
+        #expect(try await chipBox() == [max(500 - width, 344), 74, width])
 
         try await page.hover(CGPoint(x: 800, y: 40))
         width = try await chipWidth()
         // "Add label" makes the tag 73 wide.
-        #expect(try await chipBox() == [max(900 - width, 777), 76, width])
+        #expect(try await chipBox() == [max(900 - width, 779), 74, width])
         try await page.hover(CGPoint(x: 890, y: 73))
         #expect(try await page.shows("#tilde-chip"))
     }
 
-    /// The chip stays on the screen at its left and right edges, and is wider than a narrow
-    /// component.
+    /// The chip stays on the screen at its left and right edges, never covers the label tag, and
+    /// drops below when clamping left at the right edge would cover the tag.
     @Test func theChipStaysOnTheScreen() async throws {
         try await restore("[{type: 'card', rect: [-60, 100, 200, 80]}, {type: 'table', rect: [1100, 300, 90, 80]}, {type: 'button', rect: [600, 500, 20, 40]}]")
         try await page.hover(CGPoint(x: 50, y: 140))
         var width = try await chipWidth()
-        #expect(try await chipBox() == [max(140 - width, -60 + 73 + 4, 0), 72, width])
+        #expect(try await chipBox() == [max(140 - width, -60 + 73 + 6, 0), 74, width])
 
         try await page.hover(CGPoint(x: 1150, y: 340))
         width = try await chipWidth()
         let right = try await chipBox()
-        #expect(right == [CanvasPage.size.width - width, 272, width], "\(right), \(width)")
+        // Near the right edge where clamping left would cover "Add label", the chip drops below.
+        #expect(right == [CanvasPage.size.width - width, 384, width], "\(right), \(width)")
 
         try await page.hover(CGPoint(x: 610, y: 520))
         width = try await chipWidth()
-        #expect(try await chipBox() == [677, 472, width])
+        #expect(try await chipBox() == [679, 474, width])
         #expect(width > 20)
     }
 
-    /// The Borders button shows the borders that are on, and opens a menu of all borders and
-    /// each side, with what is on checked. It stays open while borders change, and closes on a
-    /// second click on the button, on Esc and on a click elsewhere. Near the screen's corner it
-    /// stays on the screen.
+    /// The style menu includes a row of 5 border toggles (All, Top, Right, Bottom, Left) that
+    /// stays open while borders change, and closes on a second click on the chip, on Esc, and on
+    /// a click elsewhere. Near the screen's corner it stays on the screen.
     @Test func theBordersMenuSetsEachSide() async throws {
         try await drawComponent("card")
         try await page.hover(inside)
-        #expect(try await page.run("document.querySelectorAll('\(Self.bordersButton) path[stroke-width=\"2.5\"]').length") as? Int == 4)
-        #expect(try await !page.shows("#tilde-borders"))
+        #expect(try await !page.shows("#tilde-kinds"))
 
-        try await page.click(on: Self.bordersButton)
-        #expect(try await page.shows("#tilde-borders"))
-        #expect(try await checked() == ["All borders": true, "Top": true, "Right": true, "Bottom": true, "Left": true])
-        try await page.click(on: "#tilde-borders [data-action=\"border:top\"]")
+        try await page.click(on: Self.chip)
+        #expect(try await page.shows("#tilde-kinds"))
+        #expect(try await checked() == ["All borders": true, "Top border": true, "Right border": true, "Bottom border": true, "Left border": true])
+        try await page.click(on: "#tilde-kinds [data-action=\"border:top\"]")
         #expect(try await page.shapes().map(\.borders) == [["right", "bottom", "left"]])
-        #expect(try await checked() == ["All borders": false, "Top": false, "Right": true, "Bottom": true, "Left": true])
-        #expect(try await page.run("document.querySelectorAll('\(Self.bordersButton) path[stroke-width=\"2.5\"]').length") as? Int == 3)
-        try await page.click(on: "#tilde-borders [data-action=\"border:all\"]")
+        #expect(try await checked() == ["All borders": false, "Top border": false, "Right border": true, "Bottom border": true, "Left border": true])
+        try await page.click(on: "#tilde-kinds [data-action=\"border:all\"]")
         #expect(try await page.shapes().map(\.borders) == [allBorders])
-        #expect(try await page.shows("#tilde-borders"))
+        #expect(try await page.shows("#tilde-kinds"))
 
-        try await page.click(on: Self.bordersButton)
-        #expect(try await !page.shows("#tilde-borders"))
-        try await page.click(on: Self.bordersButton)
+        try await page.click(on: Self.chip)
+        #expect(try await !page.shows("#tilde-kinds"))
+        try await page.click(on: Self.chip)
         try await page.press("Escape")
-        #expect(try await !page.shows("#tilde-borders"))
+        #expect(try await !page.shows("#tilde-kinds"))
         #expect(!page.messages.contains("escape"))
-        try await page.click(on: Self.bordersButton)
+        try await page.click(on: Self.chip)
         try await page.click(CGPoint(x: 900, y: 100))
-        #expect(try await !page.shows("#tilde-borders"))
+        #expect(try await !page.shows("#tilde-kinds"))
 
         try await restore("[{type: 'card', rect: [1080, 740, 110, 50]}]")
         try await page.hover(CGPoint(x: 1130, y: 760))
-        try await page.click(on: Self.bordersButton)
-        let menu = try await box(of: "#tilde-borders")
+        try await page.click(on: Self.chip)
+        let menu = try await box(of: "#tilde-kinds")
         #expect(menu[0] >= 0 && menu[0] + menu[2] <= CanvasPage.size.width)
         #expect(menu[1] >= 0 && menu[1] + menu[3] <= CanvasPage.size.height)
     }
@@ -1339,16 +1321,14 @@ struct WireframeCanvasTests {
         return CGPoint(x: box[0] + box[2] / 2, y: box[1] + box[3] / 2)
     }
 
-    /// Each row of the borders menu, and whether it is checked.
+    /// Each border toggle in the style menu, and whether it is checked.
     private func checked() async throws -> [String: Bool] {
-        let script = "JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tilde-borders [role=menuitemcheckbox]')].map((row) => [row.textContent.replace('✓', ''), row.getAttribute('aria-checked') === 'true'])))"
+        let script = "JSON.stringify(Object.fromEntries([...document.querySelectorAll('#tilde-kinds [role=menuitemcheckbox]')].map((row) => [row.getAttribute('aria-label'), row.getAttribute('aria-checked') === 'true'])))"
         let text = try await page.run(script) as? String ?? "{}"
         return (try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Bool]) ?? [:]
     }
 
-    /// The handles of a component: the chip just below it, the square at each corner, and the
-    /// grip on its top edge.
+    /// The handles of a component: the chip above it, the square at each corner, and the grip.
     private static let chip = "#tilde-chip"
-    private static let bordersButton = "#tilde-chip [data-menu=\"borders\"]"
     private static let resizer = "[data-corner=\"se\"]"
 }

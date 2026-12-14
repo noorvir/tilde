@@ -74,12 +74,12 @@ struct WireframeLookTests {
         try await page.draw("setTool('wireframe', 'card')")
         try await restore("[{type: 'card', rect: [200, 150, 240, 120], label: 'Plan'}, {type: 'list', rect: [500, 5, 100, 200], label: 'Tags'}]")
         #expect(try await texts() == "Plan,Tags")
-        #expect(try await count(##"rect[x="200"][y="133"][width="38"][height="15"]"##) == 1)
-        #expect(try await count(##"rect[x="500"][y="7"]"##) == 1)
+        #expect(try await count(##"rect[x="200"][y="124"][width="38"][height="22"]"##) == 1)
+        #expect(try await count(##"rect[x="500"][y="9"]"##) == 1)
 
-        try await page.click(CGPoint(x: 210, y: 140))
+        try await page.click(CGPoint(x: 210, y: 135))
         #expect(try await page.shows("#tilde-label"))
-        #expect(try await page.run("[getComputedStyle(document.getElementById('tilde-label')).left, getComputedStyle(document.getElementById('tilde-label')).top].join()") as? String == "200px,133px")
+        #expect(try await page.run("[getComputedStyle(document.getElementById('tilde-label')).left, getComputedStyle(document.getElementById('tilde-label')).top].join()") as? String == "200px,124px")
         // While it is typed, the tag shows only in the field.
         #expect(try await count("text") == 1)
     }
@@ -128,17 +128,18 @@ struct WireframeLookTests {
     @Test func anEmptyTagSaysAddLabelAndKeepsItsSize() async throws {
         try await page.draw("setTool('wireframe', 'card')")
         try await restore("[{type: 'card', rect: [200, 150, 240, 120]}]")
-        let emptyTag = ##"rect[x="200"][y="133"][width="73"][height="15"][fill="#2F7BF6"]"##
+        let emptyTag = ##"rect[x="200"][y="124"][width="73"][height="22"][fill="#2F7BF6"]"##
         #expect(try await count(emptyTag) == 1)
         #expect(try await texts() == "Add label")
 
         try await page.hover(CGPoint(x: 320, y: 210))
-        #expect(try await count(##"rect[x="200"][y="133"][width="73"][height="15"][fill="#1D5BD8"]"##) == 1)
+        #expect(try await count(##"rect[x="200"][y="124"][width="73"][height="22"][fill="#1D5BD8"]"##) == 1)
         #expect(try await texts() == "Add label")
-        try await page.hover(CGPoint(x: 260, y: 140))
+        try await page.hover(CGPoint(x: 260, y: 135))
         #expect(try await texts() == "Add label")
 
         try await page.hover(CGPoint(x: 800, y: 600))
+        try await Task.sleep(for: .milliseconds(260))
         #expect(try await count(emptyTag) == 1)
     }
 
@@ -146,10 +147,10 @@ struct WireframeLookTests {
     @Test func doneLeavesNoEmptyTagInThePictures() async throws {
         try await page.draw("setTool('wireframe', 'card')")
         try await restore("[{type: 'card', rect: [200, 150, 240, 120]}, {type: 'card', rect: [600, 150, 240, 120], label: 'Plan'}]")
-        #expect(try await count(##"rect[height="15"]"##) == 2)
+        #expect(try await count(##"rect[height="22"]"##) == 2)
 
         _ = try await page.takeShapes()
-        #expect(try await count(##"rect[height="15"]"##) == 1)
+        #expect(try await count(##"rect[height="22"]"##) == 1)
         #expect(try await texts() == "Plan")
     }
 
@@ -158,22 +159,22 @@ struct WireframeLookTests {
     @Test func aClickOnTheTagEditsTheLabel() async throws {
         try await page.draw("setTool('wireframe', 'card')")
         try await restore("[{type: 'card', rect: [200, 150, 240, 120]}]")
-        try await page.click(CGPoint(x: 210, y: 140))
+        try await page.click(CGPoint(x: 210, y: 135))
         #expect(try await page.shows("#tilde-label"))
         let place = "[getComputedStyle(document.getElementById('tilde-label')).left, getComputedStyle(document.getElementById('tilde-label')).top].join()"
-        #expect(try await page.run(place) as? String == "200px,133px")
+        #expect(try await page.run(place) as? String == "200px,124px")
         try await page.typeLabel("Pricing plans")
         #expect(try await page.run("document.getElementById('tilde-label').style.width") as? String == "101px")
         try await page.press("Enter")
         #expect(try await page.shapes().map(\.label) == ["Pricing plans"])
         #expect(try await page.shapes().map(\.rect) == [[200, 150, 240, 120]])
 
-        try await page.click(CGPoint(x: 210, y: 140))
+        try await page.click(CGPoint(x: 210, y: 135))
         try await page.typeLabel("Plans")
         try await page.press("Escape")
         #expect(try await page.shapes().map(\.label) == ["Pricing plans"])
 
-        try await page.click(CGPoint(x: 210, y: 140))
+        try await page.click(CGPoint(x: 210, y: 135))
         try await page.typeLabel("Plans")
         try await page.click(CGPoint(x: 800, y: 600))
         #expect(try await page.shapes().map(\.label) == ["Plans"])
@@ -203,7 +204,7 @@ struct WireframeLookTests {
             try await count(##"rect[fill="none"][stroke="\##(colour)"]"##)
         }
         func tags(_ colour: String) async throws -> Int {
-            try await count(##"rect[height="15"][fill="\##(colour)"]"##)
+            try await count(##"rect[height="22"][fill="\##(colour)"]"##)
         }
         #expect(try await borders("#2F7BF6") == 1)
         #expect(try await borders("#0E9384") == 2)
@@ -213,7 +214,7 @@ struct WireframeLookTests {
         #expect(try await count(##"line[stroke="#0E9384"]"##) == 3)
 
         try await page.draw("setTool('wireframe', 'card')")
-        try await page.click(CGPoint(x: 470, y: 22))
+        try await page.click(CGPoint(x: 470, y: 14))
         #expect(try await page.shows("#tilde-label"))
         #expect(try await page.run("getComputedStyle(document.getElementById('tilde-label')).backgroundColor") as? String == "rgb(224, 102, 15)")
     }

@@ -61,6 +61,8 @@
         }
       ],
       "improvements": [
+        "Switch wireframe kinds with single-letter shortcuts or one style menu with rows, columns, and borders.",
+        "Wireframe component comments now use the same comment box as Draw and Annotate.",
         "Unified wireframes to one clean default style."
       ]
     },

@@ -1193,13 +1193,13 @@ struct UXSpecs {
             #expect(abs(after.card - before.card) <= 1)
             step("card kept to the window in \(moving.count) frames")
 
-            // The comment is the card's own: its chip's Comment button opens a box for it,
-            // and ⌘↩ keeps it. Done then makes the note at once, with no comment box.
+            // The comment is the card's own: its chip's Comment button opens Tilde's native
+            // comment box, and Return keeps it. Done then makes the note at once.
             try await app.press("Comment")
-            try await app.waitToSee("⌘↩ keeps it · Esc closes")
+            try await app.waitToSee("add")
             try await app.type("A card here")
-            try await app.key(.enter, command: true)
-            try await app.waitNotToSee("⌘↩ keeps it · Esc closes")
+            try await app.key(.enter)
+            try await app.waitNotToSee("add")
             try await app.key(.enter, command: true)
             try await app.waitNotToSee("Done, ⌘↩")
             try await app.waitToSeeText(containing: "1 note")
