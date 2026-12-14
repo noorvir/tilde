@@ -327,23 +327,6 @@ extension AnnotationController {
         syncAreaOverlay()
     }
 
-    /// Opens the compact source dropdown for an onboarding tour without overwriting the user's
-    /// saved `ChoosesInPicker` preference.
-    func openSourceDropdownWithoutChangingPreference() {
-        guard isSourcePickerOpen, accepts(.escape) else {
-            return
-        }
-        let savedFlowPreference = flow.choosesInPicker
-        let savedDefaultsValue = defaults.object(forKey: "ChoosesInPicker")
-        dispatch(.escape)
-        flow.choosesInPicker = savedFlowPreference
-        if let savedDefaultsValue {
-            defaults.set(savedDefaultsValue, forKey: "ChoosesInPicker")
-        } else {
-            defaults.removeObject(forKey: "ChoosesInPicker")
-        }
-    }
-
     // MARK: - Source and scope
 
     /// The frontmost app changed: pause or resume, and put the overlay back above its window.
