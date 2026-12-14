@@ -97,7 +97,7 @@ async function showPreview({ shapes, state, background, size: [width, height] })
   const [first, ...rest] = api.getSceneElements().filter((element) => element.customData?.tildeWireframe);
   const group = first?.groupIds[0] ?? null;
   const frame = group ? frameOf(group) : null;
-  selection.menu = state === "borders" ? "borders" : null;
+  selection.menu = state === "borders" ? "kinds" : null;
   selection.hovered = state === "hovered" || state === "dragging" ? group : null;
   selection.selected = state === "selected" || state === "several" || state === "borders" ? group : null;
   selection.more = state === "several" ? rest.slice(0, 2).map((element) => element.groupIds[0]) : [];

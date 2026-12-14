@@ -55,12 +55,8 @@ const gripSize = { width: 24, height: 8 };
 export const typeMenu = document.createElement("div");
 typeMenu.id = "tilde-kinds";
 typeMenu.dataset.wireframeHandle = "";
+typeMenu.setAttribute("role", "menu");
 typeMenu.style.cssText = menuStyle;
-export const bordersMenu = document.createElement("div");
-bordersMenu.id = "tilde-borders";
-bordersMenu.dataset.wireframeHandle = "";
-bordersMenu.setAttribute("role", "menu");
-bordersMenu.style.cssText = menuStyle;
 export const selectionOutline = document.createElement("div");
 const selectionStyle = "position:fixed;pointer-events:none;z-index:9997;border:2px solid #2F76FF;margin:-1px 0 0 -1px";
 selectionOutline.style.cssText = `${selectionStyle};display:none`;
@@ -83,7 +79,7 @@ const gap = { below: 4, above: 4 };
 
 // The component under the pointer, the component that a click selected (its handles show
 // while the pointer is not over another one), the other selected ones, and the chip's menu
-// that is open: "kinds", "borders" or null.
+// that is open: "kinds" or null.
 export const selection = { hovered: null, selected: null, more: [], menu: null };
 
 export const selectedFrames = () => [...selection.more, selection.selected].map((group) => group && frameOf(group)).filter(Boolean);
@@ -108,22 +104,13 @@ function bordersIcon(borders, size = 16) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true">${sides}</svg>`;
 }
 
-// The button that opens the borders, with the borders that are on.
-function bordersButton(borders) {
-  const isOpen = selection.menu === "borders";
-  const background = isOpen ? "background:rgba(255,255,255,.2);" : "";
-  return `<span data-menu="borders" role="button" aria-haspopup="menu" aria-expanded="${isOpen}" aria-label="Borders" title="Borders" style="${chipButton};${background}gap:2px;margin-left:4px;padding:0 4px">${bordersIcon(borders)}<span aria-hidden="true">▾</span></span>`;
-}
-
 // The button that opens the comment, filled while the component has one.
 function commentButton(hasComment) {
-  const isOpen = selection.menu === "comment";
-  const background = isOpen ? "background:rgba(255,255,255,.2);" : "";
   const bubble = `<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 3.5h9v6h-5l-3 2.5v-2.5h-1z" fill="${hasComment ? "#fff" : "none"}" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
-  return `<span data-menu="comment" role="button" aria-label="Comment" aria-expanded="${isOpen}" title="Comment" style="${chipButton};${background}margin-left:2px">${bubble}</span>`;
+  return `<span data-menu="comment" role="button" aria-label="Comment" title="Comment" style="${chipButton};margin-left:2px">${bubble}</span>`;
 }
 
-// − and + around a count of rows or columns inside the kind dropdown.
+// − and + around a count of rows or columns inside the style menu.
 function menuStepper(name, label, value) {
   const stepBtn = "display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:5px;cursor:pointer;background:rgba(255,255,255,.1)";
   return `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 8px">
@@ -141,50 +128,44 @@ function menuFillToggle(isOn) {
   return `<span data-action="filled" title="Filled or outline" style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer">${square}<span>${isOn ? "Filled" : "Outline"}</span></span>`;
 }
 
+// Compact horizontal row of the 5 border toggles (All, Top, Right, Bottom, Left) inside the menu.
+function menuBordersRow(borders) {
+  const buttons = [
+    { action: "border:all", name: "All borders", isOn: borders.length === 4, icon: bordersIcon(borders.length === 4 ? allBorders : [], 14) },
+    ...allBorders.map((side) => ({
+      action: `border:${side}`, name: `${side[0].toUpperCase()}${side.slice(1)} border`, isOn: borders.includes(side), icon: bordersIcon([side], 14),
+    })),
+  ].map(({ action, name, isOn, icon }) => {
+    const bg = isOn ? "background:rgba(255,255,255,.22);" : "background:rgba(255,255,255,.06);";
+    return `<span data-action="${action}" role="menuitemcheckbox" aria-checked="${isOn}" aria-label="${name}" title="${name}" style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;cursor:pointer;${bg}">${icon}</span>`;
+  }).join("");
+  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;padding:4px 6px 2px">${buttons}</div>`;
+}
+
 function kindOptions(frame) {
   const data = frame.customData;
   const kind = data.tildeWireframe;
   const divider = `<span role="separator" style="height:1px;margin:4px 6px;background:rgba(255,255,255,.14)"></span>`;
+  let extra = "";
   if (kind === "table") {
     const counts = rowsOf(kind, frame, data);
-    return divider + menuStepper("rows", "Rows", counts.rows) + menuStepper("columns", "Cols", counts.columns);
-  }
-  if (kind === "list") {
+    extra = divider + menuStepper("rows", "Rows", counts.rows) + menuStepper("columns", "Cols", counts.columns);
+  } else if (kind === "list") {
     const counts = rowsOf(kind, frame, data);
-    return divider + menuStepper("rows", "Rows", counts.rows);
+    extra = divider + menuStepper("rows", "Rows", counts.rows);
+  } else if (kind === "ellipse") {
+    extra = divider + menuFillToggle(data.filled);
   }
-  if (kind === "ellipse") {
-    return divider + menuFillToggle(data.filled);
-  }
-  return "";
+  return extra + divider + menuBordersRow(data.borders ?? []);
 }
 
 function chipControls(frame) {
-  const data = frame.customData;
-  const kind = data.tildeWireframe;
-  if (kind === "text") return commentButton(Boolean(data.comment));
-  return bordersButton(data.borders ?? []) + commentButton(Boolean(data.comment));
-}
-
-// All borders, then each side, each on or off.
-function borderItems(borders) {
-  const rows = [
-    { action: "border:all", name: "All borders", isOn: borders.length === 4, icon: bordersIcon(borders.length === 4 ? allBorders : [], 14) },
-    ...allBorders.map((side) => ({
-      action: `border:${side}`, name: `${side[0].toUpperCase()}${side.slice(1)}`, isOn: borders.includes(side), icon: bordersIcon([side], 14),
-    })),
-  ];
-  const items = rows.map(({ action, name, isOn, icon }) => {
-    const check = `<span aria-hidden="true" style="width:12px;margin-left:auto;text-align:right">${isOn ? "✓" : ""}</span>`;
-    return `<span data-action="${action}" role="menuitemcheckbox" aria-checked="${isOn}" style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer;min-width:116px">${icon}${name}${check}</span>`;
-  });
-  const separator = `<span role="separator" style="height:1px;margin:3px 6px;background:rgba(255,255,255,.14)"></span>`;
-  return [items[0], separator, ...items.slice(1)].join("");
+  return commentButton(Boolean(frame.customData.comment));
 }
 
 // The trash can of Delete, here and in the context menu, in a 16 × 16 box.
 export const trashIcon = '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/>';
-const deleteButton = `<span data-action="delete" role="button" aria-label="Delete" title="Delete" style="${chipButton};margin-left:6px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${trashIcon}</svg></span>`;
+const deleteButton = `<span data-action="delete" role="button" aria-label="Delete" title="Delete" style="${chipButton};margin-left:2px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${trashIcon}</svg></span>`;
 
 // With its children, and theirs.
 export function deleteComponent(group) {
@@ -218,7 +199,6 @@ let lastOutlinesHTML = "";
 let lastChipHTML = "";
 let lastChipSize = null;
 let lastTypeMenuHTML = "";
-let lastBordersMenuHTML = "";
 
 function drawOtherOutlines(isShown) {
   const selected = isShown ? selectedFrames() : [];
@@ -262,7 +242,6 @@ export function showHandles() {
   for (const handle of corners) handle.style.display = isShown && !isFreeText ? "block" : "none";
   grip.style.display = isShown && !isFreeText ? "flex" : "none";
   typeMenu.style.display = isShown && selection.menu === "kinds" ? "flex" : "none";
-  bordersMenu.style.display = isShown && selection.menu === "borders" ? "flex" : "none";
   if (!isShown) return;
   const kind = frame.customData.tildeWireframe;
   Object.assign(handleOutline.style, { left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.width}px`, height: `${frame.height}px` });
@@ -270,7 +249,7 @@ export function showHandles() {
     const { x, y } = cornerPoint(frame, handle.dataset.corner);
     Object.assign(handle.style, { left: `${x}px`, top: `${y}px` });
   }
-  const lead = isFreeText ? `<span style="margin-right:4px">⠿ Text</span>` : `<span data-menu="kinds" title="Change kind" style="margin-right:4px">⠿ ${kindNames[kind]} ▾</span>`;
+  const lead = isFreeText ? `<span style="margin-right:4px">⠿ Text</span>` : `<span data-menu="kinds" title="Style and options" style="margin-right:4px">⠿ ${kindNames[kind]} ▾</span>`;
   const content = `${lead}${chipControls(frame)}${deleteButton}`;
   if (lastChipHTML !== content) { lastChipHTML = content; chip.innerHTML = content; lastChipSize = null; }
   placeChip(frame);
@@ -288,11 +267,6 @@ export function showHandles() {
     }).join("") + kindOptions(frame);
     if (lastTypeMenuHTML !== items) { lastTypeMenuHTML = items; typeMenu.innerHTML = items; }
     placeMenu(typeMenu, chip.querySelector("[data-menu=kinds]"));
-  }
-  if (selection.menu === "borders") {
-    const items = borderItems(frame.customData.borders ?? []);
-    if (lastBordersMenuHTML !== items) { lastBordersMenuHTML = items; bordersMenu.innerHTML = items; }
-    placeMenu(bordersMenu, chip.querySelector("[data-menu=borders]"));
   }
 }
 

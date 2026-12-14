@@ -30,7 +30,7 @@ import { contextMenu, contextMenuKey, contextMenuPointer, contextMenuRequested, 
 import { escapePressed, focusChanged, swallowToolKey } from "./bridge.js";
 import { cursorRing, labelCursor, moveCursor } from "./cursor.js";
 import { blockPressWithNoTool, commitTextHistory, deleteKey, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
-import { bordersMenu, chip, chipStyle, corners, grip, handleOutline, otherOutlines, selectionOutline, typeMenu } from "./wireframe/chip.js";
+import { chip, chipStyle, corners, grip, handleOutline, otherOutlines, selectionOutline, typeMenu } from "./wireframe/chip.js";
 import { labelField, labelStyle } from "./wireframe/labels.js";
 import { drawLook, lookLayer } from "./wireframe/look.js";
 import { keyPressed, postChange } from "./wireframe/mode.js";
@@ -41,7 +41,7 @@ import { windowOutline } from "./wireframe/window.js";
 document.addEventListener("DOMContentLoaded", () => {
   document.head.appendChild(labelCursor);
   document.body.append(
-    lookLayer, labelField, labelStyle, chipStyle, handleOutline, selectionOutline, otherOutlines, chip, grip, ...corners, typeMenu, bordersMenu, moveCursor, windowOutline,
+    lookLayer, labelField, labelStyle, chipStyle, handleOutline, selectionOutline, otherOutlines, chip, grip, ...corners, typeMenu, moveCursor, windowOutline,
     guideX, guideY, guideLabel, snapRing, cursorRing, selectionLayer, contextMenu, contextMenuStyle,
   );
 });

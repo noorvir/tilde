@@ -11,7 +11,7 @@
 import { moveCursor, cursorRing, isSelectMode } from "../cursor.js";
 import { editing, isPressed } from "../draw-mode.js";
 import { api, post, postPointer, live } from "../scene.js";
-import { typeMenu, bordersMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles, toggleMenu } from "./chip.js";
+import { typeMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles } from "./chip.js";
 import { kindNames, newData, changedKind, changedData, wireframeElements, frameOf, componentAt, rebuild } from "./components.js";
 import { copiesOf, descendantsOf, newKey, outerOf, setKey } from "./groups.js";
 import { record } from "./history.js";
@@ -337,10 +337,6 @@ function editWireframe(event) {
   const group = selection.hovered ?? selection.selected;
   const frame = group ? frameOf(group) : null;
   if (event.type !== "pointerdown" || !frame) return true;
-  if (event.target.closest("[data-menu=borders]")) {
-    toggleMenu("borders");
-    return true;
-  }
   // The Comment button opens Tilde's native comment panel for this component.
   if (event.target.closest("[data-menu=comment]")) {
     openComponentComment(group);
@@ -359,13 +355,15 @@ function editWireframe(event) {
   }
   const kind = event.target.closest("[data-kind]")?.dataset.kind;
   if (kind) {
-    record();
-    rebuild(group, frame, changedKind(frame, kind));
-    selection.menu = null;
+    if (frame.customData.tildeWireframe !== kind) {
+      record();
+      rebuild(group, frame, changedKind(frame, kind));
+    }
+    // Keep the menu open so rows/cols, fill, or borders can be adjusted right away.
     showHandles();
     return true;
   }
-  if (typeMenu.contains(event.target) || bordersMenu.contains(event.target)) return true;
+  if (typeMenu.contains(event.target)) return true;
   const corner = event.target.closest("[data-corner]")?.dataset.corner;
   if (corner) {
     startAdjusting(event, frame, "resize", "corner", corner);
