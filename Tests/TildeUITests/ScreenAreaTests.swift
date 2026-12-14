@@ -411,21 +411,29 @@ struct ScreenAreaTests {
 
     @MainActor
     @Test func wireframeSavedRejectsUnknownShapeTypesAndTranslatesOffScreenOrigin() throws {
-        let unknownPayload = #"{"origin":[0,0],"shapes":[{"type":"image","rect":[10,10,100,100],"color":"#FF3B30"}]}"#
+        let unknownPayload = ##"{"origin":[0,0],"shapes":[{"type":"image","rect":[10,10,100,100],"color":"#FF3B30"}]}"##
         let unknownDraft = Draft(
-            annotation: Annotation(id: UUID(), comment: "", target: .drawing(shapes: unknownPayload), frame: CGRect(x: 10, y: 10, width: 100, height: 100)),
+            annotation: Annotation(
+                id: UUID(), comment: "", target: .drawing(shapes: unknownPayload),
+                frame: CGRect(x: 10, y: 10, width: 100, height: 100), image: nil, contextImage: nil
+            ),
             marker: CGPoint(x: 110, y: 10), chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) }
         )
         #expect(WireframeMode.Saved(unknownDraft) == nil)
 
-        let offScreenPayload = #"{"origin":[-2000,0],"shapes":[{"type":"diamond","rect":[100,100,120,80],"color":"#FF3B30"},{"type":"line","points":[[100,200],[220,240]],"color":"#FF3B30"}]}"#
+        let offScreenPayload = ##"{"origin":[-2000,0],"shapes":[{"type":"diamond","rect":[100,100,120,80],"color":"#FF3B30"},{"type":"line","points":[[100,200],[220,240]],"color":"#FF3B30"}]}"##
         let offScreenDraft = Draft(
-            annotation: Annotation(id: UUID(), comment: "", target: .drawing(shapes: offScreenPayload), frame: CGRect(x: -1900, y: 100, width: 120, height: 140)),
+            annotation: Annotation(
+                id: UUID(), comment: "", target: .drawing(shapes: offScreenPayload),
+                frame: CGRect(x: -1900, y: 100, width: 120, height: 140), image: nil, contextImage: nil
+            ),
             marker: CGPoint(x: -1780, y: 100), chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) }
         )
         let saved = try #require(WireframeMode.Saved(offScreenDraft))
         let activeScreen = CGRect(x: 0, y: 0, width: 1800, height: 1169)
-        let translatedOrigin = WireframeMode.originOnScreen(for: saved, of: offScreenDraft, picker: ElementPicker(), activeScreen: activeScreen)
+        let translatedOrigin = WireframeMode.originOnScreen(
+            for: saved, of: offScreenDraft, picker: ElementPicker(browser: BrowserController()), activeScreen: activeScreen
+        )
         let translatedBounds = DrawingShapes.bounds(of: saved.shapes).offsetBy(dx: translatedOrigin.x, dy: translatedOrigin.y)
         #expect(activeScreen.contains(translatedBounds))
     }
