@@ -8,8 +8,8 @@
 // component drawn fully inside another is its child: it moves with it, and alone. ⌘ or ⌃ and
 // a click adds a component to the selection, or takes it out.
 
-import { moveCursor, cursorRing, isSelectMode } from "../cursor.js";
-import { editing, isPressed } from "../draw-mode.js";
+import { setMoveCursor, cursorRing, isSelectMode } from "../cursor.js";
+import { editing, isHoveringDraw, isPressed } from "../draw-mode.js";
 import { api, post, postPointer, live } from "../scene.js";
 import { typeMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles } from "./chip.js";
 import { kindNames, newData, changedKind, changedData, wireframeElements, frameOf, componentAt, rebuild } from "./components.js";
@@ -27,7 +27,6 @@ let wireframePress = null;
 export let adjusting = null;
 // The pointer is over a component that moves: a press there draws nothing.
 export let isOverComponent = false;
-let lastMoveCursor = "";
 let hoverHideTimer = null;
 
 function cancelHoverHide() {
@@ -50,7 +49,7 @@ export function controlClick(event) {
 }
 
 export function pointerCameBack(x, y) {
-  if (!isWireframeEditing() || adjusting) return;
+  if ((!isWireframeEditing() && !isSelectMode) || adjusting) return;
   const target = document.elementFromPoint(x, y) ?? document.body;
   target.dispatchEvent(new PointerEvent("pointermove", {
     bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true,
@@ -327,10 +326,9 @@ function editWireframe(event) {
       }
       const isMovable = (Boolean(movableAt(event)) || Boolean(texted)) && !labelled;
       isOverComponent = isMovable;
-      let cursor = isSelectMode ? "default" : "";
+      let cursor = isSelectMode && !isHoveringDraw() ? "default" : "";
       if (isMovable) cursor = event.altKey ? "copy" : "move";
-      const nextCursorRule = cursor ? `canvas { cursor: ${cursor} !important; }` : "";
-      if (lastMoveCursor !== nextCursorRule) { lastMoveCursor = nextCursorRule; moveCursor.textContent = nextCursorRule; }
+      setMoveCursor(cursor);
       if (selection.hovered !== prevHovered || selection.menu !== prevMenu) showHandles();
     }
     return false;

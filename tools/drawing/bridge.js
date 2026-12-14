@@ -2,7 +2,7 @@
 // must know of.
 
 import { isSelectMode, setOverLabel } from "./cursor.js";
-import { clickArrow, cancelClickArrow, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, shapeAt, isOnSelectedDrawShape, isNoToolDragging, drawSelection } from "./draw-mode.js";
+import { clickArrow, cancelClickArrow, clearDrawHover, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, shapeAt, isOnSelectedDrawShape, isNoToolDragging, drawSelection } from "./draw-mode.js";
 import { api, taken, post, live, changeElements, describe, withGroups, isTextField } from "./scene.js";
 import { selection, showHandles } from "./wireframe/chip.js";
 import { frameOf } from "./wireframe/components.js";
@@ -42,7 +42,8 @@ function takeNewShapes() {
   if (!elements.length) return "";
   elements.forEach((element) => taken.add(element.id));
   // No outline in the note's pictures.
-  api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+  clearDrawHover(true);
+  api.updateScene({ appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
   drawSelection();
   api.history.clear();
   clearHistory();

@@ -3,7 +3,7 @@
 // kind); switching to another Draw tool keeps all wireframe components on screen.
 
 import { convertToExcalidrawElements, restoreElements } from "@excalidraw/excalidraw";
-import { isSelectMode, moveCursor } from "../cursor.js";
+import { isSelectMode, setMoveCursor } from "../cursor.js";
 import { api, taken, live, isTextField, post } from "../scene.js";
 import { selection, setKindIcons, deleteComponent, selectGroup, showHandles, hideHandles } from "./chip.js";
 import { kindNames, kindKeys, wireframeElements, frameOf, changedKind, rebuild } from "./components.js";
@@ -32,7 +32,7 @@ export function setWireframeTool(kind) {
     if (labelled) endLabel(true);
     selectGroup(null);
     hideHandles();
-    moveCursor.textContent = "";
+    setMoveCursor("");
   }
 }
 
@@ -59,7 +59,7 @@ export function resetWireframeSession() {
   hideHandles();
   hideGuides();
   setWireframeWindow(null);
-  moveCursor.textContent = "";
+  setMoveCursor("");
   clearHistory();
 }
 
