@@ -507,7 +507,7 @@ public struct SessionFlow: Equatable, Sendable {
         case .discardRecording: open.clipInProgress
         case .discardComment: open.panel == .comment
         case .clearAll: facts.notes > 0
-        case .cancelSession: facts.notes > 0 || open.holdsClip
+        case .cancelSession: facts.notes > 0 || open.holdsClip || (open.isDrawing && (facts.hasWireframes || facts.shapes > 0))
         case .deleteNote: facts.notes > 0
         case .discardShapes: open.isDrawing && facts.shapes > 0 && !facts.hasWireframes
         case .restore, nil: true
@@ -881,7 +881,7 @@ public struct SessionFlow: Equatable, Sendable {
             return ask
         }
         let closes = open.panel == .comment ? closePanel(&open) : []
-        guard facts.notes > 0 || open.holdsClip else {
+        guard facts.notes > 0 || open.holdsClip || (open.isDrawing && (facts.hasWireframes || facts.shapes > 0)) else {
             return closes + [.clearNotice, .cancelSession]
         }
         open.question = .cancelSession

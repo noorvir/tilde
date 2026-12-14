@@ -15,7 +15,7 @@ import { rowsOf, allBorders, kindNames, kindOrder, kindKeys, frameOf, clamp } fr
 import { descendantsOf } from "./groups.js";
 import { record } from "./history.js";
 import { labelled } from "./labels.js";
-import { paletteOf } from "./look.js";
+import { badgeSize, paletteOf, shownTagWidth, tagTop } from "./look.js";
 import { isWireframeEditing, setLastDrawnGroup } from "./mode.js";
 
 const menuStyle = "position:fixed;z-index:10000;display:none;flex-direction:column;padding:4px;border-radius:10px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;user-select:none";
@@ -269,18 +269,24 @@ export function showHandles() {
   }
 }
 
-// The chip sits 4 pt above the component, right-aligned with its right edge, or just below it
-// when near the top of the screen.
+// The chip sits 4 pt above the component, right-aligned with its right edge and clear of any
+// top-left group badge, or just below the component when near the top or right edge.
 function placeChip(frame) {
   if (!lastChipSize) { const rect = chip.getBoundingClientRect(); lastChipSize = { width: rect.width, height: rect.height }; }
   const { width, height } = lastChipSize;
+  const badge = shownTagWidth(frame);
+  const minLeftAfterBadge = badge ? frame.x + badge + 6 : -Infinity;
   let side = "above";
+  let left = Math.max(frame.x + frame.width - width, minLeftAfterBadge);
   let top = frame.y - gap.above - height;
   if (top < 0) {
     side = "below";
     top = frame.y + frame.height + gap.below;
+  } else if (badge && window.innerWidth - width < minLeftAfterBadge) {
+    side = "below";
+    top = frame.y + frame.height + gap.below;
+    left = frame.x + frame.width - width;
   }
-  const left = frame.x + frame.width - width;
   chip.dataset.side = side;
   Object.assign(chip.style, {
     left: `${clamp(left, 0, window.innerWidth - width)}px`,
@@ -289,11 +295,20 @@ function placeChip(frame) {
 }
 
 // The grip sits on the middle of the top edge, from 2 points above it, clear of a chip above the
-// component.
+// component and any inside group badge at the top of the screen.
 function placeGrip(frame) {
   grip.style.background = paletteOf(frame.customData.tildeWireframe).main;
-  const left = frame.x + frame.width / 2 - gripSize.width / 2;
-  const top = frame.y - 2;
+  let left = frame.x + frame.width / 2 - gripSize.width / 2;
+  let top = frame.y - 2;
+  const badge = shownTagWidth(frame);
+  if (badge) {
+    const box = { left: frame.x, right: frame.x + badge, top: tagTop(frame), bottom: tagTop(frame) + badgeSize };
+    if (left < box.right && left + gripSize.width > box.left && top < box.bottom && top + gripSize.height > box.top) {
+      const afterBadge = box.right + 4;
+      if (afterBadge + gripSize.width <= frame.x + frame.width - 8) left = afterBadge;
+      else top = box.bottom + 2;
+    }
+  }
   Object.assign(grip.style, { left: `${left}px`, top: `${top}px` });
 }
 

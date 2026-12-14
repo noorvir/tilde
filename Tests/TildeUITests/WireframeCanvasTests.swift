@@ -764,6 +764,9 @@ struct WireframeCanvasTests {
 
     // MARK: - Groups
 
+    /// How many grouped components show the group badge icon.
+    private static let groupMarks = "document.querySelectorAll('#tilde-look [data-group-mark]').length"
+
     /// With no tool, as after Esc: a press on a component moves or selects it.
     private func putToolDown() async throws {
         try await start(tool: "")
@@ -784,6 +787,8 @@ struct WireframeCanvasTests {
         #expect(drawn[1].parent == drawn[0].key)
         #expect(drawn[2].parent == drawn[1].key)
         #expect(drawn[3].parent == nil)
+        // Each component in a group shows the group badge; the ungrouped list has none.
+        #expect(try await page.run(Self.groupMarks) as? Int == 3)
 
         // A drag on the section, beside the card.
         try await putToolDown()
@@ -871,9 +876,9 @@ struct WireframeCanvasTests {
     }
 
     /// ⌘ or ⌃ and a click adds a component to the selection, and takes it out again. The
-    /// context menu on a selection of several has Group: the component under the pointer
-    /// becomes the parent of the others. On a parent or a child the menu has Ungroup, after
-    /// which each moves alone.
+    /// context menu on a selection of several has Group: the enclosing component or largest by
+    /// area becomes the parent regardless of which selected component was right-clicked. On a
+    /// parent or a child the menu has Ungroup, after which each moves alone.
     @Test func groupAndUngroupAreInTheContextMenu() async throws {
         let first = CGPoint(x: 200, y: 150)
         let second = CGPoint(x: 600, y: 150)
@@ -902,19 +907,21 @@ struct WireframeCanvasTests {
         #expect(try await page.run(outlines) as? Int == 1)
         #expect(try await page.run(squares) as? Int == 4)
 
-        // The secondary button keeps the selection. The card under it becomes the parent.
+        // Right-clicking the smaller card still makes the larger list the parent.
         var items = try await page.openContextMenu(at: first)
         #expect(items.contains("group"))
         #expect(!items.contains("ungroup"))
         try await page.click(on: "#tilde-context-menu [data-item=\"group\"]")
         var drawn = try await page.shapes()
-        #expect(drawn[0].key != nil && drawn[0].parent == nil)
-        #expect(drawn[1].parent == drawn[0].key)
+        #expect(drawn[1].key != nil && drawn[1].parent == nil)
+        #expect(drawn[0].parent == drawn[1].key)
+        #expect(try await page.run(Self.groupMarks) as? Int == 2)
 
-        try await page.drag(from: first, to: CGPoint(x: 240, y: 170), meta: true)
+        // Dragging the larger parent moves both; dragging the smaller child moves only the child.
+        try await page.drag(from: second, to: CGPoint(x: 640, y: 170), meta: true)
         #expect(try await rects() == [[140, 120, 200, 100], [540, 120, 200, 200]])
-        try await page.drag(from: CGPoint(x: 640, y: 170), to: CGPoint(x: 640, y: 250), meta: true)
-        #expect(try await rects() == [[140, 120, 200, 100], [540, 200, 200, 200]])
+        try await page.drag(from: CGPoint(x: 240, y: 170), to: CGPoint(x: 240, y: 250), meta: true)
+        #expect(try await rects() == [[140, 200, 200, 100], [540, 120, 200, 200]])
 
         // Edit Wireframe gives the components back as the report has them, parent and child.
         let report = DrawingPanel.json(try await page.rawShapes())
@@ -924,21 +931,22 @@ struct WireframeCanvasTests {
         try await page.settle()
         drawn = try await page.shapes()
         #expect(drawn.count == 2)
-        #expect(drawn[0].key != nil)
-        #expect(drawn[1].parent == drawn[0].key)
+        #expect(drawn[1].key != nil)
+        #expect(drawn[0].parent == drawn[1].key)
 
         // Ungroup on the child: the parent then moves alone.
-        let child = CGPoint(x: 640, y: 250)
+        let child = CGPoint(x: 240, y: 250)
         items = try await page.openContextMenu(at: child)
         #expect(items.contains("ungroup"))
         #expect(!items.contains("group"))
         try await page.click(on: "#tilde-context-menu [data-item=\"ungroup\"]")
         #expect(try await page.shapes().map(\.parent) == [nil, nil])
+        #expect(try await page.run(Self.groupMarks) as? Int == 0)
         #expect(try await page.openContextMenu(at: child).contains("ungroup") == false)
         try await page.press("Escape")
 
-        try await page.drag(from: CGPoint(x: 240, y: 170), to: first, meta: true)
-        #expect(try await rects() == [[100, 100, 200, 100], [540, 200, 200, 200]])
+        try await page.drag(from: CGPoint(x: 640, y: 170), to: second, meta: true)
+        #expect(try await rects() == [[140, 200, 200, 100], [500, 100, 200, 200]])
     }
 
     // MARK: - The chip

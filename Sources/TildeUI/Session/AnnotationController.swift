@@ -34,8 +34,10 @@ final class AnnotationController: ObservableObject {
     private(set) var flowGeneration = 0
     private(set) var isDispatching = false
     private var pendingDispatches: [(SessionFlow.Event, [SessionFlow.Effect: () -> Void])] = []
-    /// The count after a press made the inactive session active, until the press ends.
+    /// The count after a press on the HUD, until the press ends.
     var countAtHUDPress: Int?
+    /// Whether the session was inactive when the current HUD press began.
+    var wasInactiveAtHUDPress = false
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
     private var isClipBusy: Bool {
         switch recording {
@@ -200,8 +202,14 @@ final class AnnotationController: ObservableObject {
     /// Changes when the live group is taken, so a read of the shapes that was under way then
     /// does not bring it back.
     var liveDrawToken = UUID()
-    /// Keeps Draw's shapes as a note after Draw ends; Send waits for it.
-    var keepingDraw: Task<Void, Never>?
+    /// Keeps Draw's shapes as a note after Draw ends; Send and Esc wait for it.
+    var keepingDraw: Task<Void, Never>? {
+        didSet {
+            if (keepingDraw != nil) != (oldValue != nil) {
+                objectWillChange.send()
+            }
+        }
+    }
     /// Identifies the latest `keepingDraw` task so an older save never hides the canvas early.
     var keepingDrawToken = UUID()
     /// Recovery backup of the outgoing Draw group while `keepingDraw` finishes capturing its images.
@@ -424,7 +432,7 @@ final class AnnotationController: ObservableObject {
         wireframe.onShownNote = { [weak self] in self?.tracker.onCanvas = $0 }
         let canvas = drawing.panel
         canvas.isOnLabel = { [weak self] point in self?.tracker.label(at: point) != nil }
-        canvas.isOverTildeWindow = { [weak self] point in self?.picker.windows.isOverTildeWindow(point) == true }
+        canvas.isOverTildeWindow = { [weak self] point in self?.isOverPanel(point) == true }
         canvas.onEscape = { [weak self] in self?.escapePressed() }
         canvas.onEdited = { [weak self] in self?.updateEditedDrawing() }
         canvas.onCanvasChanged = { [weak self] in
@@ -458,7 +466,7 @@ final class AnnotationController: ObservableObject {
 
     /// What the flow's rules read of the notes and the comment being written, as they are now.
     var facts: SessionFlow.Facts {
-        var facts = SessionFlow.Facts(notes: drafts.count)
+        var facts = SessionFlow.Facts(notes: drafts.count + (keepingDraw != nil ? 1 : 0))
         facts.commentHasText = commentBox.hasText
         facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false || commentBox.wireframeComponent != nil
         facts.toolIsDown = isToolDown
@@ -590,7 +598,7 @@ final class AnnotationController: ObservableObject {
             hover = nil
             if !commentBox.isOpen {
                 // Shapes and wireframe components with no comment yet stay as a note.
-                let hasShapes = drawing.panel.hasGroup
+                let hasShapes = drawing.panel.hasGroup || drawing.panel.hasWireframes
                 let replaces = wireframe.shownNote
                 let targetWindow = wireframe.trackedWindow
                 wireframe.shownNote = nil

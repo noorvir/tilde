@@ -286,6 +286,8 @@ final class HUDPanel {
 private final class HUDChromePanel: NSPanel, TildeChromeWindow {
     var containsPoint: (NSPoint) -> Bool = { _ in false }
 
+    override var canBecomeKey: Bool { false }
+
     func containsChrome(_ point: NSPoint) -> Bool {
         containsPoint(point)
     }

@@ -5,6 +5,7 @@
 
 import { api, live, post, taken } from "../scene.js";
 import { clamp, newData, rowsOf } from "./components.js";
+import { isInGroup } from "./groups.js";
 import { wireframeTool } from "./mode.js";
 
 // Each group of kinds has a colour, and a dark one for its edges, inner block and active tag.
@@ -42,7 +43,17 @@ export function setLookSuspended(value) {
   suspended = value;
 }
 
+export const badgeSize = 22;
+
+export function tagTop({ y }) {
+  return y >= badgeSize + 4 ? y - badgeSize - 4 : y + 4;
+}
+
 const isComponent = (element) => element.customData?.tildeWireframe && element.customData.tildeWireframe !== "text";
+
+export function shownTagWidth(frame) {
+  return isComponent(frame) && isInGroup(frame) ? badgeSize : 0;
+}
 
 const textFont = { size: 13, family: "-apple-system,system-ui,sans-serif" };
 const measure = document.createElement("canvas").getContext("2d");
@@ -93,17 +104,24 @@ let shown = [];
 export function drawLook() {
   if (!api || suspended) return;
   const liveElements = live();
+  const parentKeys = new Set();
+  for (let i = 0; i < liveElements.length; i++) {
+    const parent = liveElements[i].customData?.parent;
+    if (parent) parentKeys.add(parent);
+  }
   const components = [];
   for (let i = 0; i < liveElements.length; i++) {
     const element = liveElements[i];
     const kind = element.customData?.tildeWireframe;
     if (!kind) continue;
-    components.push({ id: element.id, version: element.version, kind, rect: element, data: element.customData });
+    const { key, parent } = element.customData;
+    const isGrouped = Boolean(parent) || Boolean(key && parentKeys.has(key));
+    components.push({ id: element.id, version: element.version, kind, rect: element, data: element.customData, isGrouped });
   }
   const drawing = api.getAppState().newElement;
   if (wireframeTool && drawing?.type === "rectangle" && !drawing.customData) {
     components.push({
-      id: drawing.id, version: drawing.version, kind: wireframeTool, rect: drawing, data: newData(wireframeTool),
+      id: drawing.id, version: drawing.version, kind: wireframeTool, rect: drawing, data: newData(wireframeTool), isGrouped: false,
     });
   }
 
@@ -111,8 +129,8 @@ export function drawLook() {
   const next = components.map((component) => {
     const old = shownById.get(component.id);
     const isNested = components.some((other) => other.kind !== "text" && contains(other.rect, component.rect));
-    if (old?.version === component.version && old.isNested === isNested) return old;
-    return { id: component.id, version: component.version, isNested, ...componentNodes(component, isNested) };
+    if (old?.version === component.version && old.isGrouped === component.isGrouped && old.isNested === isNested) return old;
+    return { id: component.id, version: component.version, isGrouped: component.isGrouped, isNested, ...componentNodes(component, isNested) };
   });
   const isSameOrder = next.length === shown.length && next.every((entry, index) => entry.id === shown[index].id);
   if (isSameOrder) {
@@ -142,11 +160,15 @@ function sizeLookLayer(components) {
   }
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let i = 0; i < components.length; i++) {
-    const { kind, rect, data } = components[i];
+    const { kind, rect, data, isGrouped } = components[i];
     let x0 = rect.x;
     let y0 = rect.y;
     let x1 = rect.x + rect.width;
     let y1 = rect.y + rect.height;
+    if (kind !== "text" && isGrouped) {
+      y0 = Math.min(y0, tagTop(rect));
+      x1 = Math.max(x1, rect.x + badgeSize);
+    }
     if (data.text) {
       if (kind === "text") {
         x1 = Math.max(x1, rect.x + textWidth(data.text) + 8);
@@ -197,7 +219,7 @@ function postUnder(components) {
   post(`under:${text}`);
 }
 
-function componentNodes({ kind, rect: { x, y, width, height }, data }, isNested) {
+function componentNodes({ kind, rect: { x, y, width, height }, data, isGrouped }, isNested) {
   const { main, dark } = paletteOf(kind);
   const under = node("g");
   const top = node("g");
@@ -254,6 +276,15 @@ function componentNodes({ kind, rect: { x, y, width, height }, data }, isNested)
   if (data.text && data.typing !== "text") {
     const centre = textCentre({ x, y, width, height, customData: data });
     top.append(textNode({ ...centre, anchor: "middle", colour: dark }, data.text));
+  }
+  if (isGrouped) {
+    const topY = tagTop({ y });
+    add("rect", { x, y: topY, width: badgeSize, height: badgeSize, rx: 6, ry: 6, fill: main });
+    add("path", {
+      "data-group-mark": "",
+      d: `M${x + 6.5} ${topY + 6.5}h6v6h-6zM${x + 9.5} ${topY + 9.5}h6v6h-6z`,
+      fill: "none", stroke: "#FFFFFF", "stroke-width": 1.1,
+    });
   }
   return { under, top };
 }
