@@ -8,7 +8,7 @@ import { selection, selectGroup, showHandles } from "./wireframe/chip.js";
 import { frameOf } from "./wireframe/components.js";
 import { clearHistory, undoWireframe, redoWireframe } from "./wireframe/history.js";
 import { drawLook } from "./wireframe/look.js";
-import { setWireframeIcons, setWireframeTool, resetWireframeSession, restoreWireframe, finishEdits } from "./wireframe/mode.js";
+import { setWireframeIcons, setWireframeTool, resetWireframeSession, restoreWireframe, finishEdits, setComponentComment } from "./wireframe/mode.js";
 import { snapAgain, takesPointer as wireframeTakesPointer, pointerCameBack, pointerWentThrough as wireframePointerWentThrough } from "./wireframe/pointer.js";
 import { setSnapTargets, showGuides, hideGuides } from "./wireframe/snap.js";
 import { setWireframeWindow } from "./wireframe/window.js";
@@ -118,7 +118,7 @@ async function showPreview({ shapes, state, background, size: [width, height] })
 window.tildeDraw = {
   setTool, editShapes, endEditing, endGroup, setOverLabel, setColor, setNoTool, deselect,
   shapesOf, clear, newShapes, takeNewShapes, remove, takesPointer, pointerWentThrough, pointerCameBack,
-  setWireframeIcons, resetWireframe: resetWireframeSession, undoCanvas, redoCanvas, restoreWireframe,
+  setWireframeIcons, resetWireframe: resetWireframeSession, setComponentComment, undoCanvas, redoCanvas, restoreWireframe,
   setWireframeWindow, setSnapTargets: setSnapTargetsHere, showPreview,
 };
 

@@ -426,7 +426,7 @@ final class OverlayView: NSView {
         }
 
         // Page notes show their comment already.
-        if isActive, let id = hoveredMarker, let draft = controller.drafts.first(where: { $0.id == id }), controller.commentBox.pending == nil,
+        if isActive, let id = hoveredMarker, let draft = controller.drafts.first(where: { $0.id == id }), !controller.commentBox.isOpen,
            !controller.tracker.pageNotes.contains(where: { $0.draft.id == id })
         {
             if let marker = controller.tracker.marker(of: draft) {

@@ -1,16 +1,15 @@
 // Editing a component after it is drawn. Over one, it shows as selected: with no tool a drag
 // anywhere on it moves it (with a tool a drag draws in it, and its chip or grip moves it), ⌥ and
 // a drag moves a copy, and a double-click edits its text. A chip above its top right moves it too:
-// its inline icon strip switches the kind in one click, its Borders button opens the borders, its
-// Comment button its comment, its other controls set the rows and columns of a table or list or
-// the fill of an ellipse, and its trash can deletes it. A handle at each corner resizes it, and
-// its opposite corner stays; a grip at the middle of its top edge moves it. Moves and resizes
-// snap. ⌘ or ⌃ and a click adds a component to the selection, or takes it out: each selected
-// one has an outline, as have the children that move with one. A parent is deleted with them. Only components not sent yet
-// can change; each change can be undone.
+// a click on its name opens the kinds dropdown (with single-letter shortcuts), its Borders button
+// opens the borders, its Comment button opens Tilde's comment panel, its other controls set the
+// rows and columns of a table or list or the fill of an ellipse, and its trash can deletes it. A
+// handle at each corner resizes it, and its opposite corner stays; a grip at the middle of its
+// top edge moves it. Moves and resizes snap. ⌘ or ⌃ and a click adds a component to the selection,
+// or takes it out: each selected one has an outline, as have the children that move with one. A
+// parent is deleted with them. Only components not sent yet can change; each change can be undone.
 
 import { editing } from "../draw-mode.js";
-import { commentBox } from "./comment.js";
 import { live, changeElements } from "../scene.js";
 import { rowsOf, allBorders, kindNames, kindOrder, kindKeys, frameOf, clamp } from "./components.js";
 import { descendantsOf } from "./groups.js";
@@ -53,6 +52,10 @@ grip.title = "Move";
 grip.style.cssText = "position:fixed;z-index:9998;display:none;box-sizing:border-box;width:24px;height:8px;padding:2px 6px;flex-direction:column;justify-content:space-between;cursor:move";
 grip.innerHTML = '<span style="height:1px;background:#fff"></span><span style="height:1px;background:#fff"></span>';
 const gripSize = { width: 24, height: 8 };
+export const typeMenu = document.createElement("div");
+typeMenu.id = "tilde-kinds";
+typeMenu.dataset.wireframeHandle = "";
+typeMenu.style.cssText = menuStyle;
 export const bordersMenu = document.createElement("div");
 bordersMenu.id = "tilde-borders";
 bordersMenu.dataset.wireframeHandle = "";
@@ -74,14 +77,13 @@ chipStyle.textContent = `
 #tilde-chip::before { content: ""; position: absolute; left: 0; right: 0; }
 #tilde-chip[data-side="below"]::before { top: -6px; height: 6px; }
 #tilde-chip[data-side="above"]::before { bottom: -6px; height: 6px; }
-#tilde-chip [data-kind]:hover, #tilde-chip [data-menu]:hover, #tilde-chip [data-action]:hover { background: rgba(255,255,255,.16); }
-#tilde-chip [data-kind][aria-pressed="true"] { background: rgba(255,255,255,.24); }
+#tilde-chip [data-menu]:hover, #tilde-chip [data-action]:hover, #tilde-kinds [data-kind]:hover { background: rgba(255,255,255,.16); }
 `;
 const gap = { below: 6, above: 6 };
 
 // The component under the pointer, the component that a click selected (its handles show
 // while the pointer is not over another one), the other selected ones, and the chip's menu
-// that is open: "borders", "comment" or null.
+// that is open: "kinds", "borders" or null.
 export const selection = { hovered: null, selected: null, more: [], menu: null };
 
 export const selectedFrames = () => [...selection.more, selection.selected].map((group) => group && frameOf(group)).filter(Boolean);
@@ -95,20 +97,6 @@ export function setKindIcons(icons) {
 }
 
 const chipButton = "display:flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 2px;border-radius:5px;cursor:pointer";
-
-function kindStrip(currentKind) {
-  const buttons = kindOrder.map((value) => {
-    const name = kindNames[value];
-    const key = kindKeys[value];
-    const isActive = value === currentKind;
-    const icon = kindIcons[value]
-      ? `<img src="${kindIcons[value]}" style="max-width:14px;max-height:13px;pointer-events:none">`
-      : `<span style="font-size:10px;line-height:1;pointer-events:none">${key}</span>`;
-    return `<span data-kind="${value}" role="button" aria-label="${name}" aria-pressed="${isActive}" title="${name} (${key})" style="${chipButton};min-width:20px">${icon}</span>`;
-  }).join("");
-  const divider = `<span aria-hidden="true" style="width:1px;height:12px;margin:0 3px;background:rgba(255,255,255,.18)"></span>`;
-  return `<span style="margin-right:2px;opacity:.65" title="Move">⠿</span>${buttons}${divider}`;
-}
 
 // A square with the sides that are on drawn bold.
 function bordersIcon(borders, size = 16) {
@@ -210,6 +198,7 @@ export function toggleSelected(group) {
 let lastOutlinesHTML = "";
 let lastChipHTML = "";
 let lastChipSize = null;
+let lastTypeMenuHTML = "";
 let lastBordersMenuHTML = "";
 
 function drawOtherOutlines(isShown) {
@@ -253,6 +242,7 @@ export function showHandles() {
   chip.style.display = isShown ? "flex" : "none";
   for (const handle of corners) handle.style.display = isShown && !isFreeText ? "block" : "none";
   grip.style.display = isShown && !isFreeText ? "flex" : "none";
+  typeMenu.style.display = isShown && selection.menu === "kinds" ? "flex" : "none";
   bordersMenu.style.display = isShown && selection.menu === "borders" ? "flex" : "none";
   if (!isShown) return;
   const kind = frame.customData.tildeWireframe;
@@ -261,18 +251,30 @@ export function showHandles() {
     const { x, y } = cornerPoint(frame, handle.dataset.corner);
     Object.assign(handle.style, { left: `${x}px`, top: `${y}px` });
   }
-  const lead = isFreeText ? `<span style="margin-right:4px">⠿ Text</span>` : kindStrip(kind);
+  const lead = isFreeText ? `<span style="margin-right:4px">⠿ Text</span>` : `<span data-menu="kinds" title="Change kind" style="margin-right:4px">⠿ ${kindNames[kind]} ▾</span>`;
   const content = `${lead}${chipControls(frame)}${deleteButton}`;
   if (lastChipHTML !== content) { lastChipHTML = content; chip.innerHTML = content; lastChipSize = null; }
   placeChip(frame);
   placeGrip(frame);
 
+  if (selection.menu === "kinds") {
+    const values = kindOrder.includes(kind) ? kindOrder : [...kindOrder, kind];
+    const items = values.filter((value) => kindNames[value]).map((value) => {
+      const name = kindNames[value];
+      const background = value === kind ? "background:rgba(255,255,255,.2);" : "";
+      const icon = kindIcons[value] ? `<img src="${kindIcons[value]}" style="max-width:16px;max-height:14px;pointer-events:none">` : "";
+      const iconSlot = `<span style="display:flex;justify-content:center;width:18px">${icon}</span>`;
+      const shortcut = kindKeys[value] ? `<span style="margin-left:auto;padding-left:14px;opacity:.5;font:600 10px ui-monospace,Menlo,monospace">${kindKeys[value]}</span>` : "";
+      return `<span data-kind="${value}" style="${background}display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer">${iconSlot}${name}${shortcut}</span>`;
+    }).join("");
+    if (lastTypeMenuHTML !== items) { lastTypeMenuHTML = items; typeMenu.innerHTML = items; }
+    placeMenu(typeMenu, chip.querySelector("[data-menu=kinds]"));
+  }
   if (selection.menu === "borders") {
     const items = borderItems(frame.customData.borders ?? []);
     if (lastBordersMenuHTML !== items) { lastBordersMenuHTML = items; bordersMenu.innerHTML = items; }
     placeMenu(bordersMenu, chip.querySelector("[data-menu=borders]"));
   }
-  if (selection.menu === "comment") placeMenu(commentBox, chip.querySelector("[data-menu=comment]"));
 }
 
 // The chip goes just above the component, right-aligned with its right edge, and never over

@@ -64,7 +64,7 @@ extension AnnotationController {
         if isDrawing {
             drawing.setPaused(!pauses.isEmpty)
             // The canvas takes the keyboard when it resumes; an open comment keeps it.
-            if pauses.isEmpty, commentBox.pending != nil {
+            if pauses.isEmpty, commentBox.isOpen {
                 commentBox.focus()
             }
         }
@@ -90,7 +90,7 @@ extension AnnotationController {
             // In a session limited to Tilde's browser, the browser's window has the keys, as
             // after a click on its toolbar: the overlay does not take them from it. The canvas
             // and an open comment take them as usual.
-            if hud.isInBrowser, !isDrawing, !isRecordMode, commentBox.pending == nil, previewCard.id == nil, let window = browser.window {
+            if hud.isInBrowser, !isDrawing, !isRecordMode, !commentBox.isOpen, previewCard.id == nil, let window = browser.window {
                 NSApp.activate(ignoringOtherApps: true)
                 window.makeKeyAndOrderFront(nil)
                 return
@@ -141,7 +141,7 @@ extension AnnotationController {
         otherApp.keyboardTaken()
         NSApp.activate(ignoringOtherApps: true)
         // An open comment box takes the typing, as before the session went inactive.
-        if commentBox.pending != nil {
+        if commentBox.isOpen {
             commentBox.focus()
         } else if !focusCanvas() {
             overlays.makeKey()
@@ -152,7 +152,7 @@ extension AnnotationController {
     /// or the preview has it or annotating is paused. In recording mode too, after a source is
     /// chosen, so Space records: the overlay takes keys there but not the pointer.
     func makeOverlayKey() {
-        guard overlayTakesInput || recording != nil, commentBox.pending == nil, previewCard.id == nil else {
+        guard overlayTakesInput || recording != nil, !commentBox.isOpen, previewCard.id == nil else {
             return
         }
         if !focusCanvas() {
@@ -180,7 +180,7 @@ extension AnnotationController {
         guard overlayTakesInput else {
             return
         }
-        if commentBox.pending != nil {
+        if commentBox.isOpen {
             commentBox.focus()
         } else if previewCard.id != nil {
             previewCard.focus()

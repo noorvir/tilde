@@ -52,7 +52,7 @@ extension AnnotationController {
             moveDrawToPointersScreen()
             return
         }
-        guard commentBox.pending == nil, previewCard.id == nil else {
+        guard !commentBox.isOpen, previewCard.id == nil else {
             return
         }
         hoverPicker.pointerMoved(isOverPanel: isOverPanel(point))
@@ -114,7 +114,7 @@ extension AnnotationController {
         guard !isOverPanel(point), allows(point) else {
             return
         }
-        if commentBox.pending != nil {
+        if commentBox.isOpen {
             dispatch(.clickAway)
             return
         }
@@ -129,7 +129,7 @@ extension AnnotationController {
                 picked = await picker.pick(at: point, in: scope.window)
             }
             guard self.session?.id == sessionID, self.flowGeneration == generation,
-                  isOpen, !isDrawing, !isPickingWindow, pauses.isEmpty, commentBox.pending == nil,
+                  isOpen, !isDrawing, !isPickingWindow, pauses.isEmpty, !commentBox.isOpen,
                   let picked
             else {
                 return
@@ -150,7 +150,7 @@ extension AnnotationController {
         guard let rect = SessionScope.clamped(rect, scope: scope.window?.frame) else {
             return
         }
-        if commentBox.pending != nil {
+        if commentBox.isOpen {
             dispatch(.clickAway)
             return
         }
@@ -162,7 +162,7 @@ extension AnnotationController {
         Task {
             let anchor = isOverBrowser ? await browser.regionAnchor(for: rect) : nil
             guard self.session?.id == sessionID, self.flowGeneration == generation,
-                  isOpen, !isDrawing, !isPickingWindow, pauses.isEmpty, commentBox.pending == nil
+                  isOpen, !isDrawing, !isPickingWindow, pauses.isEmpty, !commentBox.isOpen
             else {
                 return
             }
@@ -190,6 +190,13 @@ extension AnnotationController {
     /// A press on the canvas, at a Quartz point. True: it opened the preview of the note
     /// whose label is there, and the canvas does not get it.
     func canvasPressed(at point: CGPoint) -> Bool {
+        if commentBox.wireframeComponent != nil {
+            dispatch(.clickAway)
+            if commentBox.isOpen {
+                commentBox.focus()
+            }
+            return true
+        }
         if drawing.isWireframeTool || drawing.panel.hasWireframes {
             wireframe.pressed(at: point)
         }

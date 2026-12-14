@@ -8,7 +8,6 @@ import { api, taken, live, isTextField, post } from "../scene.js";
 import { selection, setKindIcons, deleteComponent, selectGroup, showHandles, hideHandles } from "./chip.js";
 import { kindNames, kindKeys, wireframeElements, frameOf, changedKind, rebuild } from "./components.js";
 import { clearHistory, record, undoWireframe, redoWireframe } from "./history.js";
-import { commented, closeComment } from "./comment.js";
 import { labelled, endLabel } from "./labels.js";
 import { stopAdjusting } from "./pointer.js";
 import { hideGuides } from "./snap.js";
@@ -30,7 +29,6 @@ export function setWireframeTool(kind) {
   hideGuides();
   if (!kind) {
     stopAdjusting();
-    if (commented) closeComment(true);
     if (labelled) endLabel(true);
     selectGroup(null);
     hideHandles();
@@ -56,7 +54,6 @@ export function resetWireframeSession() {
   wireframeTool = null;
   lastDrawnGroup = null;
   stopAdjusting();
-  if (commented) closeComment(true);
   selectGroup(null);
   if (labelled) endLabel(false);
   hideHandles();
@@ -64,6 +61,17 @@ export function resetWireframeSession() {
   setWireframeWindow(null);
   moveCursor.textContent = "";
   clearHistory();
+}
+
+export function setComponentComment(group, text) {
+  const frame = frameOf(group);
+  if (!frame) return;
+  const comment = (text ?? "").trim() || undefined;
+  if (comment !== frame.customData.comment) {
+    record();
+    rebuild(group, frame, { ...frame.customData, comment });
+  }
+  showHandles();
 }
 
 // Restores a saved wireframe or mixed drawing note back onto the canvas for editing.
@@ -129,7 +137,6 @@ export function postChange() {
 
 export function finishEdits() {
   if (labelled) endLabel(true);
-  if (commented) closeComment(true);
   selectGroup(null);
   hideHandles();
   hideGuides();

@@ -10,10 +10,9 @@
 
 import { moveCursor, cursorRing, isSelectMode } from "../cursor.js";
 import { editing, isPressed } from "../draw-mode.js";
-import { api, postPointer, live } from "../scene.js";
-import { bordersMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles, toggleMenu } from "./chip.js";
+import { api, post, postPointer, live } from "../scene.js";
+import { typeMenu, bordersMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles, toggleMenu } from "./chip.js";
 import { kindNames, newData, changedKind, changedData, wireframeElements, frameOf, componentAt, rebuild } from "./components.js";
-import { commentBox, commented, openComment, closeComment } from "./comment.js";
 import { copiesOf, descendantsOf, newKey, outerOf, setKey } from "./groups.js";
 import { record } from "./history.js";
 import { labelField, labelled, editLabel, editText, endLabel, isDoubleClick } from "./labels.js";
@@ -59,7 +58,7 @@ export function stopAdjusting() {
 // or its handles, or anywhere while a label or a comment is typed or a component moves. Tilde
 // lets every other press through to the app behind.
 export function takesPointer(x, y) {
-  return Boolean(labelled || commented || adjusting || componentAt(x, y) || tagAt(x, y) || isHandle(document.elementFromPoint(x, y)));
+  return Boolean(labelled || adjusting || componentAt(x, y) || tagAt(x, y) || isHandle(document.elementFromPoint(x, y)));
 }
 
 // The pointer went through to the app behind, which gets its moves meanwhile: as over empty
@@ -141,21 +140,19 @@ function copiedWith(frame) {
   return all.filter((member, index) => all.findIndex((other) => other.id === member.id) === index);
 }
 
-// Opens a component's comment. The component is selected while its comment is typed, and as it
-// was after: a comment adds no step to Esc.
+// Asks Tilde to open its native comment panel for this component.
 export function openComponentComment(group) {
   const frame = frameOf(group);
   if (!frame) return;
-  if (commented) closeComment(true);
-  const selectedBefore = selection.selected;
-  selection.selected = group;
-  selection.menu = "comment";
+  selection.menu = null;
   showHandles();
-  openComment(frame, () => {
-    selection.selected = selectedBefore;
-    selection.menu = null;
-    showHandles();
-  });
+  const label = frame.customData.label || kindNames[frame.customData.tildeWireframe] || "Wireframe";
+  post(`componentComment:${JSON.stringify({
+    group,
+    chip: label,
+    comment: frame.customData.comment ?? "",
+    rect: [frame.x, frame.y, frame.width, frame.height],
+  })}`);
 }
 
 // The component a press on it moves, or with ⌥ copies. While a tool is chosen a press draws,
@@ -239,7 +236,7 @@ function editWireframe(event) {
     event.preventDefault();
     if (event.type === "pointermove") adjust(event);
     if (event.type === "pointerup") {
-      const { from, moved, pressedAt, adds, kind: pickedKind } = adjusting;
+      const { from, moved, menuBefore, pressedAt, adds } = adjusting;
       const frame = frameOf(adjusting.group);
       adjusting = null;
       hideGuides();
@@ -250,26 +247,14 @@ function editWireframe(event) {
         selectGroup(frame.groupIds[0]);
         if (isDoubleClick(frame.groupIds[0], pressedAt)) editText(frame);
       }
-      // A click on a kind icon switches the kind; dragging from anywhere on the chip moves it.
-      if (!moved && frame && from === "kind" && pickedKind) {
-        if (frame.customData.tildeWireframe !== pickedKind) {
-          record();
-          rebuild(frame.groupIds[0], frame, changedKind(frame, pickedKind));
-        }
-        selection.menu = null;
-      }
-      // A click on the grip or chip handle selects the component.
-      if (!moved && frame && (from === "grip" || from === "chip")) selectGroup(frame.groupIds[0]);
+      // A click on the grip selects the component.
+      if (!moved && frame && from === "grip") selectGroup(frame.groupIds[0]);
+      // A click on the chip's name opens the kinds dropdown, or closes it.
+      if (!moved && frame && from === "chip" && kindNames[frame.customData.tildeWireframe]) selection.menu = menuBefore === "kinds" ? null : "kinds";
       showHandles();
     }
     return true;
   }
-  // The comment box takes its own presses, which place the caret.
-  if (commentBox.contains(event.target)) {
-    event.stopImmediatePropagation();
-    return true;
-  }
-  if (event.type === "pointerdown" && commented && !event.target.closest?.("[data-menu=comment]")) closeComment(true);
   if (event.type === "pointerdown" && labelled && event.target !== labelField) {
     endLabel(true);
   }
@@ -308,7 +293,7 @@ function editWireframe(event) {
       const prevMenu = selection.menu;
       // Over a tag is over its component.
       const group = (componentAt(event.clientX, event.clientY) ?? tagged)?.groupIds[0] ?? null;
-      if (group !== selection.hovered && !commented) selection.menu = null;
+      if (group !== selection.hovered) selection.menu = null;
       selection.hovered = group;
       const isMovable = (Boolean(movableAt(event)) || Boolean(texted)) && !labelled;
       isOverComponent = isMovable || (Boolean(tagged) && !labelled);
@@ -332,12 +317,8 @@ function editWireframe(event) {
     toggleMenu("borders");
     return true;
   }
-  // The Comment button opens the component's comment, or closes it, keeping what was typed.
+  // The Comment button opens Tilde's native comment panel for this component.
   if (event.target.closest("[data-menu=comment]")) {
-    if (commented) {
-      closeComment(true);
-      return true;
-    }
     openComponentComment(group);
     return true;
   }
@@ -354,11 +335,13 @@ function editWireframe(event) {
   }
   const kind = event.target.closest("[data-kind]")?.dataset.kind;
   if (kind) {
-    startAdjusting(event, frame, "move", "kind");
-    adjusting.kind = kind;
+    record();
+    rebuild(group, frame, changedKind(frame, kind));
+    selection.menu = null;
+    showHandles();
     return true;
   }
-  if (bordersMenu.contains(event.target)) return true;
+  if (typeMenu.contains(event.target) || bordersMenu.contains(event.target)) return true;
   const corner = event.target.closest("[data-corner]")?.dataset.corner;
   if (corner) {
     startAdjusting(event, frame, "resize", "corner", corner);

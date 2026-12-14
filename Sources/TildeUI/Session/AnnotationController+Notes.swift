@@ -107,12 +107,35 @@ extension AnnotationController {
         commentBox.open(pending)
     }
 
-    /// Puts the open comment in the list, as a new note.
+    /// Opens the same native comment panel for an individual wireframe component.
+    func openComponentComment(_ target: DrawingCanvas.ComponentCommentTarget) {
+        if commentBox.isOpen {
+            dispatch(.clickAway)
+            if commentBox.isOpen {
+                return
+            }
+        }
+        dispatch(.openComment, with: [.showComment: { [self] in
+            hover = nil
+            log.notice("component comment opened for \(target.chip, privacy: .public)")
+            commentBox.open(CommentBox.WireframeComponent(
+                group: target.group, chip: target.chip, existingComment: target.comment, rect: target.rect
+            ))
+        }])
+    }
+
+    /// Puts the open comment in the list as a new note, or saves it on a wireframe component.
     func saveComment() {
+        let comment = commentBox.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let component = commentBox.wireframeComponent {
+            log.notice("component comment saved (\(comment.count) characters)")
+            drawing.panel.setComponentComment(group: component.group, text: comment)
+            hideComposer()
+            return
+        }
         guard let pending = commentBox.pending else {
             return
         }
-        let comment = commentBox.text.trimmingCharacters(in: .whitespacesAndNewlines)
         log.notice("comment submitted (\(comment.count) characters)")
         add(pending, comment: comment)
         hideComposer()
@@ -218,9 +241,9 @@ extension AnnotationController {
         guard drafts.contains(where: { $0.id == id }) else {
             return
         }
-        if commentBox.pending != nil {
+        if commentBox.isOpen {
             dispatch(.clickAway)
-            if commentBox.pending != nil {
+            if commentBox.isOpen {
                 return
             }
         }

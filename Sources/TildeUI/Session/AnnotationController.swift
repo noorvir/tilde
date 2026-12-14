@@ -417,7 +417,7 @@ final class AnnotationController: ObservableObject {
             guard let self else {
                 return false
             }
-            return commentBox.pending == nil && !isPickingWindow
+            return !commentBox.isOpen && !isPickingWindow
         }
         hoverPicker.onScrollEnded = { [weak self] in self?.refreshHover() }
 
@@ -440,10 +440,11 @@ final class AnnotationController: ObservableObject {
         }
         canvas.onGroupChanged = { [weak self] in self?.objectWillChange.send() }
         canvas.onAddComment = { [weak self] in _ = self?.endDrawingGroup() }
+        canvas.onComponentComment = { [weak self] target in self?.openComponentComment(target) }
         canvas.onClickAway = { [weak self] in
             self?.dispatch(.clickAway)
             // The click gave the canvas the keyboard; a question in the comment box needs it.
-            if self?.commentBox.pending != nil {
+            if self?.commentBox.isOpen == true {
                 self?.commentBox.focus()
             }
         }
@@ -458,7 +459,7 @@ final class AnnotationController: ObservableObject {
     var facts: SessionFlow.Facts {
         var facts = SessionFlow.Facts(notes: drafts.count)
         facts.commentHasText = commentBox.hasText
-        facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false
+        facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false || commentBox.wireframeComponent != nil
         facts.toolIsDown = isToolDown
         let hasWireframes = isDrawing && drawing.panel.hasWireframes
         facts.hasWireframes = hasWireframes
@@ -577,7 +578,7 @@ final class AnnotationController: ObservableObject {
             drawing.panel.endEditing()
             drawing.panel.stopDrawing()
             hover = nil
-            if commentBox.pending == nil {
+            if !commentBox.isOpen {
                 // Shapes and wireframe components with no comment yet stay as a note.
                 let hasShapes = drawing.panel.hasGroup
                 let replaces = wireframe.shownNote
@@ -633,7 +634,7 @@ final class AnnotationController: ObservableObject {
         case .keepKeyboard:
             // The next Esc must reach Tilde; a click in another app gives that app the keyboard.
             // A comment that is open, as after Done in Wireframe, keeps the keyboard.
-            if !hud.isInBrowser, commentBox.pending == nil {
+            if !hud.isInBrowser, !commentBox.isOpen {
                 overlays.makeKey()
             }
         case .giveKeyboardBack:
@@ -717,7 +718,7 @@ final class AnnotationController: ObservableObject {
             return
         }
         // In Draw without wireframes, Esc depends on how many shapes ↩ has not finished.
-        if isDrawing, !drawing.panel.hasWireframes, drawing.panel.hasGroup, confirmation == nil, commentBox.pending == nil {
+        if isDrawing, !drawing.panel.hasWireframes, drawing.panel.hasGroup, confirmation == nil, !commentBox.isOpen {
             let sessionID = session?.id
             let generation = flowGeneration
             drawing.panel.newShapes { [weak self] drawn in
@@ -754,7 +755,7 @@ final class AnnotationController: ObservableObject {
     /// ↩ in Draw: ends the group, or, when Tilde has not heard of it yet, as right after a
     /// release, asks the page for its comment once the release has settled. False outside Draw.
     func returnInDraw() -> Bool {
-        guard isDrawing, !isDrawingPaused, commentBox.pending == nil else {
+        guard isDrawing, !isDrawingPaused, !commentBox.isOpen else {
             return false
         }
         if !endDrawingGroup() {

@@ -206,7 +206,7 @@ final class HUDOnboarding {
             mode: mode,
             isInactive: controller.isInactive,
             isPausedForOtherApp: controller.pauses.contains(.otherApp),
-            hasOpenComment: controller.commentBox.pending != nil,
+            hasOpenComment: controller.commentBox.isOpen,
             commentHasText: controller.commentBox.hasText,
             hasOpenPreview: controller.flow.session?.panel == .preview,
             hasQuestion: hasQuestion,

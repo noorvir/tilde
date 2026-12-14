@@ -234,9 +234,25 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         return DrawingPanel.Drawing(shapes: moved, ids: shapes.compactMap { $0["id"]?.stringValue }, bounds: DrawingShapes.bounds(of: moved))
     }
 
+    /// A wireframe component whose chip's Comment button was clicked, in Quartz screen coordinates.
+    struct ComponentCommentTarget {
+        let group: String
+        let chip: String
+        let comment: String
+        let rect: CGRect
+    }
+
     private enum CanvasEvent {
         case ready, escape, group(Bool), wireframes(Bool), edited, canvasChanged, addComment, clickAway, typing(Bool), noTool(Bool)
+        case componentComment(ComponentCommentTarget)
         case pointer(CGPoint), under(Substring), error(String)
+
+        private struct ComponentCommentPayload: Decodable {
+            let group: String
+            let chip: String
+            let comment: String
+            let rect: [Double]
+        }
 
         init?(_ text: String) {
             switch text {
@@ -254,6 +270,12 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             case "notTyping": self = .typing(false)
             case "noTool": self = .noTool(true)
             case "tool": self = .noTool(false)
+            case _ where text.hasPrefix("componentComment:"):
+                let json = String(text.dropFirst("componentComment:".count))
+                guard let payload = try? JSONDecoder().decode(ComponentCommentPayload.self, from: Data(json.utf8)),
+                      payload.rect.count == 4 else { return nil }
+                let rect = CGRect(x: payload.rect[0], y: payload.rect[1], width: payload.rect[2], height: payload.rect[3])
+                self = .componentComment(ComponentCommentTarget(group: payload.group, chip: payload.chip, comment: payload.comment, rect: rect))
             case _ where text.hasPrefix("pointer:"):
                 let values = text.dropFirst(8).split(separator: ",").compactMap { Double($0) }
                 guard values.count == 2 else { return nil }
@@ -298,6 +320,10 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             owner?.onCanvasChanged()
         case .addComment:
             owner?.onAddComment()
+        case .componentComment(let target):
+            let origin = frame.flipped.origin
+            let screenRect = target.rect.offsetBy(dx: origin.x, dy: origin.y)
+            owner?.onComponentComment(ComponentCommentTarget(group: target.group, chip: target.chip, comment: target.comment, rect: screenRect))
         case .clickAway:
             owner?.onClickAway()
         case .typing(let isTyping):

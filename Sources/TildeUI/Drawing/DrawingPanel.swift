@@ -28,6 +28,8 @@ final class DrawingPanel {
     var onClickAway: () -> Void = {}
     /// Add comment in the canvas's context menu.
     var onAddComment: () -> Void = {}
+    /// Comment button clicked on a wireframe component's chip.
+    var onComponentComment: (DrawingCanvas.ComponentCommentTarget) -> Void = { _ in }
     /// A press, in Quartz screen coordinates. True: it was for something else, such as a label.
     var onPress: (CGPoint) -> Bool = { _ in false }
     /// The pointer moved, in Quartz screen coordinates.
@@ -145,6 +147,10 @@ final class DrawingPanel {
     /// Clears wireframe interaction state (handles, window outline, snapping guides).
     func resetWireframe() {
         active?.run("resetWireframe()")
+    }
+
+    func setComponentComment(group: String, text: String) {
+        active?.run("setComponentComment(\(Self.json(group)), \(Self.json(text)))")
     }
 
     /// Undo and redo of the canvas's changes, in Draw and Wireframe. Saved notes are not in its

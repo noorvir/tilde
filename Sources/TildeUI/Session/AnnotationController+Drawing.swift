@@ -20,14 +20,14 @@ extension AnnotationController {
         }
         drawing.setTool(tool)
         updateOverlayInput()
-        if commentBox.pending != nil {
+        if commentBox.isOpen {
             commentBox.focus()
         }
     }
 
     func setDrawingColor(_ color: String) {
         drawing.setColor(color)
-        if commentBox.pending != nil {
+        if commentBox.isOpen {
             commentBox.focus()
         }
     }
@@ -41,7 +41,7 @@ extension AnnotationController {
         liveDrawGroup = nil
         liveDrawToken = UUID()
         guard let drawn = await drawing.panel.takeNewShapes(), !drawn.ids.isEmpty else {
-            if session?.id == sessionID, flowGeneration == generation, commentBox.pending == nil {
+            if session?.id == sessionID, flowGeneration == generation, !commentBox.isOpen {
                 drawing.panel.endEditing()
                 if isDrawing, !isDrawingPaused {
                     drawing.panel.resumeDrawing()
@@ -155,7 +155,7 @@ extension AnnotationController {
     /// stays on the window it is on.
     func moveDrawToPointersScreen() {
         let pointer = NSEvent.mouseLocation
-        guard isDrawing, !drawing.panel.hasWireframes, pauses.isEmpty, commentBox.pending == nil, movingDraw == nil,
+        guard isDrawing, !drawing.panel.hasWireframes, pauses.isEmpty, !commentBox.isOpen, movingDraw == nil,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }),
               let from = drawing.panel.activeScreenFrame, from != screen.frame else {
             return
@@ -167,7 +167,7 @@ extension AnnotationController {
         movingDraw = Task {
             defer { movingDraw = nil }
             let left = drawing.panel.hasGroup ? await drawing.panel.takeNewShapes() : nil
-            if session?.id == sessionID, isDrawing, !drawing.panel.hasWireframes, pauses.isEmpty, commentBox.pending == nil {
+            if session?.id == sessionID, isDrawing, !drawing.panel.hasWireframes, pauses.isEmpty, !commentBox.isOpen {
                 drawing.start()
             }
             if let left, !left.ids.isEmpty {
