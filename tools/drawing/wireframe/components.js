@@ -110,9 +110,18 @@ export function orderedComponents(elements) {
 
 export function componentAt(x, y) {
   const candidates = orderedComponents(live().filter((element) => element.customData?.tildeWireframe && !taken.has(element.id)));
-  return candidates.filter((element) => (
-    x >= element.x && x <= element.x + element.width && y >= element.y && y <= element.y + element.height
-  )).pop();
+  return candidates.filter((element) => {
+    if (x < element.x || x > element.x + element.width || y < element.y || y > element.y + element.height) return false;
+    if (element.customData.tildeWireframe === "ellipse") {
+      const rx = element.width / 2;
+      const ry = element.height / 2;
+      if (rx <= 0 || ry <= 0) return false;
+      const dx = (x - (element.x + rx)) / rx;
+      const dy = (y - (element.y + ry)) / ry;
+      return dx * dx + dy * dy <= 1;
+    }
+    return true;
+  }).pop();
 }
 
 // A component made again whole in `rect`, with `data` (kind, text, borders), at the same place

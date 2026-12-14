@@ -127,10 +127,14 @@ export function restoreWireframe({ shapes, origin: [left, top] }) {
       }]));
     }
     if (shape.type === "text" && shape.rect && shape.text) {
-      const [x, y] = shape.rect;
+      const [x, y, , height] = shape.rect;
+      const lines = Math.max(1, shape.text.split("\n").length);
+      const fontSize = typeof shape.fontSize === "number" && shape.fontSize > 0
+        ? shape.fontSize
+        : (height > 0 ? Math.max(8, Math.round(height / (lines * 1.15))) : 20);
       return withComment(convertToExcalidrawElements([{
         type: "text", x: x + left, y: y + top, text: shape.text,
-        strokeColor: color, fontFamily: 2,
+        strokeColor: color, fontFamily: 2, fontSize,
       }]));
     }
     return [];
@@ -163,7 +167,7 @@ export function keyPressed(event) {
   if (isTextField(event.target)) return;
   const isUndo = event.metaKey && event.key.toLowerCase() === "z";
   if (isUndo) {
-    event.stopPropagation();
+    event.stopImmediatePropagation();
     event.preventDefault();
     if (event.shiftKey) redoWireframe();
     else undoWireframe();
@@ -173,7 +177,7 @@ export function keyPressed(event) {
   const target = selection.hovered ?? selection.selected;
   const isDelete = (event.key === "Backspace" || event.key === "Delete") && target;
   if (isDelete) {
-    event.stopPropagation();
+    event.stopImmediatePropagation();
     event.preventDefault();
     deleteComponent(target);
     return;
@@ -184,7 +188,7 @@ export function keyPressed(event) {
   const group = target ?? (wireframeTool ? lastDrawnGroup : null);
   const frame = group ? frameOf(group) : null;
   if (!frame || frame.customData.tildeWireframe === "text" || taken.has(frame.id)) return;
-  event.stopPropagation();
+  event.stopImmediatePropagation();
   event.preventDefault();
   if (frame.customData.tildeWireframe !== kind) {
     record();

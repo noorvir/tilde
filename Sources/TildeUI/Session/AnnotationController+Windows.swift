@@ -109,7 +109,14 @@ extension AnnotationController {
                 dispatch(.startShortcut)
                 return
             }
-            guard holdsKeyboard, isOpen, !isInactive, !isRecordMode else {
+            if isRecordMode {
+                guard isOpen, !isInactive, recording != nil || isPickingArea, !commentBox.isOpen, previewCard.id == nil else {
+                    return
+                }
+                takeKeyboard()
+                return
+            }
+            guard holdsKeyboard, isOpen, !isInactive else {
                 return
             }
             let needsFocus = dispatchCount == count || NSApp?.isActive != true || NSApp?.keyWindow == nil
@@ -291,10 +298,8 @@ extension AnnotationController {
     /// Leaves area mode cleanly without trapping the user in the dimmed overlay.
     func cancelAreaMode() {
         if isPickingArea {
-            if isAreaClipSource {
-                defaults.set(false, forKey: ScreenArea.usesSavedKey)
-                scope.set(nil)
-            }
+            // Cancelling "Select screen area" returns to Record-ready without wiping any
+            // previously committed area source.
             dispatch(.escape)
             return
         }
@@ -324,6 +329,7 @@ extension AnnotationController {
                 scope.set(nil)
             }
         }
+        areaSelection.screensChanged(from: previous, to: displays)
         syncAreaOverlay()
     }
 

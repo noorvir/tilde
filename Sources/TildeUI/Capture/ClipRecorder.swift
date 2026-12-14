@@ -10,14 +10,14 @@ final class ClipRecorder {
     private struct ActiveClip {
         let recorder: ScreenRecorder
         let name: String
-        let frame: CGRect
+        var frame: CGRect
         let cameraFile: URL?
         var isPaused: Bool
     }
 
     private enum State {
         case idle
-        case starting(op: Int, video: URL, cameraFile: URL?, endedEarly: Bool)
+        case starting(op: Int, video: URL, cameraFile: URL?, endedEarly: Bool, pendingArea: (localRect: CGRect, frame: CGRect)?)
         case active(ActiveClip)
         case finishing(op: Int, cameraFile: URL?)
     }
@@ -73,7 +73,7 @@ final class ClipRecorder {
             startedCamera = file
             camera.startRecording(to: file)
         }
-        state = .starting(op: operation, video: video, cameraFile: startedCamera, endedEarly: false)
+        state = .starting(op: operation, video: video, cameraFile: startedCamera, endedEarly: false, pendingArea: nil)
         Task {
             do {
                 let started = try await ScreenRecorder.start(
@@ -81,11 +81,18 @@ final class ClipRecorder {
                 )
                 dispatch(.clipStarted(operation), [
                     .adoptClip: { [self] in
-                        guard case .starting(let op, let startingVideo, _, let endedEarly) = state, op == operation, startingVideo == video else {
+                        guard case .starting(let op, let startingVideo, _, let endedEarly, let pendingArea) = state, op == operation, startingVideo == video else {
                             started.discard()
                             return
                         }
-                        state = .active(ActiveClip(recorder: started, name: name, frame: frame, cameraFile: startedCamera, isPaused: false))
+                        let activeFrame: CGRect
+                        if let pendingArea {
+                            started.updateAreaSourceRect(pendingArea.localRect)
+                            activeFrame = pendingArea.frame
+                        } else {
+                            activeFrame = frame
+                        }
+                        state = .active(ActiveClip(recorder: started, name: name, frame: activeFrame, cameraFile: startedCamera, isPaused: false))
                         clock = (Date(), 0)
                         log.notice("recording \(name, privacy: .public)")
                         if endedEarly {
@@ -112,11 +119,18 @@ final class ClipRecorder {
         }
     }
 
-    /// Updates an active screen-area clip's display-local `sourceRect` after display bounds change.
+    /// Updates an active or starting screen-area clip's display-local `sourceRect` after display bounds change.
     func updateArea(_ area: ScreenArea, displayFrame: CGRect) {
-        if case .active(let clip) = state {
-            let local = area.rect.offsetBy(dx: -displayFrame.minX, dy: -displayFrame.minY)
+        let local = area.rect.offsetBy(dx: -displayFrame.minX, dy: -displayFrame.minY)
+        switch state {
+        case .active(var clip):
+            clip.frame = area.rect
+            state = .active(clip)
             clip.recorder.updateAreaSourceRect(local)
+        case .starting(let op, let video, let cameraFile, let endedEarly, _):
+            state = .starting(op: op, video: video, cameraFile: cameraFile, endedEarly: endedEarly, pendingArea: (local, area.rect))
+        case .idle, .finishing:
+            break
         }
     }
 
@@ -209,7 +223,7 @@ final class ClipRecorder {
         case .finishing(_, let cameraFile):
             state = .idle
             discardCamera(cameraFile)
-        case .starting(_, _, let cameraFile, _):
+        case .starting(_, _, let cameraFile, _, _):
             state = .idle
             discardCamera(cameraFile)
         case .active(let clip):
@@ -221,7 +235,7 @@ final class ClipRecorder {
 
     /// Stops and deletes the camera file only when `operation` still owns the starting state.
     private func dropCameraIfStarting(op operation: Int) {
-        guard case .starting(let currentOp, _, let currentFile, _) = state, currentOp == operation else {
+        guard case .starting(let currentOp, _, let currentFile, _, _) = state, currentOp == operation else {
             return
         }
         state = .idle
@@ -243,8 +257,8 @@ final class ClipRecorder {
     /// its start is taken, it ends right after.
     private func sourceEnded(_ video: URL) {
         switch state {
-        case .starting(let op, let startingVideo, let cameraFile, _) where startingVideo == video:
-            state = .starting(op: op, video: startingVideo, cameraFile: cameraFile, endedEarly: true)
+        case .starting(let op, let startingVideo, let cameraFile, _, let pendingArea) where startingVideo == video:
+            state = .starting(op: op, video: startingVideo, cameraFile: cameraFile, endedEarly: true, pendingArea: pendingArea)
         case .active(let clip) where clip.recorder.video == video:
             dispatch(.captureStopped, [:])
         default:

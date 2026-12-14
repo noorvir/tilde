@@ -261,11 +261,16 @@ final class HUDOnboarding {
             for effect in effects {
                 switch effect {
                 case .sendOnboarding(let event):
-                    if event == .skip || event == .interrupt {
+                    let shouldRestoreAfterEscape = event == .skip
+                        && controller.map { $0.isRecordMode && !$0.isPickingArea && $0.scope.source == nil } == true
+                    if event == .interrupt || (event == .skip && !shouldRestoreAfterEscape) {
                         tourCleanup = .none
                     }
                     Self.log.notice("tour effect onboarding \(String(describing: event), privacy: .public)")
                     model.send(event)
+                    if shouldRestoreAfterEscape, model.flow.phase == .idle {
+                        finishTourCleanup()
+                    }
                     stateChanged = true
                 case .dispatchSession(let event):
                     if let controller, controller.accepts(event) {
@@ -322,7 +327,9 @@ final class HUDOnboarding {
     private func finishTourCleanup() {
         let cleanup = tourCleanup
         tourCleanup = .none
-        guard let controller, controller.isPickingOnScreen || controller.isSourcePickerOpen else {
+        guard let controller,
+              controller.isPickingOnScreen || controller.isSourcePickerOpen || (controller.isRecordMode && !controller.isPickingArea)
+        else {
             return
         }
         switch cleanup {

@@ -201,6 +201,9 @@ final class AnnotationController: ObservableObject {
         selection.onStop = { [weak self] in self?.dispatch(.stop) }
         selection.onCancel = { [weak self] in self?.cancelAreaMode() }
         selection.onKey = { [weak self] event in self?.handleKey(event, in: .overlay(hoveredNote: nil)) ?? false }
+        selection.matchesRecordShortcut = { [weak self] event in
+            self?.shortcuts.inAppAction(keyCode: event.keyCode, modifiers: event.modifierFlags, isDrawing: false) == .pauseOrResume
+        }
         selection.onRelinquishKey = { [weak self] in
             guard let self, self.isOpen, !self.commentBox.isOpen, self.previewCard.id == nil else {
                 return
@@ -240,6 +243,8 @@ final class AnnotationController: ObservableObject {
     }
     /// Identifies the latest `keepingDraw` task so an older save never hides the canvas early.
     var keepingDrawToken = UUID()
+    /// Increments on Clear All and Restore so an in-flight drawing capture never appends stale notes.
+    var draftsEpoch = 0
     /// Recovery backup of the outgoing Draw group while `keepingDraw` finishes capturing its images.
     var pendingDrawBackup: SessionRecord.Note?
     var editWireframeTask: Task<Void, Never>?
@@ -657,6 +662,7 @@ final class AnnotationController: ObservableObject {
                         pendingDrawBackup = outgoingBackup
                     }
                     let sessionID = session?.id
+                    let epoch = draftsEpoch
                     var takenStream: AsyncStream<DrawingPanel.Drawing?>?
                     if hasShapes {
                         let (stream, continuation) = AsyncStream.makeStream(of: DrawingPanel.Drawing?.self)
@@ -676,8 +682,8 @@ final class AnnotationController: ObservableObject {
                         if let takenStream {
                             var iterator = takenStream.makeAsyncIterator()
                             if let taken = await iterator.next() ?? nil, !taken.ids.isEmpty {
-                                if session?.id == sessionID {
-                                    await keepDrawingDraft(of: taken, replacing: replaces, on: targetWindow)
+                                if session?.id == sessionID, draftsEpoch == epoch {
+                                    await keepDrawingDraft(of: taken, replacing: replaces, on: targetWindow, expectedEpoch: epoch)
                                 } else {
                                     drawing.panel.remove(taken.ids)
                                 }
@@ -722,6 +728,10 @@ final class AnnotationController: ObservableObject {
         case .endSession: end()
         case .cancelSession: cancelSession()
         case .clearDrafts:
+            draftsEpoch += 1
+            keepingDrawToken = UUID()
+            keepingDraw = nil
+            pendingDrawBackup = nil
             drafts.forEach(ClipRecorder.deleteVideo)
             drafts = []
         case .deleteAskedNote:
@@ -826,16 +836,25 @@ final class AnnotationController: ObservableObject {
         dispatch(.escape)
     }
 
-    /// A draft save or image write waits for completion.
+    /// A draft save, drawing capture, or image write waits for completion.
     var hasWaitingDraftSave: Bool {
-        drawSaveTime.isPending || saver.hasPendingImageSave
+        drawSaveTime.isPending || keepingDraw != nil || saver.hasPendingImageSave
     }
 
-    /// Before Tilde quits: flushes pending draft reads and awaits in-flight image saves.
+    /// Before Tilde quits: flushes pending draft reads and awaits in-flight drawing and image saves.
     func saveWaitingDrafts(_ done: @escaping @MainActor () -> Void) {
         let hadDraftTimer = drawSaveTime.isPending
+        let pendingKeep = keepingDraw
         drawSaveTime.runNow()
         Task {
+            if let pendingKeep {
+                await withTaskGroup(of: Void.self) { group in
+                    group.addTask { await pendingKeep.value }
+                    group.addTask { try? await Task.sleep(for: .seconds(2)) }
+                    await group.next()
+                    group.cancelAll()
+                }
+            }
             if hadDraftTimer {
                 // Allow the canvas JS round-trip to queue its `saver.save()`.
                 try? await Task.sleep(for: .milliseconds(250))

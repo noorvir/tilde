@@ -217,4 +217,78 @@ struct ScreenAreaTests {
         #expect(!AreaSelectionController.Presentation.adjustable(area).allowsCreateAnywhere)
         #expect(!AreaSelectionController.Presentation.recording(area, .recording).isInteractive)
     }
+
+    @MainActor
+    @Test func cancelAreaModeWhileSelectingPreservesCommittedAreaAndClearInReadyClearsIt() async throws {
+        let controller = try await Fixtures.controller()
+        let display = try #require(ScreenArea.activeDisplays().first)
+        let committed = ScreenArea(
+            displayID: display.displayID,
+            rect: CGRect(x: display.frame.minX + 40, y: display.frame.minY + 40, width: 240, height: 180)
+        )
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .open(SessionFlow.Open(activity: .recording(.ready))))
+        controller.scope.set(.area(committed))
+        controller.defaults.set(true, forKey: ScreenArea.usesSavedKey)
+        defer {
+            controller.areaSelection.close()
+            controller.defaults.removeObject(forKey: ScreenArea.usesSavedKey)
+        }
+
+        // Entering Select screen area and pressing Escape cancels picking without wiping the committed area.
+        controller.dispatch(.selectArea)
+        #expect(controller.isPickingArea)
+        controller.cancelAreaMode()
+        #expect(!controller.isPickingArea)
+        #expect(controller.recording == .ready)
+        #expect(controller.scope.source == .area(committed))
+        #expect(controller.defaults.bool(forKey: ScreenArea.usesSavedKey))
+
+        // Cancelling from Record-ready clears the committed area and saved preference.
+        controller.cancelAreaMode()
+        #expect(controller.scope.source == nil)
+        #expect(!controller.defaults.bool(forKey: ScreenArea.usesSavedKey))
+    }
+
+    @MainActor
+    @Test func selectingDoesNotOverwriteReplacementDragOnSubsequentSync() throws {
+        let display = try #require(ScreenArea.activeDisplays().first)
+        let initial = ScreenArea(
+            displayID: display.displayID,
+            rect: CGRect(x: display.frame.minX + 40, y: display.frame.minY + 40, width: 200, height: 140)
+        )
+        let selection = AreaSelectionController()
+        defer { selection.close() }
+
+        selection.present(.selecting(initial))
+        #expect(selection.state.selection == initial)
+
+        // Simulate dragging a replacement selection while still in `.selecting`, then receiving
+        // another `present(.selecting(initial))` from a session sync before clicking Record.
+        selection.mouseDown(at: CGPoint(x: display.frame.minX + 300, y: display.frame.minY + 240), on: display)
+        selection.mouseDragged(to: CGPoint(x: display.frame.minX + 560, y: display.frame.minY + 420), on: display)
+        selection.mouseUp(on: display)
+        let dragged = selection.state.selection
+        #expect(dragged != nil && dragged != initial)
+
+        selection.present(.selecting(initial))
+        #expect(selection.state.selection == dragged)
+    }
+
+    @MainActor
+    @Test func hasWaitingDraftSaveCoversKeepingDrawAndClearDraftsBumpsEpoch() async throws {
+        let controller = try await Fixtures.controller()
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .open(SessionFlow.Open()))
+        let initialEpoch = controller.draftsEpoch
+
+        let waiter = Task<Void, Never> {
+            try? await Task.sleep(for: .seconds(5))
+        }
+        defer { waiter.cancel() }
+        controller.keepingDraw = waiter
+        #expect(controller.hasWaitingDraftSave)
+
+        controller.dispatch(.clearDrafts)
+        #expect(controller.draftsEpoch == initialEpoch + 1)
+        #expect(controller.keepingDraw == nil)
+    }
 }

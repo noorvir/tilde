@@ -1,6 +1,7 @@
 // The bridge to Tilde: the functions that Tilde calls, and the keys and the focus that Tilde
 // must know of.
 
+import { isContextMenuOpen } from "./context-menu.js";
 import { isSelectMode, setOverLabel } from "./cursor.js";
 import { clickArrow, cancelClickArrow, clearDrawHover, isDrawChipAt, isDrawHit, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, isNoToolDragging, drawSelection } from "./draw-mode.js";
 import { api, taken, post, live, changeElements, describe, withGroups, isTextField } from "./scene.js";
@@ -75,7 +76,7 @@ function setSnapTargetsHere(targets) {
 // With a tool, every press is; with none, only presses on wireframe components, their handles,
 // or Draw shapes' strokes/handles/chip (letting hollow interiors pass through to apps behind).
 function takesPointer(x, y) {
-  if (!isSelectMode) return true;
+  if (!isSelectMode || isContextMenuOpen()) return true;
   return wireframeTakesPointer(x, y) || isNoToolDragging() || isDrawChipAt(x, y) || isDrawHit(x, y, null, false);
 }
 

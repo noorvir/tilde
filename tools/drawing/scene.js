@@ -60,7 +60,12 @@ export function describe(element) {
   } else if (element.customData?.comment !== undefined) {
     shape.comment = element.customData.comment;
   }
-  if (element.type === "text") shape.text = element.text;
+  if (element.type === "text") {
+    shape.text = element.text;
+    if (typeof element.fontSize === "number" && element.fontSize > 0) {
+      shape.fontSize = Math.round(element.fontSize * 100) / 100;
+    }
+  }
   if (element.type === "arrow") {
     shape.from = points[0];
     shape.to = points[points.length - 1];

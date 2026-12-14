@@ -563,4 +563,42 @@ struct OnboardingTests {
         #expect(!controller.isPickingWindow)
         #expect(controller.pauses.isEmpty)
     }
+
+    /// Pressing Escape in the source dropdown opened by the 0.3.16 tour restores active Annotate
+    /// instead of leaving the user stranded in Record mode.
+    @Test func screenAreaTourEscapeRestoresActiveAnnotating() async throws {
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.16", defaults: defaults)
+        let onboarding = controller.onboarding
+        let content = NSSize(width: 700, height: 600)
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 944)
+        let hudFrame = NSRect(x: 406, y: screen.maxY - content.height, width: content.width, height: content.height)
+        let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: HUDView(controller: controller))
+        onboarding.showTours(beside: window)
+
+        show(.open(SessionFlow.Open()))
+        controller.dispatch(.toggleRecordingMode)
+        controller.dispatch(.pickSource)
+        controller.dispatch(.openPicker)
+        controller.dispatch(.toggleAnnotating)
+        #expect(controller.flow.choosesInPicker)
+        #expect(controller.pauses.isEmpty)
+        try await until { onboarding.anchors.frames["hud"] != nil }
+
+        onboarding.takeTour()
+        try await until {
+            controller.isPickingOnScreen
+                && onboarding.machine.phase == .coachMark(step: 1, anchor: "screenArea")
+                && onboarding.anchors.frames["screenArea"] != nil
+        }
+
+        controller.escapePressed()
+        try await until { onboarding.model.flow.phase == .idle }
+        #expect(controller.flow.choosesInPicker)
+        #expect(!controller.isRecordMode)
+        #expect(!controller.isPickingWindow)
+        #expect(controller.pauses.isEmpty)
+    }
 }

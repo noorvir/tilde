@@ -29,6 +29,7 @@ extension AnnotationController {
     /// Makes a note of what was just drawn (Draw shapes, wireframe components, or both).
     func addDrawingNote() async {
         let sessionID = session?.id
+        let epoch = draftsEpoch
         let generation = flowGeneration
         let replaces = wireframe.shownNote
         let targetWindow = wireframe.trackedWindow
@@ -57,7 +58,7 @@ extension AnnotationController {
             drawing.panel.remove(drawn.ids)
             return
         }
-        guard session?.id == sessionID else {
+        guard session?.id == sessionID, draftsEpoch == epoch else {
             drawing.panel.remove(note.drawingIDs)
             return
         }
@@ -122,22 +123,28 @@ extension AnnotationController {
 
     /// Draw ended with shapes or wireframe components that have no comment yet: saves them as a
     /// note with their pictures.
-    func keepDrawingDraft(of taken: DrawingPanel.Drawing, replacing replaces: Draft.ID? = nil, on targetWindow: ElementPicker.WindowInfo? = nil) async {
+    func keepDrawingDraft(
+        of taken: DrawingPanel.Drawing,
+        replacing replaces: Draft.ID? = nil,
+        on targetWindow: ElementPicker.WindowInfo? = nil,
+        expectedEpoch: Int? = nil
+    ) async {
         let sessionID = session?.id
-        guard sessionID != nil else {
+        let epoch = expectedEpoch ?? draftsEpoch
+        guard sessionID != nil, draftsEpoch == epoch else {
             drawing.panel.remove(taken.ids)
             return
         }
         if DrawingShapes.containsWireframe(taken.shapes) {
             let note = await wireframe.captureNote(of: taken, window: targetWindow)
-            guard session?.id == sessionID else {
+            guard session?.id == sessionID, draftsEpoch == epoch else {
                 drawing.panel.remove(note.drawingIDs)
                 return
             }
             keepWireframe(note, replacing: replaces)
             return
         }
-        guard let note = await drawing.note(of: taken), session?.id == sessionID else {
+        guard let note = await drawing.note(of: taken), session?.id == sessionID, draftsEpoch == epoch else {
             drawing.panel.remove(taken.ids)
             return
         }
@@ -161,6 +168,7 @@ extension AnnotationController {
             return
         }
         let sessionID = session?.id
+        let epoch = draftsEpoch
         let replaces = wireframe.shownNote
         wireframe.shownNote = nil
         drawSaveTime.cancel()
@@ -173,8 +181,8 @@ extension AnnotationController {
                 drawing.start()
             }
             if let left, !left.ids.isEmpty {
-                if session?.id == sessionID {
-                    await keepDrawingDraft(of: left, replacing: replaces)
+                if session?.id == sessionID, draftsEpoch == epoch {
+                    await keepDrawingDraft(of: left, replacing: replaces, expectedEpoch: epoch)
                 } else {
                     drawing.panel.remove(left.ids)
                 }

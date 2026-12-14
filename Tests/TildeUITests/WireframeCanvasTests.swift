@@ -1366,6 +1366,100 @@ struct WireframeCanvasTests {
         #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["rectangle"])
     }
 
+    /// Pressing Delete while hovering a wireframe component removes only that wireframe component
+    /// and does not also delete a currently selected Draw shape.
+    @Test func deleteOnHoveredWireframeDoesNotDeleteSelectedDrawShape() async throws {
+        try await page.draw("setTool('rectangle')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 120, y: 150), to: CGPoint(x: 280, y: 270))
+        try await drawComponent("card", from: CGPoint(x: 420, y: 150), to: CGPoint(x: 620, y: 270))
+
+        try await putToolDown()
+        // Select the Draw rectangle on its border, then hover the wireframe card and press Delete.
+        try await page.click(CGPoint(x: 120, y: 210))
+        try await page.hover(CGPoint(x: 520, y: 210))
+        try await page.press("Delete")
+
+        let remaining = try await page.rawShapes().compactMap { $0["type"]?.stringValue }
+        #expect(remaining == ["rectangle"])
+    }
+
+    /// Draw strokes paint above wireframe components regardless of creation order, so clicking a
+    /// Draw arrow drawn before a wireframe card hits the arrow rather than the card beneath it.
+    @Test func drawArrowDrawnBeforeWireframeCardHitsAboveCard() async throws {
+        try await page.draw("setTool('arrow')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 220, y: 210), to: CGPoint(x: 460, y: 210))
+        try await drawComponent("card", from: CGPoint(x: 180, y: 140), to: CGPoint(x: 500, y: 280))
+
+        try await putToolDown()
+        try await page.click(CGPoint(x: 340, y: 210))
+        try await page.press("Backspace")
+
+        let remaining = try await page.rawShapes().compactMap { $0["type"]?.stringValue }
+        #expect(remaining == ["card"])
+    }
+
+    /// An open context menu in no-tool mode keeps pointer events on the canvas even outside the
+    /// underlying shape's bounds, and releases them once closed.
+    @Test func contextMenuKeepsTakesPointerTrueInNoToolMode() async throws {
+        try await drawComponent("card", from: CGPoint(x: 150, y: 150), to: CGPoint(x: 310, y: 240))
+        try await putToolDown()
+        let outside = CGPoint(x: 420, y: 260)
+        #expect(try await !page.takesPointer(outside))
+
+        _ = try await page.openContextMenu(at: CGPoint(x: 300, y: 230))
+        #expect(try await page.takesPointer(outside))
+
+        try await page.press("Escape")
+        #expect(try await !page.takesPointer(outside))
+    }
+
+    /// Clicking inside a wireframe ellipse's bounding-box corner (outside the ellipse curve) hits a
+    /// wireframe card behind it instead of the ellipse.
+    @Test func ellipseCornerHitsUnderlyingCard() async throws {
+        try await drawComponent("card", from: CGPoint(x: 100, y: 100), to: CGPoint(x: 420, y: 420))
+        try await drawComponent("ellipse", from: CGPoint(x: 160, y: 160), to: CGPoint(x: 360, y: 360))
+        try await putToolDown()
+
+        // (166, 166) is inside the ellipse's bounding rect (160..360) but outside the inscribed circle.
+        try await page.hover(CGPoint(x: 166, y: 166))
+        try await page.press("Delete")
+
+        #expect(try await page.shapes().map(\.type) == ["ellipse"])
+    }
+
+    /// Dragging over the position of an occluded lower card's centre text moves the visible top card
+    /// rather than detaching the hidden lower text.
+    @Test func occludedWireframeTextIsNotDetachedThroughTopCard() async throws {
+        try await drawComponent("card", from: CGPoint(x: 100, y: 100), to: CGPoint(x: 400, y: 300))
+        try await page.doubleClick(CGPoint(x: 250, y: 200))
+        try await page.type("Hidden")
+        try await page.press("Enter")
+
+        try await drawComponent("card", from: CGPoint(x: 150, y: 140), to: CGPoint(x: 350, y: 260))
+        try await putToolDown()
+
+        try await page.drag(from: CGPoint(x: 250, y: 200), to: CGPoint(x: 310, y: 230), meta: true)
+        let drawn = try await page.shapes()
+        #expect(drawn.map(\.type) == ["card", "card"])
+        #expect(drawn[0].text == "Hidden")
+        #expect(drawn[1].rect == [210, 170, 200, 120])
+    }
+
+    /// Restoring and re-describing Draw text preserves its explicit fontSize and recovers a scaled
+    /// size for legacy text shapes saved without `fontSize`.
+    @Test func drawTextFontSizeSurvivesRestoreRoundTrip() async throws {
+        try await restore("[{type: 'text', rect: [200, 200, 120, 44], text: 'Title', color: '#FF3B30', fontSize: 36}]")
+        let round1 = try await page.rawShapes()
+        #expect(round1.first?["fontSize"]?.doubleValue == 36)
+
+        try await restore("[{type: 'text', rect: [200, 200, 120, 44], text: 'Legacy', color: '#FF3B30'}]")
+        let legacy = try await page.rawShapes()
+        let recovered = try #require(legacy.first?["fontSize"]?.doubleValue)
+        #expect(recovered > 30)
+    }
+
     private func restore(_ shapes: String) async throws {
         try await start(tool: "card")
         try await page.draw("restoreWireframe({shapes: \(shapes), origin: [0, 0]})")

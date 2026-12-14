@@ -52,7 +52,6 @@ final class AreaSelectionController {
 
     private var panels: [AreaSelectionPanel] = []
     private var actionBarPanel: AreaActionBarPanel?
-    nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
 
     /// Starts recording the selected area from `.adjustable` mode.
     var onRecord: (ScreenArea) -> Void = { _ in }
@@ -65,6 +64,10 @@ final class AreaSelectionController {
     /// Leaves area mode / cancels selection.
     var onCancel: () -> Void = {}
     var onKey: (NSEvent) -> Bool = { _ in false }
+    /// Whether `event` matches the user's configured Record / Pause-or-resume shortcut.
+    var matchesRecordShortcut: (NSEvent) -> Bool = { event in
+        Int(event.keyCode) == kVK_Space && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+    }
     /// Called when leaving interactive mode (e.g. starting recording) so another Tilde window takes key focus.
     var onRelinquishKey: () -> Void = {}
     var isOverPanel: (CGPoint) -> Bool = { _ in false }
@@ -79,20 +82,21 @@ final class AreaSelectionController {
         isOpen && presentation.isInteractive
     }
 
-    deinit {
-        if let screenObserver {
-            NotificationCenter.default.removeObserver(screenObserver)
-        }
-    }
-
     /// Presents or updates the dimmed cutout overlay and floating action pill in place.
     func present(_ next: Presentation) {
         let wasOpen = isOpen
         let wasInteractive = presentation.isInteractive
+        let wasSelecting = presentation.allowsCreateAnywhere
         presentation = next
 
         switch next {
-        case .selecting(let seed), .adjustable(let seed):
+        case .selecting(let seed):
+            // Seed only when entering `.selecting`; later syncs must not overwrite a user's
+            // newly dragged replacement selection with the old committed source.
+            if !wasOpen || !wasSelecting {
+                state = AreaSelectionState(selection: seed.flatMap { ScreenArea.resolve($0) })
+            }
+        case .adjustable(let seed):
             if !wasOpen || !wasInteractive {
                 state = AreaSelectionState(selection: seed.flatMap { ScreenArea.resolve($0) })
             } else if state.drag == nil, let seed, state.selection != seed {
@@ -104,11 +108,6 @@ final class AreaSelectionController {
 
         if panels.isEmpty {
             buildPanels()
-            screenObserver = NotificationCenter.default.addObserver(
-                forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.screensChanged() }
-            }
         }
 
         let interactive = next.isInteractive
@@ -131,10 +130,6 @@ final class AreaSelectionController {
     }
 
     func close() {
-        if let screenObserver {
-            NotificationCenter.default.removeObserver(screenObserver)
-            self.screenObserver = nil
-        }
         actionBarPanel?.close()
         actionBarPanel = nil
         actionBarPlacement = .hidden
@@ -156,12 +151,14 @@ final class AreaSelectionController {
         target?.makeKey()
     }
 
-    func screensChanged() {
+    /// Rebuilds panels and translates any live selection once across a display change, driven by
+    /// `AnnotationController.screensChanged()` so display-local translation never runs twice.
+    func screensChanged(from previousDisplays: [DisplayBounds], to displays: [DisplayBounds]) {
         guard isOpen else {
             return
         }
-        let previousDisplays = panels.map(\.display)
-        state.revalidate(from: previousDisplays, to: DisplayBounds.active)
+        let previous = previousDisplays.isEmpty ? panels.map(\.display) : previousDisplays
+        state.revalidate(from: previous, to: displays)
         for panel in panels {
             panel.close()
         }
@@ -654,7 +651,15 @@ private final class AreaSelectionView: NSView {
             controller.cancel()
             return
         }
-        if modifiers.isEmpty, key == kVK_Return || key == kVK_ANSI_KeypadEnter || key == kVK_Space {
+        if modifiers.isEmpty, key == kVK_Return || key == kVK_ANSI_KeypadEnter {
+            if controller.state.canConfirm {
+                controller.record()
+            }
+            return
+        }
+        // In explicit `.selecting` mode, the configured Record shortcut confirms and starts
+        // recording; in `.adjustable` Record-ready mode, let `controller.onKey` handle shortcuts.
+        if controller.presentation.allowsCreateAnywhere, controller.matchesRecordShortcut(event) {
             if controller.state.canConfirm {
                 controller.record()
             }

@@ -767,20 +767,14 @@ function untakenDrawShapes() {
   return live().filter((element) => !taken.has(element.id) && !element.customData?.tildeWireframe && !unfinished.has(element.id));
 }
 
-function zIndexOf(element) {
-  return element ? live().findIndex((candidate) => candidate.id === element.id) : -1;
-}
-
 function hitDrawAt(x, y, target = null, forHover = false) {
   if (isHandle(target)) return null;
   const shapes = untakenDrawShapes();
   if (!shapes.length) return null;
   const wf = componentAt(x, y);
-  const wfZ = zIndexOf(wf);
-  const aboveWireframe = (element) => !wf || zIndexOf(element) > wfZ;
 
-  // Direct hit on a Draw shape's stroke/border (above any wireframe component at this point).
-  const bodyHit = shapes.filter((element) => aboveWireframe(element) && isOnShapeBody(element, x, y, 8)).pop();
+  // Direct hit on a Draw shape's stroke/border/text (Draw paints above wireframes in #root z-index 4).
+  const bodyHit = shapes.filter((element) => isOnShapeBody(element, x, y, 8)).pop();
   if (bodyHit) return bodyHit;
 
   // Hit on resize/endpoint handles of the hovered or selected Draw shape.
@@ -794,11 +788,10 @@ function hitDrawAt(x, y, target = null, forHover = false) {
   if (!forHover) return null;
 
   // Hover anywhere inside a Draw shape's bounding box (+8px padding). When a wireframe sits at
-  // the same point, let the wireframe win over hollow rectangle/ellipse interiors or lower shapes.
+  // the same point, let the wireframe win over hollow rectangle/ellipse interiors.
   return shapes.filter((element) => {
     if (!isInShapeBox(element, x, y, 8)) return false;
     if (!wf) return true;
-    if (zIndexOf(element) <= wfZ) return false;
     return element.type !== "rectangle" && element.type !== "ellipse";
   }).pop() ?? null;
 }

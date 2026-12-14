@@ -139,10 +139,16 @@ export function textBox(frame) {
 }
 
 export function textAt(x, y) {
-  return live().filter((element) => isComponent(element) && element.customData.text && !taken.has(element.id) && element.customData.typing !== "text").reverse().find((frame) => {
+  const ordered = orderedComponents(live().filter((element) => Boolean(element.customData?.tildeWireframe)));
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const frame = ordered[i];
+    if (!isComponent(frame) || !frame.customData.text || taken.has(frame.id) || frame.customData.typing === "text") continue;
     const box = textBox(frame);
-    return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
-  });
+    if (x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height) continue;
+    if (isPointOccluded(x, y, frame)) continue;
+    return frame;
+  }
+  return undefined;
 }
 
 function textNode({ x, y, anchor, colour }, text) {

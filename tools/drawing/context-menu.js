@@ -53,6 +53,7 @@ contextMenuStyle.textContent = `
 `;
 
 let isOpen = false;
+export const isContextMenuOpen = () => isOpen;
 // Where the menu opened: Add comment there is for the component under it.
 let openedAt = null;
 

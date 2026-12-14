@@ -303,6 +303,10 @@ extension AnnotationController {
     /// The session on screen takes a saved session's notes, in their order, and its page in
     /// Tilde's browser.
     func replaceDrafts(with record: SessionRecord) {
+        draftsEpoch += 1
+        keepingDrawToken = UUID()
+        keepingDraw = nil
+        pendingDrawBackup = nil
         saver.markRestored(record)
         if let session {
             drafts = SessionSaver.drafts(from: record, archive: archive, into: session.id)
