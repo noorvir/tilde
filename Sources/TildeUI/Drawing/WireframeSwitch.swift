@@ -29,8 +29,7 @@ final class WireframeSwitch: ObservableObject {
             return
         }
 
-        typealias Look = WireframeLook.Key
-        let settings = ["WireframeTool", Look.style, Look.fill, Look.blur, Look.fade, Look.colours]
+        let settings = ["WireframeTool", "wireframeStyle", "wireframeFill", "wireframeBlur", "wireframeFade", "wireframeColours"]
         let hasUsed = settings.contains { defaults.object(forKey: $0) != nil } || hasWireframeInHistory()
         defaults.set(hasUsed, forKey: key)
     }

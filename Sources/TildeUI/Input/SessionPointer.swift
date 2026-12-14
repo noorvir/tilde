@@ -173,13 +173,13 @@ extension AnnotationController {
     // MARK: - The drawing canvas
 
     /// The pointer moved on the canvas, at a Quartz point: over a note's label nothing snaps;
-    /// else Wireframe snaps to the lines of the layout.
+    /// else wireframe drawing/editing snaps to layout lines.
     func canvasPointerMoved(to point: CGPoint) {
         let isOverLabel = tracker.label(at: point) != nil
         if isOverLabel {
             hover = nil
         }
-        if isWireframe, !isOverLabel {
+        if !isOverLabel, drawing.isWireframeTool || (drawing.isToolDown && drawing.panel.hasWireframes) {
             drawing.panel.setOverLabel(false)
             wireframe.pointerMoved(to: point)
             return
@@ -190,12 +190,7 @@ extension AnnotationController {
     /// A press on the canvas, at a Quartz point. True: it opened the preview of the note
     /// whose label is there, and the canvas does not get it.
     func canvasPressed(at point: CGPoint) -> Bool {
-        // A press beside the wireframe bar's Adjust popover closes it, and one in style mode
-        // shows the tools again; it does nothing more.
-        if wireframe.bar.handle(.canvasPress) {
-            return true
-        }
-        if isWireframe {
+        if drawing.isWireframeTool || drawing.panel.hasWireframes {
             wireframe.pressed(at: point)
         }
         guard let id = tracker.label(at: point) else {

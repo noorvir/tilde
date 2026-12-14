@@ -7,7 +7,6 @@ import { api, post } from "./scene.js";
 import { deleteComponent, selectedFrames, showHandles, trashIcon } from "./wireframe/chip.js";
 import { componentAt } from "./wireframe/components.js";
 import { canGroup, canUngroup, groupUnder, ungroup } from "./wireframe/groups.js";
-import { wireframe } from "./wireframe/mode.js";
 import { openComponentComment } from "./wireframe/pointer.js";
 
 const icons = {
@@ -71,21 +70,20 @@ function item(name, label, icon, shortcut) {
 const componentHere = () => componentAt(openedAt.x, openedAt.y);
 
 function canComment() {
-  if (wireframe) return Boolean(componentHere());
-  return hasGroup;
+  return Boolean(componentHere()) || hasGroup;
 }
 
 // The selected components, when the menu opened on one of them and Group has something to do:
 // that one becomes the parent of the others.
 function groupable() {
-  const here = wireframe && componentHere();
+  const here = componentHere();
   const frames = selectedFrames();
   return here && frames.some((frame) => frame.id === here.id) && canGroup(here, frames) ? frames : null;
 }
 
 // Group for a selection of several components, and Ungroup for a parent or a child.
 function groupItems() {
-  const here = wireframe && componentHere();
+  const here = componentHere();
   const items = [];
   if (groupable()) items.push(item("group", "Group", "group"));
   if (here && canUngroup(here)) items.push(item("ungroup", "Ungroup", "ungroup"));
@@ -99,10 +97,9 @@ export function contextMenuRequested(event) {
     const shown = new Map([...document.querySelectorAll(".excalidraw .context-menu li[data-testid]")].map((entry) => [
       entry.dataset.testid, entry.querySelector(".context-menu-item__shortcut")?.textContent ?? "",
     ]));
-    // Delete in wireframe mode is for the component under the pointer.
-    if (wireframe) {
-      shown.delete("deleteSelectedElements");
-      if (componentHere()) shown.set("deleteSelectedElements", "Delete");
+    // Delete over a wireframe component deletes that component.
+    if (componentHere()) {
+      shown.set("deleteSelectedElements", "Delete");
     }
     const groups = kept
       .map((group) => group.filter(([name]) => shown.has(name)).map(([name, label, icon]) => item(name, label, icon, macShortcut(shown.get(name)))))
@@ -147,24 +144,24 @@ function run(name) {
   close();
   if (name === "group" || name === "ungroup") {
     const frames = groupable();
-    const component = wireframe && componentHere();
+    const component = componentHere();
     if (name === "group" && frames) groupUnder(component, frames);
     if (name === "ungroup" && component) ungroup(component);
     showHandles();
     return;
   }
   if (name === "deleteSelectedElements") {
-    const component = wireframe && componentHere();
+    const component = componentHere();
     if (component) deleteComponent(component.groupIds[0]);
-    else if (!wireframe) deleteSelected();
-    return;
-  }
-  if (!wireframe) {
-    post("addComment");
+    else deleteSelected();
     return;
   }
   const component = componentHere();
-  if (component) openComponentComment(component.groupIds[0]);
+  if (component) {
+    openComponentComment(component.groupIds[0]);
+    return;
+  }
+  post("addComment");
 }
 
 // Before every other listener: a press in the menu is for it alone, one outside closes it.

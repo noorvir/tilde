@@ -70,41 +70,9 @@ enum Transitions {
         var visibleFrame: [CGFloat]?
         var previewSize: [CGFloat]?
         var room: [CGFloat]?
-        /// The wireframe bar, and what happens to it.
-        var bar: WireframeBar?
-        var barEvent: WireframeBar.Event?
-        /// The look before a change from the wireframe bar; what is missing is the default.
-        var look: UIState.Look?
-        var change: LookChange?
-    }
-
-    /// A change of the look: one of `style`, `colours`, or `strength` with its `value`.
-    struct LookChange: Decodable {
-        var style: WireframeLook.Style?
-        var colours: WireframeLook.Colours?
-        var strength: LookStrength?
-        var value: Double?
-
-        var change: WireframeLook.Change? {
-            if let style {
-                return .style(style)
-            }
-            if let colours {
-                return .colours(colours)
-            }
-            if let strength, let value {
-                return .strength(strength, value)
-            }
-            return nil
-        }
-    }
-
-    struct LookResult: Encodable {
-        let style: String
-        let colours: String
-        let fill: Double
-        let blur: Double
-        let fade: Double
+        /// A swappable accessory bar and its event.
+        var bar: HUDBarSwap?
+        var barEvent: HUDBarSwap.Event?
     }
 
     /// A modifier going down or up (`down` is every modifier held after it), or, with `other`,
@@ -160,19 +128,9 @@ enum Transitions {
         var snapsHome: Bool?
         var browserFrame: [CGFloat]?
         var previewSize: [CGFloat]?
-        var bar: WireframeBar?
+        var bar: HUDBarSwap?
         /// The bar took the event, which then does nothing more.
         var taken: Bool?
-        var look: LookResult?
-    }
-
-    private static func name(_ key: WireframeKey) -> String {
-        switch key {
-        case .start: "startWireframe"
-        case .resume: "resumeWireframe"
-        case .tool(let tool): "wireframeTool:\(tool)"
-        case .ignored: "ignoredInWireframe"
-        }
     }
 
     /// "ok", the button's title, "working: <button>", "error: <button>", or the grey text.
@@ -194,12 +152,7 @@ enum Transitions {
                 result.effects = state.flow.handle(event, state.facts)
                 result.state = state
             }
-            if var state = row.state, let key = row.key, let wireframeKey = AnnotationController.wireframeKey(key.lowercased(), flow: state.flow, wireframesOn: state.facts.wireframesOn) {
-                // Wireframe mode's keys come before the keys of the HUD's buttons.
-                result.keyAction = name(wireframeKey)
-                result.effects = wireframeKey.event.map { state.flow.handle($0, state.facts) } ?? []
-                result.state = state
-            } else if var state = row.state, let key = row.key {
+            if var state = row.state, let key = row.key {
                 let shortcuts = ShortcutStore(defaults: MemoryDefaults())
                 let code = ShortcutStore.Action.allCases.lazy.compactMap { $0.defaultShortcut?.combo }.first { $0.key == key }?.keyCode
                 let action = code.flatMap { shortcuts.inAppAction(keyCode: UInt16($0), modifiers: [], isDrawing: state.flow.session?.isDrawing ?? false) }
@@ -313,11 +266,6 @@ enum Transitions {
             if var bar = row.bar, let event = row.barEvent {
                 result.taken = bar.handle(event)
                 result.bar = bar
-            }
-            if let change = row.change?.change {
-                var look = row.look?.value ?? WireframeLook()
-                look.apply(change)
-                result.look = LookResult(style: look.style.rawValue, colours: look.colours.rawValue, fill: look.fill, blur: look.blur, fade: look.fade)
             }
             if var note = row.note, let similarity = row.similarity {
                 _ = note.update(similarity: similarity)

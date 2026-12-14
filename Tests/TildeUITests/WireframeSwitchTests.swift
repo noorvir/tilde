@@ -17,7 +17,7 @@ struct WireframeSwitchTests {
 
     /// A saved tool or look, or a wireframe in History, each turns it on.
     @Test func aUserWhoHasUsedWireframesKeepsThem() {
-        let settings: [(String, Any)] = [("WireframeTool", "table"), (WireframeLook.Key.style, "sketch"), (WireframeLook.Key.fill, 0.4)]
+        let settings: [(String, Any)] = [("WireframeTool", "table"), ("wireframeStyle", "sketch"), ("wireframeFill", 0.4)]
         for (key, value) in settings {
             let defaults = MemoryDefaults()
             defaults.set(value, forKey: key)
@@ -32,7 +32,7 @@ struct WireframeSwitchTests {
 
     @Test func laterLaunchesKeepTheUsersChoice() {
         let defaults = MemoryDefaults()
-        defaults.set("sketch", forKey: WireframeLook.Key.style)
+        defaults.set("sketch", forKey: "wireframeStyle")
         WireframeSwitch.migrate(defaults: defaults) { false }
         WireframeSwitch(defaults: defaults).set(false)
 
@@ -46,17 +46,18 @@ struct WireframeSwitchTests {
         #expect(!readHistory)
     }
 
-    @Test func offStartsNoWireframeAndOnStartsItAtOnce() {
+    @Test func offHidesTheWireframeToolAndOnEnablesItAtOnce() {
         let controller = AnnotationController(store: SessionStore(), browser: BrowserController(), archive: Fixtures.archive(), defaults: MemoryDefaults())
-        controller.setStateForTesting(session: Fixtures.session(), mode: .open(SessionFlow.Open()))
+        controller.setStateForTesting(session: Fixtures.session(), mode: .open(SessionFlow.Open(isDrawing: true)))
 
-        controller.dispatch(.startWireframe, with: [.showCanvas: {}, .showWireframe: {}])
-        #expect(!controller.isWireframe)
-        #expect(!controller.accepts(.startWireframe))
+        controller.setDrawingTool("wireframe")
+        #expect(controller.drawing.tool != "wireframe")
 
         controller.wireframes.set(true)
-        #expect(controller.accepts(.startWireframe))
-        controller.dispatch(.startWireframe, with: [.showCanvas: {}, .showWireframe: {}])
-        #expect(controller.isWireframe)
+        controller.setDrawingTool("wireframe")
+        #expect(controller.drawing.tool == "wireframe")
+
+        controller.wireframes.set(false)
+        #expect(controller.drawing.tool == "arrow")
     }
 }

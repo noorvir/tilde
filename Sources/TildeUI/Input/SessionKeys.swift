@@ -15,37 +15,10 @@ enum KeySurface {
     case canvas
 }
 
-/// What a letter or a digit does for wireframe mode.
-enum WireframeKey: Equatable, Sendable {
-    /// W starts the mode, also from Draw.
-    case start
-    /// W resumes the mode when it is paused.
-    case resume
-    case tool(String)
-    /// Another letter or digit in the mode does nothing: Draw's tools and colours, and the
-    /// modes' keys, would change the canvas behind the HUD.
-    case ignored
-
-    /// The event of the key; a tool changes no mode.
-    var event: SessionFlow.Event? {
-        switch self {
-        case .start: .startWireframe
-        case .resume: .resume
-        case .tool, .ignored: nil
-        }
-    }
-}
-
-/// A single key of the session.
-enum SessionKey: Sendable {
-    case wireframe(WireframeKey)
-    case action(ShortcutStore.Action)
-}
-
 /// What a key does in the session's windows. Each window gives its key to `handleKey` first
 /// and keeps only keys of its own: back and forward in the browser, the end of editing in the
-/// preview. The canvas has keys of its own too: in a text field, Delete, and in wireframe mode
-/// the first Esc on a selected component. ⌘Z and ⇧⌘Z undo and redo the canvas's changes. The comment box has no key codes: its text view sends ↩ as the event `submitComment`, Esc
+/// preview. The canvas has keys of its own too: in a text field, Delete, and the first Esc on a
+/// selected wireframe component. ⌘Z and ⇧⌘Z undo and redo the canvas's changes. The comment box has no key codes: its text view sends ↩ as the event `submitComment`, Esc
 /// as `escapePressed` and ⌘↩ as Send. A question takes Esc and ↩ before any window, through
 /// `handleConfirmationKey`.
 extension AnnotationController {
@@ -156,11 +129,6 @@ extension AnnotationController {
             return false
 
         case .canvas:
-            // Esc closes the wireframe bar's Adjust popover, then its style mode, before it
-            // steps back on the canvas. An open menu takes Esc itself.
-            if key == kVK_Escape, wireframe.bar.handle(.escape) {
-                return true
-            }
             // A question takes every key, as on the overlay; ↩ alone confirms. Esc goes on to
             // the canvas, which reports it.
             if confirmation != nil, key != kVK_Escape {
@@ -197,84 +165,32 @@ extension AnnotationController {
     /// A key for one of the HUD's buttons while Tilde has the keyboard, under the rule that
     /// enables that button. True when the key is one of them, whether it did anything or not.
     func performShortcut(_ event: NSEvent) -> Bool {
-        guard let key = sessionKey(of: event) else {
+        guard session != nil, confirmation == nil,
+              let action = shortcuts.inAppAction(keyCode: event.keyCode, modifiers: event.modifierFlags, isDrawing: isDrawing)
+        else {
+            return false
+        }
+        if action == .wireframeTool, !wireframes.isOn {
             return false
         }
         if event.isARepeat {
             return true
         }
-        perform(key)
-        return true
-    }
-
-    private func perform(_ key: SessionKey) {
-        switch key {
-        case .wireframe(let key):
-            if case .tool(let tool) = key {
-                setWireframeTool(tool)
-            }
-            if let next = key.event {
-                dispatch(next)
-            }
-        case .action(let action):
-            if let tool = action.drawingTool {
-                setDrawingTool(tool)
-            } else if let color = action.drawingColor {
-                setDrawingColor(color.hex)
-            }
-            for next in flow.events(forKey: action) {
-                dispatch(next)
-            }
+        if let tool = action.drawingTool {
+            setDrawingTool(tool)
+        } else if let color = action.drawingColor {
+            setDrawingColor(color.hex)
         }
+        for next in flow.events(forKey: action) {
+            dispatch(next)
+        }
+        return true
     }
 
     /// ↩ alone ends Draw's group of shapes and opens its comment, also right after a release,
     /// before Tilde heard of the group. True when it did.
     private func returnKeyInDraw(_ event: NSEvent) -> Bool {
         Int(event.keyCode) == kVK_Return && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty && returnInDraw()
-    }
-
-    /// What a key does in the session: a key of wireframe mode first, then a key of the HUD's
-    /// buttons. Nil when it is neither, also with no session or under a question.
-    private func sessionKey(of event: NSEvent) -> SessionKey? {
-        if let key = wireframeKey(of: event) {
-            return .wireframe(key)
-        }
-        guard session != nil, confirmation == nil,
-              let action = shortcuts.inAppAction(keyCode: event.keyCode, modifiers: event.modifierFlags, isDrawing: isDrawing)
-        else {
-            return nil
-        }
-        return .action(action)
-    }
-
-    /// What a key does for wireframe mode, before the keys of the HUD's buttons; nil when the
-    /// key is not one of its keys.
-    private func wireframeKey(of event: NSEvent) -> WireframeKey? {
-        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty, let key = event.charactersIgnoringModifiers else {
-            return nil
-        }
-        return Self.wireframeKey(key.lowercased(), flow: flow, wireframesOn: wireframes.isOn)
-    }
-
-    /// The rule of wireframe mode's keys, for a key without ⌘, ⌃ or ⌥, in lower case. W starts
-    /// the mode while the beta is on, also from recording mode, and resumes it when it is paused. In the mode, a
-    /// tool's letter chooses the tool, and every other letter and digit does nothing. Under a
-    /// question no key is one of them.
-    nonisolated static func wireframeKey(_ key: String, flow: SessionFlow, wireframesOn: Bool) -> WireframeKey? {
-        guard let open = flow.session, open.question == nil, key.count == 1, key != " " else {
-            return nil
-        }
-        guard open.canvas == .wireframe else {
-            return key == "w" && wireframesOn ? .start : nil
-        }
-        if !open.pauses.isEmpty {
-            return key == "w" ? .resume : nil
-        }
-        if let tool = WireframeMode.tools.first(where: { $0.key == key })?.tool ?? WireframeMode.otherKeys[key] {
-            return .tool(tool)
-        }
-        return key.allSatisfy { $0.isLetter || $0.isNumber } ? .ignored : nil
     }
 
     /// Esc while the session holds the keyboard, from its system-wide hot key: the app in front

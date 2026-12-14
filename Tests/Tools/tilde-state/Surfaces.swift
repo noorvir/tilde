@@ -20,14 +20,6 @@ enum Surfaces {
             return try await Renderer.render(hosting, size: size, appearance: appearance)
         }
 
-        // Settings and the Style menu read the look from the defaults, as the app does. The
-        // registration domain is this process's own: the states are drawn in several at once.
-        let look = state.look?.value ?? WireframeLook()
-        UserDefaults.standard.register(defaults: [
-            WireframeLook.Key.style: look.style.rawValue, WireframeLook.Key.fill: look.fill,
-            WireframeLook.Key.blur: look.blur, WireframeLook.Key.fade: look.fade, WireframeLook.Key.colours: look.colours.rawValue,
-        ])
-
         switch state.surface {
         case .toast:
             let toast = InstallToastState()
@@ -54,7 +46,7 @@ enum Surfaces {
             return try await hosted(UpdateToastView(state: toast), size: size)
 
         case .settings:
-            let model = try await settings(state.settings!, look: look)
+            let model = try await settings(state.settings!)
             model.wireframes.set(state.wireframes ?? false)
             return try await hosted(SettingsView(model: model), size: size)
 
@@ -73,7 +65,7 @@ enum Surfaces {
             return try await hosted(SetupView(model: model, icon: Fixtures.appIcon), size: size)
 
         case .canvas:
-            return try await CanvasSurface.image(look: state.look?.value ?? WireframeLook(), chip: state.chip, isNested: state.nested == true, isGrouped: state.grouped == true, hasTexts: state.texts == true)
+            return try await CanvasSurface.image(chip: state.chip, isNested: state.nested == true, isGrouped: state.grouped == true, hasTexts: state.texts == true)
 
         case .restorePrompt:
             let restore = RestoreToastState()
@@ -126,18 +118,10 @@ enum Surfaces {
 
         case .hud:
             let controller = try await controller(state)
-            controller.wireframe.bar = state.wireframeBar ?? WireframeBar()
             guard let step = state.tourStep else {
                 return try await hosted(HUDView(controller: controller), size: size)
             }
             return try await tour(step: step, of: controller, size: size, appearance: appearance)
-
-        case .wireframeAdjust:
-            // The content of the native popover, whose frame, arrow and material AppKit draws;
-            // here on the window colour.
-            let controller = try await controller(state)
-            let content = WireframeAdjust(wireframe: controller.wireframe).frame(width: size.width, height: size.height)
-            return try await hosted(content.background(Color(nsColor: .windowBackgroundColor)), size: size)
 
         case .comment:
             let controller = try await controller(state)
@@ -215,7 +199,11 @@ enum Surfaces {
             controller.setDrawingColor(color)
         }
         if let tool = state.tool {
-            setTool(tool, isWireframe: state.wireframe == true, of: controller)
+            if tool == "none" {
+                controller.drawing.putToolDown()
+            } else {
+                controller.drawing.setTool(tool)
+            }
         }
         switch state.enlarged {
         case .closeUp: controller.previewCard.expandedImage = .closeUp
@@ -224,15 +212,6 @@ enum Surfaces {
         }
         controller.previewCard.showsBackgrounds = state.backgrounds == true
         return controller
-    }
-
-    private static func setTool(_ tool: String, isWireframe: Bool, of controller: AnnotationController) {
-        switch (tool, isWireframe) {
-        case ("none", true): controller.wireframe.putToolDown()
-        case ("none", false): controller.drawing.putToolDown()
-        case (_, true): controller.wireframe.setTool(tool)
-        case (_, false): controller.drawing.setTool(tool)
-        }
     }
 
     /// The state's notes; with `wireframeNote`, the last is a wireframe; with `clip`, the first
@@ -264,10 +243,8 @@ enum Surfaces {
         if state.autoPaused == true {
             open.pauses.insert(.otherApp)
         }
-        if state.wireframe == true {
-            open.canvas = .wireframe
-        } else if state.drawing == true {
-            open.canvas = .draw
+        if state.drawing == true {
+            open.isDrawing = true
         }
         open.question = state.confirmation
         if state.preview != nil {
@@ -348,7 +325,7 @@ enum Surfaces {
         }
     }
 
-    private static func settings(_ state: UIState.Settings, look: WireframeLook) async throws -> SettingsModel {
+    private static func settings(_ state: UIState.Settings) async throws -> SettingsModel {
         var history: HistoryModel?
         if state.savedSessions == true {
             let archive = Fixtures.archive()
@@ -364,15 +341,9 @@ enum Surfaces {
         case .shortcuts: .shortcuts
         case .history: .history
         case .general: .configuration
-        case .appearance: .appearance
         case .changelog: .changelog
         }
-        // The Appearance page's pictures, drawn before the page shows, as the page draws them.
-        let previews = WireframePreviews(html: { try? CanvasSurface.html() })
-        if page == .appearance {
-            try await previews.draw(look)
-        }
-        let model = try Fixtures.settingsModel(page: page, history: history, wireframePreviews: previews, updates: updates(state.update))
+        let model = try Fixtures.settingsModel(page: page, history: history, updates: updates(state.update))
         model.expandedAgents = Set(state.expandedAgents ?? [])
         if let name = state.commandName {
             model.setup.setCommand(name, oldCommands: [])

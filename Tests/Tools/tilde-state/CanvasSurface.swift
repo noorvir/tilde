@@ -2,6 +2,7 @@
 import AppKit
 import SwiftUI
 import TildeCore
+import WebKit
 
 /// The drawing canvas with a wireframe over an app, as the screen shows it: the real page draws
 /// the components in a look, over the app that `UnderBlurView` blurs under them.
@@ -49,9 +50,9 @@ enum CanvasSurface {
         return shape
     }
 
-    static func image(look: WireframeLook, chip: UIState.Chip?, isNested: Bool, isGrouped: Bool, hasTexts: Bool) async throws -> CGImage {
+    static func image(chip: UIState.Chip?, isNested: Bool, isGrouped: Bool, hasTexts: Bool) async throws -> CGImage {
         let app = try await Renderer.render(NSHostingView(rootView: MockApp()), size: size, appearance: .aqua)
-        let page = try await WireframePicturePage.load(html: html())
+        let page = try await CanvasPicturePage.load(html: html())
         let state = chip?.rawValue ?? "normal"
         var drawn = shapes
         if isGrouped {
@@ -61,17 +62,104 @@ enum CanvasSurface {
         } else if hasTexts {
             drawn = textShapes
         }
-        return try await page.picture(of: drawn, look: look, state: state, over: app, size: size)
+        return try await page.picture(of: drawn, state: state, over: app, size: size)
     }
 
     /// The canvas's page from the sources.
     static func html() throws -> String {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../Sources/TildeUI/DrawingWeb")
         guard let html = DrawingCanvas.page(in: folder) else {
-            throw WireframePicturePage.Failed(reason: "no page in \(folder.path)")
+            throw CanvasPicturePage.Failed(reason: "no page in \(folder.path)")
         }
         return html
     }
+}
+
+/// Renders the real drawing canvas page off-screen at 2× scale for UI contract pictures.
+@MainActor
+private final class CanvasPicturePage {
+    struct Failed: Error, CustomStringConvertible {
+        let reason: String
+        var description: String { reason }
+    }
+
+    private let webView: WKWebView
+    private let window: NSWindow
+    private let messages = Messages()
+
+    private final class Messages: NSObject, WKScriptMessageHandler {
+        var all: [String] = []
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            if let body = message.body as? String {
+                all.append(body)
+            }
+        }
+    }
+
+    private init() {
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(messages, name: "tilde")
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        webView = WKWebView(frame: screen, configuration: configuration)
+        window = FixedScaleWindow(contentRect: screen, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = webView
+    }
+
+    static func load(html: String) async throws -> CanvasPicturePage {
+        let page = CanvasPicturePage()
+        page.webView.loadHTMLString(html, baseURL: URL(string: "https://drawing.tilde.invalid/"))
+        for _ in 0..<1000 where !page.messages.all.contains("ready") {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard page.messages.all.contains("ready") else {
+            throw Failed(reason: "the page did not load: \(page.messages.all)")
+        }
+        return page
+    }
+
+    func picture(of shapes: [JSONObject], state: String, over app: CGImage, size: CGSize) async throws -> CGImage {
+        let under = shapes.filter { $0["filled"]?.boolValue != false && $0["type"]?.stringValue != "text" }.compactMap { shape -> UnderBlurView.Shape? in
+            guard let rect = shape["rect"]?.doubles, rect.count == 4 else {
+                return nil
+            }
+            return UnderBlurView.Shape(rect: CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3]), isEllipse: shape["type"]?.stringValue == "ellipse")
+        }
+        let screen = UnderBlurView.screen(app, blurredUnder: under, radius: WireframeLook.blur, size: size)
+        guard let png = NSBitmapImageRep(cgImage: screen).representation(using: .png, properties: [:]) else {
+            throw Failed(reason: "no background")
+        }
+        let preview: JSONValue = [
+            "shapes": .array(shapes.map(JSONValue.object)),
+            "state": .string(state),
+            "background": .string("data:image/png;base64,\(png.base64EncodedString())"),
+            "size": [.double(size.width), .double(size.height)],
+        ]
+        _ = try await webView.callAsyncJavaScript("await window.tildeDraw.showPreview(preview)", arguments: ["preview": preview.anyObject], contentWorld: .page)
+        try await Task.sleep(for: .milliseconds(40))
+
+        let configuration = WKSnapshotConfiguration()
+        configuration.rect = CGRect(origin: .zero, size: size)
+        configuration.afterScreenUpdates = true
+        let image = try await webView.takeSnapshot(configuration: configuration)
+        guard let context = CGContext(
+            data: nil, width: Int(size.width * 2), height: Int(size.height * 2), bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            throw Failed(reason: "no bitmap")
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let picture = context.makeImage() else {
+            throw Failed(reason: "no picture")
+        }
+        return picture
+    }
+}
+
+private final class FixedScaleWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
 }
 
 /// An app under the wireframe: a header, plans and a table.

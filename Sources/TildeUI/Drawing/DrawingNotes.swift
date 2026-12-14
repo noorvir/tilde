@@ -11,6 +11,10 @@ final class DrawingNotes: ObservableObject {
     @Published private(set) var color = "#2F76FF"
     /// Esc put the tool down: nothing draws until one is chosen.
     @Published private(set) var isToolDown = false
+    /// Whether the Wireframe tool is active.
+    var isWireframeTool: Bool {
+        tool == "wireframe" && !isToolDown
+    }
     /// The window that the session is limited to.
     var scope: () -> ElementPicker.WindowInfo? = { nil }
 

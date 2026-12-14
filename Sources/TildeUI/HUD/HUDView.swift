@@ -14,7 +14,6 @@ struct HUDView: View {
     @ObservedObject private var hud: HUDPlacement
     @ObservedObject private var notices: Notices
     @ObservedObject private var drawing: DrawingNotes
-    @ObservedObject private var wireframe: WireframeMode
     @ObservedObject private var wireframes: WireframeSwitch
     @ObservedObject private var browserOffer: BrowserOffer
     @ObservedObject private var savedVideos: SavedVideos
@@ -25,7 +24,6 @@ struct HUDView: View {
     /// Reports the frame of the visible content in the window, top-left origin.
     let onContentFrame: (CGRect) -> Void
     @State private var isPillHovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         controller: AnnotationController, onDrag: @escaping () -> Void = {},
@@ -35,7 +33,6 @@ struct HUDView: View {
         hud = controller.hud
         notices = controller.notices
         drawing = controller.drawing
-        wireframe = controller.wireframe
         wireframes = controller.wireframes
         browserOffer = controller.browserOffer
         savedVideos = controller.savedVideos
@@ -200,45 +197,6 @@ struct HUDView: View {
         doneButton
     }
 
-    /// Wireframe's bar under the pill: the tools, Undo and Redo, or in their place the
-    /// controls of the look; then the palette button, which switches the two, and Done. The
-    /// tools give the place its width and the controls of the look take the same place, so the
-    /// bar, the palette button and Done never move; the two groups crossfade.
-    @ViewBuilder
-    private var wireframeBarContent: some View {
-        let isStyling = wireframe.bar.isStyling
-        Group {
-            HStack(spacing: HUDAccessory.size.scaled(4)) {
-                wireframeTools
-                HUDBarDivider()
-                undoRedo
-            }
-            .opacity(isStyling ? 0 : 1)
-            .allowsHitTesting(!isStyling)
-            .accessibilityHidden(isStyling)
-            .overlay(alignment: .leading) {
-                WireframeStyleControls(wireframe: wireframe)
-                    .opacity(isStyling ? 1 : 0)
-                    .allowsHitTesting(isStyling)
-                    .accessibilityHidden(!isStyling)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .animation(reduceMotion ? .linear(duration: 0.1) : .easeInOut(duration: 0.2), value: isStyling)
-            HUDBarDivider()
-            HUDButton(image: Image(systemName: "paintpalette"), isOn: isStyling, help: "Style") {
-                _ = wireframe.bar.handle(.palette)
-            }
-        }
-        .disabled(controller.isDrawingPaused)
-        .onChange(of: wireframe.bar.isAdjusting) { _, isAdjusting in
-            // The popover can take the keyboard; the canvas gets it back after.
-            if !isAdjusting, controller.isWireframe {
-                controller.takeKeyboard()
-            }
-        }
-        doneButton
-    }
-
     @ViewBuilder
     private var undoRedo: some View {
         HUDButton(image: Image(systemName: "arrow.uturn.backward"), keys: ["⌘Z"], help: "Undo") {
@@ -260,7 +218,7 @@ struct HUDView: View {
     @ViewBuilder
     private var drawingTools: some View {
         let size = HUDAccessory.size
-        ForEach(Self.drawingTools, id: \.tool) { entry in
+        ForEach(Self.drawingTools.filter { $0.tool != "wireframe" || wireframes.isOn }, id: \.tool) { entry in
             let isOn = drawing.tool == entry.tool && !drawing.isToolDown
             HUDButton(image: Image(systemName: entry.symbol), isOn: isOn, keys: keys(ShortcutStore.Action.allCases.first { $0.drawingTool == entry.tool }), help: entry.help) {
                 controller.setDrawingTool(entry.tool)
@@ -284,16 +242,6 @@ struct HUDView: View {
         }
     }
 
-    /// Wireframe's tools, each with its own letter.
-    private var wireframeTools: some View {
-        ForEach(WireframeMode.tools, id: \.tool) { entry in
-            let otherKeys = WireframeMode.otherKeys.filter { $0.value == entry.tool }.keys.sorted()
-            HUDButton(image: Image(systemName: entry.symbol), isOn: wireframe.tool == entry.tool, keys: ([entry.key] + otherKeys).map { $0.uppercased() }, help: entry.help) {
-                controller.setWireframeTool(entry.tool)
-            }
-        }
-    }
-
     /// The key of an in-app shortcut, for its button's tooltip; none when it has none, and
     /// none for a mode's key while drawing, where it does nothing.
     private func keys(_ action: ShortcutStore.Action?) -> [String] {
@@ -308,6 +256,7 @@ struct HUDView: View {
         (tool: "rectangle", symbol: "rectangle", help: "Rectangle"),
         (tool: "ellipse", symbol: "circle", help: "Circle"),
         (tool: "freedraw", symbol: "scribble", help: "Freehand"),
+        (tool: "wireframe", symbol: "squareshape.split.2x2.dotted", help: "Wireframe"),
         (tool: "text", symbol: "textformat", help: "Text"),
     ]
 
@@ -339,11 +288,7 @@ struct HUDView: View {
     private var drawingAccessoryBar: some View {
         let size = HUDAccessory.size
         return capsule(HStack(spacing: size.scaled(4)) {
-            if controller.isWireframe {
-                wireframeBarContent
-            } else {
-                canvasBarContent { drawingTools }
-            }
+            canvasBarContent { drawingTools }
         }, width: size.scaled(HUDView.width), size: size)
             .opacity(hud.isShown ? 1 : 0)
             .gesture(
@@ -368,17 +313,16 @@ struct HUDView: View {
             )
     }
 
-    /// The button of a canvas's mode: it starts the mode, resumes it when it is paused, and is
-    /// Done while it is on.
-    private func canvasButton(_ canvas: SessionFlow.Canvas, symbol: String, keys: [String], help: String) -> some View {
-        let isOn = controller.flow.session?.canvas == canvas
+    /// Draw mode button: starts Draw, resumes it when paused, and is Done while on.
+    private var drawButton: some View {
+        let isOn = controller.isDrawing
         let event: SessionFlow.Event
         if isOn {
             event = controller.isDrawingPaused ? .resume : .finishDrawing
         } else {
-            event = canvas == .draw ? .startDrawing : .startWireframe
+            event = .startDrawing
         }
-        return HUDButton(image: Image(systemName: symbol), isOn: isOn, keys: keys, help: help) {
+        return HUDButton(image: Image(systemName: "pencil.tip"), isOn: isOn, keys: keys(.drawingMode), help: "Draw") {
             controller.dispatch(event)
         }
         .disabled(!controller.accepts(event))
@@ -437,13 +381,8 @@ struct HUDView: View {
                 .disabled(status.isBusy)
                 .onboardingAnchor(.record)
 
-                canvasButton(.draw, symbol: "pencil.tip", keys: keys(.drawingMode), help: "Draw")
+                drawButton
                     .onboardingAnchor(.draw)
-                // While the beta is off it shows only in a wireframe that was open when it went
-                // off, for its Done.
-                if wireframes.isOn || controller.isWireframe {
-                    canvasButton(.wireframe, symbol: "squareshape.split.2x2.dotted", keys: controller.isWireframe ? ["⌘↩"] : ["W"], help: "Wireframe")
-                }
             }
             .onboardingAnchor(.modes)
         }

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ShortcutSettings: View {
     @ObservedObject var shortcuts: ShortcutStore
+    @ObservedObject var wireframes: WireframeSwitch
     @Binding var recording: ShortcutStore.Action?
 
     var body: some View {
@@ -11,7 +12,9 @@ struct ShortcutSettings: View {
         VStack(alignment: .leading, spacing: 28) {
             ForEach(ShortcutStore.Action.Group.allCases, id: \.self) { group in
                 SettingsSection(group.title) {
-                    let actions = ShortcutStore.Action.allCases.filter { $0.group == group }
+                    let actions = ShortcutStore.Action.allCases.filter {
+                        $0.group == group && ($0 != .wireframeTool || wireframes.isOn)
+                    }
                     ForEach(Array(actions.enumerated()), id: \.element) { index, action in
                         if index > 0 {
                             SettingsDivider()

@@ -24,10 +24,15 @@ struct WireframeCanvasTests {
         try await page.load()
     }
 
-    /// Every kind of the bar has an icon, as Tilde gives them; the kinds menu lists only those.
+    /// Every wireframe kind has an icon, as Tilde gives them; the kinds menu lists only those.
     private func start(tool: String) async throws {
-        let kinds = WireframeMode.tools.map { "\($0.tool): 'data:,'" }.joined(separator: ", ")
-        try await page.draw("setWireframe({tool: '\(tool)', icons: {\(kinds)}})")
+        let kinds = WireframeMode.kinds.map { "\($0.kind): 'data:,'" }.joined(separator: ", ")
+        try await page.draw("setWireframeIcons({\(kinds)})")
+        if tool.isEmpty {
+            try await page.draw("setNoTool()")
+        } else {
+            try await page.draw("setTool('wireframe', '\(tool)')")
+        }
     }
 
     /// Draws a component of `tool` with a drag between two corners.
@@ -45,7 +50,7 @@ struct WireframeCanvasTests {
     /// A drag with a tool draws that tool's component in the dragged rectangle, with all four
     /// borders; a rectangle and a circle are filled. Done takes it, once.
     @Test func eachToolDrawsItsComponent() async throws {
-        for (tool, _, _, _) in WireframeMode.tools where tool != "text" {
+        for (tool, _, _) in WireframeMode.kinds {
             try await drawComponent(tool)
             let isPlainShape = tool == "rectangle" || tool == "ellipse"
             let expected = Shape(type: tool, rect: [200, 150, 240, 120], borders: allBorders, filled: isPlainShape ? true : nil)
@@ -80,7 +85,6 @@ struct WireframeCanvasTests {
     /// with, and the next one draws the new tool.
     @Test func aToolChosenRightAfterTheReleaseLeavesTheDragsComponent() async throws {
         try await start(tool: "card")
-        let kinds = WireframeMode.tools.map { "\($0.tool): 'data:,'" }.joined(separator: ", ")
         try await page.run("fire('pointermove', 200, 150); window.pressed = fire('pointerdown', 200, 150); 0")
         // Excalidraw applies the moves once a frame: a wait after each.
         for point in ["320, 210", "440, 270"] {
@@ -88,7 +92,7 @@ struct WireframeCanvasTests {
             try await page.settle()
         }
         // No timer of the page runs between the release and the new tool.
-        try await page.run("fire('pointerup', 440, 270, {target: window.pressed}); window.tildeDraw.setWireframe({tool: 'table', icons: {\(kinds)}}); 0")
+        try await page.run("fire('pointerup', 440, 270, {target: window.pressed}); window.tildeDraw.setTool('wireframe', 'table'); 0")
         try await page.settle()
         #expect(try await page.shapes().map(\.type) == ["card"])
 
@@ -153,7 +157,7 @@ struct WireframeCanvasTests {
 
     /// Every kind takes a text by a double-click, with its tool or with none.
     @Test func everyKindTakesAText() async throws {
-        for (tool, _, _, _) in WireframeMode.tools where tool != "text" {
+        for (tool, _, _) in WireframeMode.kinds {
             for hasTool in [true, false] {
                 try await drawComponent(tool)
                 if !hasTool {
@@ -274,45 +278,38 @@ struct WireframeCanvasTests {
         #expect(undone.map(\.text) == ["Plan"])
     }
 
-    /// The Text tool's click types a free text on empty space, and the text of a component on
-    /// one; a drag with it draws nothing. Esc drops a new free text, and an empty one goes. The
-    /// report has a free text as a shape of its own, with its rect, and a component's text in
-    /// the component.
-    @Test func theTextToolTypesFreeTextAndAComponentsText() async throws {
-        try await drawComponent("button")
-        try await start(tool: "text")
-        try await page.click(CGPoint(x: 700, y: 500))
-        #expect(try await page.shows("#tilde-label"))
-        try await page.typeLabel("Prices in USD")
-        try await page.press("Enter")
+    /// Wireframe components and Draw shapes coexist on one canvas: switching to Arrow keeps
+    /// wireframe components on screen, unified Undo/Redo steps across both, and restoring a
+    /// mixed note brings both back.
+    @Test func wireframeAndDrawShapesCoexistWithUnifiedUndoAndRestore() async throws {
+        try await drawComponent("card")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.draw("setTool('arrow')")
+        try await page.drag(from: CGPoint(x: 450, y: 210), to: CGPoint(x: 620, y: 210))
 
-        try await page.click(inside)
-        try await page.typeLabel("Buy")
-        try await page.press("Enter")
+        let mixed = try await page.rawShapes()
+        #expect(mixed.map { $0["type"]?.stringValue } == ["card", "arrow"])
+        #expect(mixed[0]["color"] == nil)
+        #expect(mixed[1]["color"]?.stringValue == "#FF3B30")
 
-        try await page.click(CGPoint(x: 700, y: 650))
-        #expect(try await page.press("Escape"))
-        try await page.click(CGPoint(x: 900, y: 650))
-        try await page.typeLabel("")
-        try await page.press("Enter")
-        try await page.drag(from: CGPoint(x: 600, y: 100), to: CGPoint(x: 800, y: 200))
+        // Unified Undo removes the arrow first, then the card; Redo brings both back.
+        try await page.draw("undoCanvas()")
+        #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["card"])
+        try await page.draw("undoCanvas()")
+        #expect(try await page.rawShapes().isEmpty)
+        try await page.draw("redoCanvas()")
+        #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["card"])
+        try await page.draw("redoCanvas()")
+        #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["card", "arrow"])
 
-        let raw = try await page.rawShapes()
-        #expect(raw.map { $0["type"]?.stringValue } == ["button", "text"])
-        #expect(raw[0]["text"]?.stringValue == "Buy")
-        #expect(raw[1]["text"]?.stringValue == "Prices in USD")
-        let rect = try #require(raw[1]["rect"]?.doubles)
-        #expect(Array(rect[...1]) == [700, 491] && rect[2] > 40 && rect[3] == 18, "\(rect)")
-        #expect(Set(raw[1].keys) == ["id", "type", "text", "rect"])
-
-        // A click on a free text types it again, and a drag moves it, with the Text tool too.
-        try await page.click(CGPoint(x: 710, y: 500))
-        try await page.typeLabel("Prices in EUR")
-        try await page.press("Enter")
-        try await page.drag(from: CGPoint(x: 710, y: 500), to: CGPoint(x: 760, y: 540), meta: true)
-        let moved = try await page.shapes()
-        #expect(moved.map(\.text) == ["Buy", "Prices in EUR"])
-        #expect(moved.last?.rect.prefix(2) == [750, 531])
+        // Restoring a saved mixed note brings back both the card and the coloured arrow.
+        try await page.draw("clear()")
+        let json = "[{type: 'card', rect: [10, 20, 240, 120], label: 'Plan'}, {type: 'arrow', from: [260, 80], to: [400, 80], color: '#FF3B30'}]"
+        try await page.draw("restoreWireframe({shapes: \(json), origin: [100, 100]})")
+        let restored = try await page.rawShapes()
+        #expect(restored.map { $0["type"]?.stringValue } == ["card", "arrow"])
+        #expect(restored[0]["rect"]?.doubles == [110, 120, 240, 120])
+        #expect(restored[1]["color"]?.stringValue == "#FF3B30")
     }
 
     /// A note's free text and a component's text show again from its report.
@@ -1180,8 +1177,8 @@ struct WireframeCanvasTests {
 
         try await drawComponent("list", from: CGPoint(x: 600, y: 400), to: CGPoint(x: 800, y: 600))
         #expect(try await page.shapes().map(\.type) == ["list"])
-        try await page.draw("setWireframe(null)")
-        #expect(try await page.shapes().isEmpty)
+        try await page.draw("setTool('arrow')")
+        #expect(try await page.shapes().map(\.type) == ["list"])
         let kept = try await page.run("window.tildeDraw.shapesOf(['\(taken[0].id)'])") as? String
         #expect(kept?.contains("\"label\":\"Plan\"") == true)
     }

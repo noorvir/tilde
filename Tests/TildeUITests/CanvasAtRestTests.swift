@@ -14,7 +14,7 @@ struct CanvasAtRestTests {
     @Test func thePageAtRestAsksForNoFrames() async throws {
         let page = CanvasPage(countsFrames: true)
         try await page.load(takesSlot: false)
-        try await page.draw("setWireframe({tool: 'card', icons: {}})")
+        try await page.draw("setTool('wireframe', 'card')")
         try await page.drag(from: CGPoint(x: 200, y: 150), to: CGPoint(x: 440, y: 270))
         #expect(try await page.shapes().count == 1)
 

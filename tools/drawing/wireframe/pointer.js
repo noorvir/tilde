@@ -18,7 +18,7 @@ import { copiesOf, descendantsOf, newKey, outerOf, setKey } from "./groups.js";
 import { record } from "./history.js";
 import { labelField, labelled, editLabel, editText, endLabel, isDoubleClick } from "./labels.js";
 import { tagAt, textAt, textBox, textHeight } from "./look.js";
-import { wireframe } from "./mode.js";
+import { isWireframeEditing, wireframeTool } from "./mode.js";
 import { snapLines, nearest, nearestOf, hideGuides, showGuides } from "./snap.js";
 
 // The press that may draw a component: the elements before it, its place, its time and the tool
@@ -37,16 +37,13 @@ const isSecondary = (event) => event.button === 2 && !event.ctrlKey;
 
 // ⌃ and a click on a component adds it to the selection, as ⌘ does: no context menu opens.
 export function controlClick(event) {
-  if (!wireframe || !event.ctrlKey || !componentAt(event.clientX, event.clientY)) return;
+  if (!isWireframeEditing() || !event.ctrlKey || !componentAt(event.clientX, event.clientY)) return;
   event.stopImmediatePropagation();
   event.preventDefault();
 }
 
-// The pointer is over the page again, after it went through: the move that brought it went to
-// the app behind, so the page gets one here. A press that comes next, with no move of its own,
-// then finds the handles of the component under the pointer.
 export function pointerCameBack(x, y) {
-  if (!wireframe || adjusting) return;
+  if (!isWireframeEditing() || adjusting) return;
   const target = document.elementFromPoint(x, y) ?? document.body;
   target.dispatchEvent(new PointerEvent("pointermove", {
     bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true,
@@ -68,26 +65,20 @@ export function takesPointer(x, y) {
 // The pointer went through to the app behind, which gets its moves meanwhile: as over empty
 // space here, no component is under it, and a press there ends the selection.
 export function pointerWentThrough(isPress) {
-  if (!wireframe) return;
   isOverComponent = false;
-  // Where the pointer is now, the page does not know.
   lastPointer = null;
   if (isPress) selectGroup(null);
   hideHandles();
 }
 
-// The release of a press that may draw a component. The press goes with it: on a slow page the
-// next press can come before this one is finished, as in a quick double-click.
 export function wireframeReleased() {
   const press = wireframePress;
   wireframePress = null;
   setTimeout(() => finishWireframeShape(press), 0);
 }
 
-// After Excalidraw has finished the rectangle of a drag: it becomes the component of the tool.
-// A click instead selects the component under it, and a double-click edits its label.
 function finishWireframeShape(press) {
-  if (!press || !wireframe) return;
+  if (!press || !wireframeTool) return;
   const created = live().filter((element) => !press.ids.has(element.id));
   const box = created.find((element) => element.type === "rectangle" && !element.customData);
   const rest = api.getSceneElementsIncludingDeleted().filter((element) => element.id !== box?.id);
@@ -256,7 +247,7 @@ function editWireframe(event) {
         toggleSelected(frame.groupIds[0]);
       } else if (!moved && frame && (from === "body" || from === "text")) {
         selectGroup(frame.groupIds[0]);
-        if (isDoubleClick(frame.groupIds[0], pressedAt) || wireframe.tool === "text") editText(frame);
+        if (isDoubleClick(frame.groupIds[0], pressedAt)) editText(frame);
       }
       // A click on the grip selects the component, as one on it does.
       if (!moved && frame && from === "grip") selectGroup(frame.groupIds[0]);
@@ -274,9 +265,6 @@ function editWireframe(event) {
   if (event.type === "pointerdown" && commented && !event.target.closest?.("[data-menu=comment]")) closeComment(true);
   if (event.type === "pointerdown" && labelled && event.target !== labelField) {
     endLabel(true);
-    pressEndedTyping = true;
-  } else if (event.type === "pointerdown") {
-    pressEndedTyping = false;
   }
   if (!isHandle(event.target)) {
     // A click on a component's tag types its label.
@@ -318,7 +306,6 @@ function editWireframe(event) {
       const isMovable = (Boolean(movableAt(event)) || Boolean(texted)) && !labelled;
       isOverComponent = isMovable || (Boolean(tagged) && !labelled);
       let cursor = isSelectMode ? "default" : "";
-      if (wireframe.tool === "text") cursor = "text";
       if (isMovable) cursor = event.altKey ? "copy" : "move";
       if (tagged && !labelled) cursor = "text";
       const nextCursorRule = cursor ? `canvas { cursor: ${cursor} !important; }` : "";
@@ -376,29 +363,6 @@ function editWireframe(event) {
   return true;
 }
 
-// The press ended the label or text that was typed: its release types no new one.
-let pressEndedTyping = false;
-// The place of the Text tool's own press, not one on a tag, a text or a handle.
-let textPress = null;
-
-// The Text tool's click: on a component it types the component's text, elsewhere a new free
-// text that starts at the point.
-function placeText(x, y) {
-  const component = componentAt(x, y);
-  if (component) {
-    selectGroup(component.groupIds[0]);
-    editText(component);
-    return;
-  }
-  const scene = api.getSceneElementsIncludingDeleted();
-  const [frame] = wireframeElements("text", { x, y: y - textHeight / 2, width: 4, height: textHeight }, {});
-  api.updateScene({ elements: [...scene, frame], captureUpdate: "NEVER" });
-  editText(frame, scene);
-}
-
-// The pointer itself snaps: Excalidraw gets the event again at the snapped point, so the
-// shape follows the guides while it is drawn. ⌘ turns all snapping off: Excalidraw gets the
-// event again without ⌘, which would turn its own snapping to other shapes on.
 const retargeted = new WeakSet();
 export const isResent = (event) => retargeted.has(event);
 
@@ -416,66 +380,46 @@ function resend(event, point) {
   event.target.dispatchEvent(copy);
 }
 
-// The pointer's place and buttons from its last event on the page, a press and a release too,
-// sent again by `snapAgain` as a move. None while the pointer is over the app behind.
 let lastPointer = null;
 
-// New lines to snap to apply to the pointer where it is, also when it rests: a move to where
-// it is goes to the element that had its last event. Tilde finds the lines after the pointer got
-// there, so they can come after a press: the move is then to the press, and a drag that started
-// there stays there until the pointer moves.
 export function snapAgain() {
-  if (!wireframe || !lastPointer?.target.isConnected) return;
+  if (!wireframeTool || !lastPointer?.target.isConnected) return;
   lastPointer.target.dispatchEvent(new PointerEvent("pointermove", lastPointer.init));
 }
 
 export function snapPointer(event) {
-  if (!wireframe || retargeted.has(event)) return;
-  lastPointer = {
-    target: event.target,
-    init: {
-      bubbles: true, cancelable: true, composed: true, view: window,
-      clientX: event.clientX, clientY: event.clientY, screenX: event.screenX, screenY: event.screenY,
-      pointerId: event.pointerId, pointerType: event.pointerType, isPrimary: event.isPrimary, button: event.button, buttons: event.buttons,
-      pressure: event.pressure, width: event.width, height: event.height,
-      shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
-    },
-  };
-  // The selection stays as it is, for Group in the context menu. With no tool the press is
-  // still for the page alone.
+  if (retargeted.has(event)) return;
+  const active = isWireframeEditing();
+  if (!active && !adjusting && !commented && !labelled) return;
+  if (wireframeTool) {
+    lastPointer = {
+      target: event.target,
+      init: {
+        bubbles: true, cancelable: true, composed: true, view: window,
+        clientX: event.clientX, clientY: event.clientY, screenX: event.screenX, screenY: event.screenY,
+        pointerId: event.pointerId, pointerType: event.pointerType, isPrimary: event.isPrimary, button: event.button, buttons: event.buttons,
+        pressure: event.pressure, width: event.width, height: event.height,
+        shiftKey: event.shiftKey, altKey: event.altKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
+      },
+    };
+  }
   if (isSecondary(event)) {
-    if (isSelectMode) {
+    if (isSelectMode && componentAt(event.clientX, event.clientY)) {
       event.stopImmediatePropagation();
       event.preventDefault();
     }
     return;
   }
   if (editWireframe(event)) return;
-  // The Text tool draws nothing: its click types a text, unless the press ended one. A drag
-  // with it does nothing.
-  if (wireframe.tool === "text") {
-    if (event.type === "pointerdown") {
-      selectGroup(null);
-      textPress = pressEndedTyping ? null : { x: event.clientX, y: event.clientY };
-    }
-    const isClick = textPress && Math.hypot(event.clientX - textPress.x, event.clientY - textPress.y) < 4;
-    if (event.type === "pointerup" && isClick) placeText(textPress.x, textPress.y);
-    if (event.type === "pointerup") textPress = null;
-    hideGuides();
-    event.stopImmediatePropagation();
-    event.preventDefault();
-    return;
-  }
   if (isSelectMode) {
-    // No tool: a press on empty space draws nothing, and deselects.
+    // Press was not on a wireframe component: clear wireframe selection and let Draw's selection handler run.
     if (event.type === "pointerdown") selectGroup(null);
     hideGuides();
-    event.stopImmediatePropagation();
-    event.preventDefault();
     return;
   }
+  if (!wireframeTool) return;
   if (event.type === "pointerdown") {
-    wireframePress = { ids: new Set(api.getSceneElementsIncludingDeleted().map((element) => element.id)), x: event.clientX, y: event.clientY, time: event.timeStamp, tool: wireframe.tool, adds: addsToSelection(event) };
+    wireframePress = { ids: new Set(api.getSceneElementsIncludingDeleted().map((element) => element.id)), x: event.clientX, y: event.clientY, time: event.timeStamp, tool: wireframeTool, adds: addsToSelection(event) };
   }
   const tool = api?.getAppState().activeTool.type;
   const pointer = { x: event.clientX, y: event.clientY };

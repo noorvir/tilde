@@ -133,9 +133,8 @@ extension AnnotationController {
         activity = nil
         tracker.stop()
         notices.clearPause()
-        // A session can end in wireframe mode, such as by Cancel: the canvas stays for the next
-        // session, and must not stay in the mode.
-        wireframe.end()
+        // Reset wireframe window-tracking and canvas interaction state on session end.
+        wireframe.reset()
         drawing.panel.endSession()
         commentBox.close()
         previewCard.close()

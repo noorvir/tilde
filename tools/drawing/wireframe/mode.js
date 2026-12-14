@@ -1,10 +1,10 @@
-// Wireframe mode: components (section, card, table, button, dropdown, list and ellipse; an
-// older note's rectangle comes back as a card) and text over the screen, sent together as one note. Its shapes stay until
-// Done takes them all. Each component is one element, which wireframe/look.js draws.
+// Wireframe tool state inside Draw mode: wireframe components coexist on the same canvas as
+// arrows, shapes and text. Choosing the Wireframe tool draws a Card (whose chip switches its
+// kind); switching to another Draw tool keeps all wireframe components on screen.
 
-import { moveCursor, setSelectMode } from "../cursor.js";
-import { drawColor, useTool } from "../draw-mode.js";
-import { api, taken, live, changeElements, isTextField, post } from "../scene.js";
+import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
+import { isSelectMode, moveCursor } from "../cursor.js";
+import { api, taken, live, isTextField, post } from "../scene.js";
 import { selection, setKindIcons, deleteComponent, selectGroup, hideHandles } from "./chip.js";
 import { kindNames, wireframeElements } from "./components.js";
 import { clearHistory, undoWireframe, redoWireframe } from "./history.js";
@@ -14,60 +14,102 @@ import { stopAdjusting } from "./pointer.js";
 import { hideGuides } from "./snap.js";
 import { windowOutline, setWireframeWindow } from "./window.js";
 
-export let wireframe = null;
+// Active wireframe kind being drawn ("card" when the Wireframe tool is chosen), or null when
+// another Draw tool or no tool is active.
+export let wireframeTool = null;
 
-// `state`: { tool, icons } while in wireframe mode, null to leave it; its shapes not taken go.
-export function setWireframe(state) {
-  const wasOn = wireframe !== null;
-  wireframe = state;
-  if (state?.icons) setKindIcons(state.icons);
-  setSelectMode(Boolean(state) && !state.tool);
+export function setWireframeTool(kind) {
+  wireframeTool = kind;
   hideGuides();
-  if (!state) {
-    if (!wasOn) return;
+  if (!kind) {
     stopAdjusting();
     if (commented) closeComment(true);
+    if (labelled) endLabel(true);
     selectGroup(null);
-    if (labelled) endLabel(false);
     hideHandles();
-    setWireframeWindow(null);
     moveCursor.textContent = "";
-    changeElements(live().filter((element) => !taken.has(element.id)).map((element) => element.id), () => ({ isDeleted: true }));
-    clearHistory();
-    api.updateScene({
-      appState: { currentItemStrokeColor: drawColor, currentItemStrokeStyle: "solid", currentItemStrokeWidth: 2, currentItemRoundness: "round", selectedElementIds: {} },
-      captureUpdate: "NEVER",
-    });
-    return;
   }
-  api.updateScene({
-    appState: {
-      // The rectangle being drawn shows only as the look of the tool's component.
-      currentItemStrokeColor: "transparent", currentItemStrokeStyle: "solid", currentItemStrokeWidth: 1, currentItemBackgroundColor: "transparent",
-      currentItemRoundness: "sharp", selectedElementIds: {},
-    },
-    captureUpdate: "NEVER",
-  });
-  useTool("rectangle");
 }
 
-// The components of a wireframe note, to edit it again: its shapes as the report gives them,
-// and their origin in points from the top left of the canvas.
+export function setWireframeIcons(icons) {
+  if (icons) setKindIcons(icons);
+}
+
+export function hasWireframes() {
+  return live().some((element) => Boolean(element.customData?.tildeWireframe) && !taken.has(element.id));
+}
+
+// Wireframe handles and selection are interactive while the Wireframe tool is chosen or while
+// no tool is chosen and wireframe components are on the canvas.
+export function isWireframeEditing() {
+  return Boolean(wireframeTool) || (isSelectMode && hasWireframes());
+}
+
+export function resetWireframeSession() {
+  wireframeTool = null;
+  stopAdjusting();
+  if (commented) closeComment(true);
+  selectGroup(null);
+  if (labelled) endLabel(false);
+  hideHandles();
+  hideGuides();
+  setWireframeWindow(null);
+  moveCursor.textContent = "";
+  clearHistory();
+}
+
+// Restores a saved wireframe or mixed drawing note back onto the canvas for editing.
 export function restoreWireframe({ shapes, origin: [left, top] }) {
-  const elements = shapes.filter((shape) => kindNames[shape.type] || shape.type === "text").flatMap((shape) => {
-    const [x, y, width, height] = shape.rect;
-    const data = Object.fromEntries(["label", "text", "comment", "borders", "rows", "columns", "filled", "radius", "key", "parent"].filter((key) => shape[key] !== undefined).map((key) => [key, shape[key]]));
-    // Card took Rectangle's place.
-    const kind = shape.type === "rectangle" ? "card" : shape.type;
-    return wireframeElements(kind, { x: x + left, y: y + top, width, height }, data);
+  const elements = shapes.flatMap((shape) => {
+    const isWireframeShape = !shape.color && (Boolean(kindNames[shape.type]) || shape.type === "text");
+    if (isWireframeShape) {
+      const [x, y, width, height] = shape.rect;
+      const data = Object.fromEntries(
+        ["label", "text", "comment", "borders", "rows", "columns", "filled", "radius", "key", "parent"]
+          .filter((key) => shape[key] !== undefined)
+          .map((key) => [key, shape[key]])
+      );
+      const kind = shape.type === "rectangle" ? "card" : shape.type;
+      return wireframeElements(kind, { x: x + left, y: y + top, width, height }, data);
+    }
+    const color = shape.color ?? "#2F76FF";
+    if (shape.type === "arrow" && shape.from && shape.to) {
+      const [x1, y1] = shape.from;
+      const [x2, y2] = shape.to;
+      return convertToExcalidrawElements([{
+        type: "arrow", x: x1 + left, y: y1 + top,
+        points: [[0, 0], [x2 - x1, y2 - y1]],
+        strokeColor: color, strokeWidth: 2, roughness: 0,
+      }]);
+    }
+    if (shape.type === "freehand" && shape.points?.length) {
+      const [x0, y0] = shape.points[0];
+      const points = shape.points.map(([px, py]) => [px - x0, py - y0]);
+      return convertToExcalidrawElements([{
+        type: "freedraw", x: x0 + left, y: y0 + top, points,
+        strokeColor: color, strokeWidth: 2, roughness: 0,
+      }]);
+    }
+    if ((shape.type === "rectangle" || shape.type === "ellipse") && shape.rect) {
+      const [x, y, width, height] = shape.rect;
+      return convertToExcalidrawElements([{
+        type: shape.type, x: x + left, y: y + top, width, height,
+        strokeColor: color, strokeWidth: 2, roughness: 0,
+      }]);
+    }
+    if (shape.type === "text" && shape.rect && shape.text) {
+      const [x, y] = shape.rect;
+      return convertToExcalidrawElements([{
+        type: "text", x: x + left, y: y + top, text: shape.text,
+        strokeColor: color, fontFamily: 2,
+      }]);
+    }
+    return [];
   });
   api.updateScene({ elements: [...api.getSceneElementsIncludingDeleted(), ...elements], captureUpdate: "NEVER" });
   clearHistory();
 }
 
-// The scene's version, to tell Tilde of each change to the shapes or components, which it
-// saves as a draft: each element's id and version, as a move or resize rebuilds a component as
-// new elements at their first version.
 let sentVersion = "";
 
 export function postChange() {
@@ -77,8 +119,6 @@ export function postChange() {
   post("canvasChanged");
 }
 
-// Before Done takes the components: the label that is typed is kept, and no handle, guide or
-// outline shows in the pictures.
 export function finishEdits() {
   if (labelled) endLabel(true);
   if (commented) closeComment(true);
@@ -88,16 +128,21 @@ export function finishEdits() {
   windowOutline.style.display = "none";
 }
 
-// In wireframe mode ⌘Z and ⇧⌘Z undo and redo its changes, and Delete deletes the component
-// under the pointer; Excalidraw's own history knows none of them.
+// ⌘Z / ⇧⌘Z undo and redo the unified scene; Delete removes a hovered or selected wireframe component.
 export function keyPressed(event) {
-  if (!wireframe || isTextField(event.target)) return;
+  if (isTextField(event.target)) return;
   const isUndo = event.metaKey && event.key.toLowerCase() === "z";
-  const isDelete = (event.key === "Backspace" || event.key === "Delete") && (selection.hovered ?? selection.selected);
-  if (!isUndo && !isDelete) return;
+  if (isUndo) {
+    event.stopPropagation();
+    event.preventDefault();
+    if (event.shiftKey) redoWireframe();
+    else undoWireframe();
+    return;
+  }
+  const target = isWireframeEditing() ? (selection.hovered ?? selection.selected) : null;
+  const isDelete = (event.key === "Backspace" || event.key === "Delete") && target;
+  if (!isDelete) return;
   event.stopPropagation();
   event.preventDefault();
-  if (isDelete) deleteComponent(selection.hovered ?? selection.selected);
-  else if (event.shiftKey) redoWireframe();
-  else undoWireframe();
+  deleteComponent(target);
 }

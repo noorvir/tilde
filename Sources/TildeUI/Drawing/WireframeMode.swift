@@ -1,49 +1,32 @@
 import AppKit
 import TildeCore
 
-/// Wireframe mode: skeletons of components drawn over the screen in the drawing canvas, each
-/// with an optional label, sent together as one note with the screen under them. The flow says
-/// when the mode is on; this has its tool, the window that its components are on, the lines
-/// they snap to, and the note that Done makes of them.
+/// Wireframe support inside Draw mode: tracks the window components sit on, finds layout
+/// snap lines under the pointer, builds combined wireframe+drawing notes with clean background
+/// captures, and restores saved wireframe notes back onto the canvas for editing.
 @MainActor
 final class WireframeMode: ObservableObject {
-    /// The tool that draws. Nil after Esc put it down: nothing draws, and the components can
-    /// still be selected, moved, resized, copied and changed.
-    @Published private(set) var tool: String?
     /// The window that the session is limited to.
     var scope: () -> ElementPicker.WindowInfo? = { nil }
-    /// Done's pictures are being made.
-    private(set) var isTaking = false
-    /// The wireframe bar: its tools, or the controls of the look in their place.
-    @Published var bar = WireframeBar()
-
-    private let canvas: DrawingPanel
-    private let picker: ElementPicker
-    /// Where the tool chosen last is kept, for the next start of the mode.
-    private let defaults: UserDefaults
-    private let browser: BrowserController
-    /// The window of the first press: the components keep their place on it when it moves.
-    private var window: ElementPicker.WindowInfo?
-    private let follower = ScopeFollower()
-    /// The note of the components on the canvas: one shown again, or the draft that their first
-    /// change made. Done updates it instead of making a new one.
+    /// The note whose components are currently restored on the canvas; saving updates it in place.
     var shownNote: Draft.ID? {
         didSet {
             onShownNote(shownNote)
         }
     }
     var onShownNote: (Draft.ID?) -> Void = { _ in }
-    /// The lookup under way of the lines under the pointer.
-    private var snaps: Task<Void, Never>?
-    /// The newest point that came during the lookup, to look up next.
-    private var nextPoint: CGPoint?
-    /// The lines that the canvas has, so the same ones are not sent again at pointer rate.
-    private var sentSnaps: Snaps?
-    /// The pictures of an area of the screen as it is with the wireframe on it, and as it is
-    /// under it.
+    /// The pictures of an area of the screen as it is with the canvas on it, and as it is under it.
     var pictures: (CGRect) async -> Captures
-    /// Reads the components that no note has taken, as `DrawingPanel.newShapes` does.
-    var newShapes: (@escaping (DrawingPanel.Drawing?) -> Void) -> Void
+
+    private let canvas: DrawingPanel
+    private let picker: ElementPicker
+    private let browser: BrowserController
+    /// The window of the first wireframe press: components keep their place on it when it moves.
+    private var window: ElementPicker.WindowInfo?
+    private let follower = ScopeFollower()
+    private var snaps: Task<Void, Never>?
+    private var nextPoint: CGPoint?
+    private var sentSnaps: Snaps?
 
     private struct Snaps: Equatable {
         let lines: WireframeLayout.Lines
@@ -51,89 +34,34 @@ final class WireframeMode: ObservableObject {
         let screen: CGRect?
     }
 
-    /// Card and Circle stand in for any component not in the list. Text draws no component:
-    /// its click types text on a component, or free text elsewhere.
-    nonisolated static let tools = [
-        (tool: "section", symbol: "rectangle.split.3x1", key: "s", help: "Section"),
-        (tool: "card", symbol: "square.text.square", key: "c", help: "Card / Rectangle"),
-        (tool: "ellipse", symbol: "circle", key: "o", help: "Circle"),
-        (tool: "button", symbol: "capsule", key: "b", help: "Button"),
-        (tool: "table", symbol: "tablecells", key: "g", help: "Table"),
-        (tool: "list", symbol: "list.bullet.rectangle", key: "l", help: "List"),
-        (tool: "dropdown", symbol: "chevron.down.square", key: "d", help: "Dropdown"),
-        (tool: "text", symbol: "textformat", key: "t", help: "Text"),
+    /// Wireframe component kinds shown in a component chip's kind picker.
+    nonisolated static let kinds = [
+        (kind: "section", symbol: "rectangle.split.3x1", name: "Section"),
+        (kind: "card", symbol: "square.text.square", name: "Card"),
+        (kind: "ellipse", symbol: "circle", name: "Circle"),
+        (kind: "button", symbol: "capsule", name: "Button"),
+        (kind: "table", symbol: "tablecells", name: "Table"),
+        (kind: "list", symbol: "list.bullet.rectangle", name: "List"),
+        (kind: "dropdown", symbol: "chevron.down.square", name: "Dropdown"),
     ]
-    /// Other keys of the tools: Rectangle's R chooses Card, which is the same tool.
-    nonisolated static let otherKeys = ["r": "card"]
-    /// The tool of the first start, before one was chosen.
-    nonisolated static let firstTool = "card"
-    /// The chip of a wireframe's note.
+    /// The chip of a note containing wireframe components.
     nonisolated static let chip = "Wireframe"
 
-    init(canvas: DrawingPanel, picker: ElementPicker, browser: BrowserController, defaults: UserDefaults) {
+    init(canvas: DrawingPanel, picker: ElementPicker, browser: BrowserController) {
         self.canvas = canvas
         self.picker = picker
         self.browser = browser
-        self.defaults = defaults
         pictures = { [canvas, browser] area in
             let canvasWindows = Set(canvas.windowNumbers.map { CGWindowID($0) })
             let page = Set(browser.windowNumber.map { [CGWindowID($0)] } ?? [])
             return await NoteCaptures.ofWireframe(area: area, canvas: canvasWindows, page: page)
         }
-        newShapes = { [canvas] done in canvas.newShapes(done) }
-        tool = lastTool
-        // The blurred screen under the components shows Tilde's browser, as Done's pictures do.
+        canvas.wireframeIconsJSON = Self.iconsJSON
         canvas.underKeeps = { [weak browser] in Set(browser?.windowNumber.map { [CGWindowID($0)] } ?? []) }
     }
 
-    // MARK: - The mode and its tool
-
-    /// The tool chosen last, in this session or an earlier one.
-    private var lastTool: String {
-        defaults.string(forKey: "WireframeTool").flatMap { saved in Self.tools.first { $0.tool == saved }?.tool } ?? Self.firstTool
-    }
-
-    /// The canvas goes to wireframe mode, with the tool chosen last and no window.
-    func start() {
-        reset()
-        tool = lastTool
-        sendTool()
-    }
-
-    /// The canvas leaves wireframe mode: the components that Done did not take go.
-    func end() {
-        reset()
-        _ = bar.handle(.modeEnded)
-        canvas.setWireframe("null")
-    }
-
-    func setTool(_ tool: String) {
-        self.tool = tool
-        defaults.set(tool, forKey: "WireframeTool")
-        sendTool()
-    }
-
-    func putToolDown() {
-        tool = nil
-        sendTool()
-    }
-
-    /// Applies a change from the bar to the look at once: the canvas and Settings follow the
-    /// defaults.
-    func change(_ change: WireframeLook.Change) {
-        var look = WireframeLook.saved(in: defaults)
-        look.apply(change)
-        switch change {
-        case .style:
-            defaults.set(look.style.rawValue, forKey: WireframeLook.Key.style)
-        case .colours:
-            defaults.set(look.colours.rawValue, forKey: WireframeLook.Key.colours)
-        case .strength(let strength, _):
-            defaults.set(look[strength], forKey: strength.key)
-        }
-    }
-
-    private func reset() {
+    /// Clears window tracking, snap lookup, and restored-note identity when Draw ends.
+    func reset() {
         follower.stop()
         window = nil
         shownNote = nil
@@ -141,20 +69,11 @@ final class WireframeMode: ObservableObject {
         snaps = nil
         nextPoint = nil
         sentSnaps = nil
+        canvas.resetWireframe()
     }
 
-    private struct WireframeConfig: Encodable {
-        let tool: String
-        let icons: [String: String]
-    }
-
-    private func sendTool() {
-        canvas.setWireframe(DrawingPanel.json(WireframeConfig(tool: tool ?? "", icons: Self.icons)))
-    }
-
-    /// Each tool's symbol as a white PNG, for the kind menu in a component's chip, so that it
-    /// shows the same icons as the bar.
-    private static let icons: [String: String] = Dictionary(uniqueKeysWithValues: tools.compactMap { entry in
+    /// Each kind's SF Symbol as a white PNG data URL, for the kind menu in a component's chip.
+    private static let icons: [String: String] = Dictionary(uniqueKeysWithValues: kinds.compactMap { entry in
         let configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular).applying(.init(paletteColors: [.white]))
         guard let image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration),
               let bitmap = NSBitmapImageRep(
@@ -172,13 +91,15 @@ final class WireframeMode: ObservableObject {
         guard let png = bitmap.representation(using: .png, properties: [:]) else {
             return nil
         }
-        return (entry.tool, "data:image/png;base64,\(png.base64EncodedString())")
+        return (entry.kind, "data:image/png;base64,\(png.base64EncodedString())")
     })
 
-    // MARK: - The window
+    static let iconsJSON: String = DrawingPanel.json(icons)
 
-    /// A press on the canvas: the first one chooses the wireframe's window, which the
-    /// components then follow while it moves, until the mode ends.
+    // MARK: - Window following
+
+    /// A press on the canvas while sketching or editing wireframes: the first press chooses the
+    /// window that components follow while it moves.
     func pressed(at point: CGPoint) {
         guard window == nil, let pressed = picker.window(at: point, in: scope()) else {
             return
@@ -198,9 +119,6 @@ final class WireframeMode: ObservableObject {
         follower.start(window, page: nil)
     }
 
-    /// Takes the window's new frame. `frame`: its frame as the window itself reported it,
-    /// which can be ahead of the window list. A window that is gone leaves the components
-    /// where they are.
     private func checkWindow(frame: CGRect? = nil) {
         guard let window else {
             return
@@ -220,17 +138,13 @@ final class WireframeMode: ObservableObject {
             return
         }
         self.window = current
-        // The canvas drops the lines it has: they were where the window was.
         sentSnaps = nil
         canvas.setWireframeWindow(current.frame)
     }
 
     // MARK: - Snapping
 
-    /// The pointer moved on the canvas: finds the lines under it to snap to, from
-    /// Accessibility, or in Tilde's own windows the element that the page reports. One lookup
-    /// runs at a time; of the points that come meanwhile, the newest is looked up next, so the
-    /// lines are those where the pointer stopped.
+    /// Finds Accessibility/browser layout lines under `point` to snap wireframe components to.
     func pointerMoved(to point: CGPoint) {
         guard snaps == nil else {
             nextPoint = point
@@ -249,7 +163,6 @@ final class WireframeMode: ObservableObject {
             } else if let pid = window?.pid, AXIsProcessTrusted() {
                 lines = await Task.detached(priority: .userInitiated) { WireframeLayout.lines(at: point, pid: pid) }.value
             }
-            // The mode ended meanwhile.
             if Task.isCancelled {
                 return
             }
@@ -266,70 +179,31 @@ final class WireframeMode: ObservableObject {
         }
     }
 
-    // MARK: - The note
+    // MARK: - Notes and restore
 
-    /// What Done makes of the components.
-    struct Taken {
-        let note: NewNote
-        /// The note whose components were shown again, which this one replaces.
-        let replaces: Draft.ID?
-    }
-
-    /// Takes the components off the canvas's list of new shapes, as one note with the screen
-    /// as it is with the wireframe on it and as it is under it. Nil when nothing was drawn.
-    func take(replacing targetNote: Draft.ID?) async -> Taken? {
-        isTaking = true
-        defer {
-            isTaking = false
-        }
-        guard let drawn = await canvas.takeNewShapes(), !drawn.ids.isEmpty else {
-            return nil
-        }
-        // The pictures show the wireframe without the handles of a selected component.
+    /// Builds a note for a drawing containing wireframe components, capturing both the screen
+    /// with the canvas and the clean screen underneath.
+    func captureNote(of drawn: DrawingPanel.Drawing) async -> NewNote {
         canvas.deselect()
+        // Allow the canvas to repaint without selection handles or empty tags before capture.
         try? await Task.sleep(for: .milliseconds(100))
-
         let chosen = window.flatMap { picker.currentWindow(number: $0.number) }
         let place = place(of: drawn.bounds, chosen: chosen, scope: scope())
-
         let captures = await pictures(place.area)
-        let note = Self.note(of: drawn, chosen: chosen, place: place, captures: captures, ids: drawn.ids)
-        return Taken(note: note, replaces: targetNote)
+        return Self.note(of: drawn, chosen: chosen, place: place, captures: captures, ids: drawn.ids)
     }
 
-    /// The components as they are, as a note; nil when there are none. The page gets the calls
-    /// at once, so `end()` right after loses nothing. `taking`: the mode ends, so the note has
-    /// the pictures of the components, which leave the canvas's list of new shapes and lose
-    /// their handles; they stay on the canvas for the pictures, until the note's `drawingIDs`
-    /// go. Else the note has no pictures: to make them takes the processor from the canvas,
-    /// while the user moves the components or their window.
-    func readDraft(taking: Bool = false, _ done: @escaping (NewNote?) -> Void) {
+    /// Encodes live wireframe+drawing shapes for crash-recovery autosave without taking screenshots.
+    func draftRecord(of drawn: DrawingPanel.Drawing, id: UUID) -> SessionRecord.Note {
         let chosen = window.flatMap { picker.currentWindow(number: $0.number) }
-        let scope = scope()
-        newShapes { [weak self] drawn in
-            guard let self, let drawn else {
-                done(nil)
-                return
-            }
-            let place = place(of: drawn.bounds, chosen: chosen, scope: scope)
-            guard taking else {
-                done(Self.note(of: drawn, chosen: chosen, place: place, captures: nil, ids: []))
-                return
-            }
-            Task {
-                // The canvas has to paint without the handles first.
-                try? await Task.sleep(for: .milliseconds(100))
-                let captures = await self.pictures(place.area)
-                done(Self.note(of: drawn, chosen: chosen, place: place, captures: captures, ids: drawn.ids))
-            }
-        }
-        if taking {
-            canvas.holdNewShapes()
-        }
+        let place = place(of: drawn.bounds, chosen: chosen, scope: scope())
+        let shapes = Self.report(of: drawn.shapes, origin: place.area.origin, isOnWindow: chosen != nil)
+        return SessionRecord.Note(
+            id: id, comment: "", target: .drawing(shapes: shapes), frame: drawn.bounds,
+            marker: CGPoint(x: drawn.bounds.maxX, y: drawn.bounds.minY), chip: Self.chip, anchor: nil, isUnfinished: true
+        )
     }
 
-    /// The wireframe's window; else the window when the wireframe is in it, else the whole
-    /// screen. `window`: the window the note belongs to.
     private func place(of bounds: CGRect, chosen: ElementPicker.WindowInfo?, scope: ElementPicker.WindowInfo?) -> (window: ElementPicker.WindowInfo?, area: CGRect) {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let window = chosen ?? scope ?? picker.window(at: center)
@@ -349,8 +223,7 @@ final class WireframeMode: ObservableObject {
         )
     }
 
-    /// The components for the report: relative to `origin`, the top left of their window or
-    /// of the screen, with what the pictures show.
+    /// Encodes shapes relative to `origin` (window or screen top-left) with wireframe metadata.
     nonisolated static func report(of shapes: [JSONObject], origin: CGPoint, isOnWindow: Bool) -> String {
         let relative = shapes.map { shape -> JSONObject in
             var moved = DrawingShapes.moved(shape, by: CGVector(dx: -origin.x, dy: -origin.y))
@@ -366,14 +239,12 @@ final class WireframeMode: ObservableObject {
         return DrawingPanel.json(payload)
     }
 
-    /// A wireframe note's components, as its report has them.
+    /// A wireframe note's saved shapes and origin, for restoring back onto the canvas.
     struct Saved {
         let shapes: [JSONObject]
-        /// The top left of the window or the screen that the components are from.
         let origin: CGPoint
         let isOnWindow: Bool
 
-        /// Nil when the note is not of a wireframe.
         init?(_ draft: Draft) {
             guard case .drawing(let json) = draft.annotation.target,
                   let report = try? JSONDecoder().decode(DrawingShapes.ReportPayload.self, from: Data(json.utf8)),
@@ -388,11 +259,9 @@ final class WireframeMode: ObservableObject {
         }
     }
 
-    /// Shows a note's components again, on its window where they were on one, to edit them:
-    /// Done then replaces that note.
+    /// Restores a saved wireframe note's shapes onto the canvas so editing replaces that note.
     func show(_ saved: Saved, of draft: Draft) {
         shownNote = draft.id
-        // Components on a window are from its top left, which may have moved since.
         var window: ElementPicker.WindowInfo?
         if saved.isOnWindow {
             window = draft.sourceWindow.flatMap { picker.currentWindow(number: $0) }
@@ -400,54 +269,6 @@ final class WireframeMode: ObservableObject {
         canvas.restoreWireframe(shapes: saved.shapes, origin: window?.frame.origin ?? saved.origin)
         if let window {
             follow(window)
-        }
-    }
-}
-
-/// The wireframe bar's two groups, which take the same place: the tools, or the controls of
-/// the look (the style and colours menus and the Adjust popover). The palette button switches
-/// them; Done stays.
-struct WireframeBar: Equatable, Codable {
-    /// The controls of the look are in the place of the tools.
-    var isStyling = false
-    /// The Adjust popover is open, under its button.
-    var isAdjusting = false
-
-    enum Event: String, Codable {
-        case palette
-        /// The Adjust button.
-        case adjust
-        case escape
-        /// A press on the canvas.
-        case canvasPress
-        /// Wireframe mode ended, such as after Done: the next start shows the tools.
-        case modeEnded
-    }
-
-    /// True when the bar took the event, which then does nothing more: Esc and a press on
-    /// the canvas close the popover first, then the controls of the look.
-    mutating func handle(_ event: Event) -> Bool {
-        switch event {
-        case .palette:
-            isStyling.toggle()
-            isAdjusting = false
-            return true
-        case .adjust:
-            isAdjusting = isStyling && !isAdjusting
-            return true
-        case .escape, .canvasPress:
-            if isAdjusting {
-                isAdjusting = false
-                return true
-            }
-            if isStyling {
-                isStyling = false
-                return true
-            }
-            return false
-        case .modeEnded:
-            self = WireframeBar()
-            return false
         }
     }
 }

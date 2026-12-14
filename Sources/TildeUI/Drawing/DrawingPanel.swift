@@ -41,30 +41,17 @@ final class DrawingPanel {
     var isOverTildeWindow: (CGPoint) -> Bool = { _ in false }
     /// Tilde's windows that the blurred screen under the wireframe's components shows.
     var underKeeps: () -> Set<CGWindowID> = { [] }
-    private var look = WireframeLook.saved()
-    private var lookObserver: NSObjectProtocol?
+    /// Wireframe kind-menu icons JSON passed to each canvas once it loads.
+    var wireframeIconsJSON = "{}"
 
-    init() {
-        // A change in Settings shows at once on an open wireframe.
-        lookObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.lookChanged()
-            }
-        }
-    }
-
-    private func lookChanged() {
-        let look = WireframeLook.saved()
-        guard look != self.look else {
-            return
-        }
-        self.look = look
-        canvases.forEach { $0.look = look }
-    }
-
-    /// Draw has shapes that no comment has taken yet: Esc ends the group and opens its comment.
+    /// Draw has shapes or wireframe components that no comment has taken yet.
     var hasGroup: Bool {
         active?.hasGroup ?? false
+    }
+
+    /// Draw has untaken wireframe components on the active canvas.
+    var hasWireframes: Bool {
+        active?.hasWireframes ?? false
     }
 
     /// Windows Tilde must keep in a screenshot of what was drawn.
@@ -155,9 +142,9 @@ final class DrawingPanel {
         active?.focus()
     }
 
-    /// Wireframe mode's tool and icons as JSON, or `null` to leave the mode.
-    func setWireframe(_ json: String) {
-        active?.wireframe = json
+    /// Clears wireframe interaction state (handles, window outline, snapping guides).
+    func resetWireframe() {
+        active?.run("resetWireframe()")
     }
 
     /// Undo and redo of the canvas's changes, in Draw and Wireframe. Saved notes are not in its
@@ -237,6 +224,14 @@ final class DrawingPanel {
         active.newShapes(done)
     }
 
+    func takeNewShapes(_ done: @escaping (Drawing?) -> Void) {
+        guard let active else {
+            done(nil)
+            return
+        }
+        active.takeNewShapes(done)
+    }
+
     func takeNewShapes() async -> Drawing? {
         await active?.takeNewShapes()
     }
@@ -286,7 +281,7 @@ final class DrawingPanel {
             return canvas
         }
         let canvas = DrawingCanvas(frame: frame, owner: self)
-        canvas.look = look
+        canvas.wireframeIconsJSON = wireframeIconsJSON
         canvases.append(canvas)
         return canvas
     }

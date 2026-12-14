@@ -47,11 +47,9 @@ struct OnboardingTests {
 
     @Test func theOfferWaitsWhileABarOrHoldModeIsOn() {
         var draw = root
-        draw.canvas = .draw
-        var wireframe = root
-        wireframe.canvas = .wireframe
+        draw.isDrawing = true
         let modes = [
-            draw, wireframe, SessionFlow.Open(activity: .recording(.ready), pauses: [.user]),
+            draw, SessionFlow.Open(activity: .recording(.ready), pauses: [.user]),
             SessionFlow.Open(activity: .picking(isPickerOpen: true), pauses: [.user]), SessionFlow.Open(pauses: [.user, .hold]),
         ]
         for open in modes {
@@ -94,7 +92,7 @@ struct OnboardingTests {
 
     @Test func theOfferComesBackWhenTheHUDHasRoomAgain() {
         var draw = root
-        draw.canvas = .draw
+        draw.isDrawing = true
         show(.open(draw))
         #expect(!controller.onboarding.showsOffer)
         show(.open(SessionFlow.Open()))
@@ -331,7 +329,7 @@ struct OnboardingTests {
         }
 
         var drawing = root
-        drawing.canvas = .draw
+        drawing.isDrawing = true
         show(.open(drawing))
         try await until { frames().map { $0.stack.height > $0.pill.height + 20 } == true }
         let stack = HUDPanel.screenRect(ofContent: try #require(frames()).stack, inWindow: hudFrame)

@@ -11,7 +11,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         case configuration
         case shortcuts
         case history
-        case appearance
         case changelog
 
         var id: String { rawValue }
@@ -22,7 +21,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .configuration: "Configuration"
             case .shortcuts: "Shortcuts"
             case .history: "History"
-            case .appearance: "Appearance"
             case .changelog: "Changelog"
             }
         }
@@ -33,7 +31,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .configuration: "gearshape.fill"
             case .shortcuts: "keyboard.fill"
             case .history: "clock.fill"
-            case .appearance: "paintpalette.fill"
             case .changelog: "sparkles"
             }
         }
@@ -44,7 +41,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             case .configuration: Color(white: 0.55)
             case .shortcuts: Color(white: 0.3)
             case .history: .purple
-            case .appearance: .blue
             case .changelog: .green
             }
         }
@@ -138,8 +134,6 @@ final class SettingsModel: ObservableObject {
     let browser: BrowserController
     let history: HistoryModel
     let server: ServerState
-    /// The wireframe pictures of the Appearance page.
-    let wireframePreviews: WireframePreviews
     let updates: Updates
     let version: String
     let onResult: (InstallResult) -> Void
@@ -155,8 +149,7 @@ final class SettingsModel: ObservableObject {
         setup: AgentSetup, wireframes: WireframeSwitch, shortcuts: ShortcutStore, browser: BrowserController, history: HistoryModel, server: ServerState, updates: Updates, version: String,
         onResult: @escaping (InstallResult) -> Void = { _ in }, onResetHUD: @escaping () -> Void = {}, onOpenSetup: @escaping () -> Void = {},
         cookieBrowsers: @escaping () -> [CookieBrowser] = CookieBrowser.installed,
-        permissions: @escaping () -> (screenRecording: Bool, accessibility: Bool) = { (ScreenCapture.isAllowed, AXIsProcessTrusted()) },
-        wireframePreviews: WireframePreviews? = nil
+        permissions: @escaping () -> (screenRecording: Bool, accessibility: Bool) = { (ScreenCapture.isAllowed, AXIsProcessTrusted()) }
     ) {
         self.setup = setup
         self.wireframes = wireframes
@@ -171,7 +164,6 @@ final class SettingsModel: ObservableObject {
         self.onOpenSetup = onOpenSetup
         self.permissions = permissions
         self.cookieBrowsers = cookieBrowsers
-        self.wireframePreviews = wireframePreviews ?? WireframePreviews()
     }
 
     /// "0.1.0 (12)" from the app bundle.
@@ -228,11 +220,9 @@ struct SettingsView: View {
                 }
             }
         case .shortcuts:
-            ShortcutSettings(shortcuts: model.shortcuts, recording: $model.recordingShortcut)
+            ShortcutSettings(shortcuts: model.shortcuts, wireframes: model.wireframes, recording: $model.recordingShortcut)
         case .history:
             HistorySettings(history: model.history)
-        case .appearance:
-            AppearanceSettings(previews: model.wireframePreviews)
         case .changelog:
             ChangelogSettings(shortcuts: model.shortcuts)
         }
@@ -243,9 +233,8 @@ private struct SettingsSidebar: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var wireframes: WireframeSwitch
 
-    /// Appearance is the look of wireframes: it shows while they are on.
     private var pages: [SettingsWindow.Page] {
-        SettingsWindow.Page.allCases.filter { $0 != .appearance || wireframes.isOn }
+        SettingsWindow.Page.allCases
     }
 
     var body: some View {

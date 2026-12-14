@@ -32,8 +32,6 @@ final class AnnotationController: ObservableObject {
     private(set) var dispatchCount = 0
     /// Incremented only when `flow.mode` changes (background `.editNote` does not invalidate picks).
     private(set) var flowGeneration = 0
-    /// Rotated each time Wireframe mode enters so focus changes during Done never invalidate `.wireframeTaken`.
-    var wireframeActivation = UUID()
     private(set) var isDispatching = false
     private var pendingDispatches: [(SessionFlow.Event, [SessionFlow.Effect: () -> Void])] = []
     /// The count after a press made the inactive session active, until the press ends.
@@ -74,18 +72,14 @@ final class AnnotationController: ObservableObject {
     var confirmation: SessionFlow.Question? { flow.session?.question }
     /// Annotation mode: annotating, with no pause and no canvas.
     var isAnnotating: Bool { flow.isAnnotating }
-    /// Draw mode or Wireframe mode: the canvas is open.
+    /// Draw mode: the canvas is open.
     var isDrawing: Bool { flow.session?.isDrawing ?? false }
-    var isWireframe: Bool { flow.isWireframe }
-    /// Draw or Wireframe with no tool, after Esc: nothing draws, and the pointer goes through to
+    /// Draw with no tool, after Esc: nothing draws, and the pointer goes through to
     /// the apps behind, except where the canvas has something to take.
     var isToolDown: Bool {
-        guard isDrawing else {
-            return false
-        }
-        return isWireframe ? wireframe.tool == nil : drawing.isToolDown
+        isDrawing && drawing.isToolDown
     }
-    /// Draw or Wireframe paused: the tools wait. What was drawn leaves the screen while the
+    /// Draw paused: the tools wait. What was drawn leaves the screen while the
     /// session is inactive.
     var isDrawingPaused: Bool { isDrawing && !pauses.isEmpty }
     /// Whether the overlay takes the pointer (hover, picks, clicks, the crosshair) and the
@@ -200,8 +194,6 @@ final class AnnotationController: ObservableObject {
     var sender = ReportSender()
     /// Comments typed into the preview or the browser's notes panel, until typing pauses.
     let typedComments = TypedComments()
-    /// A change to the wireframe saves its draft once changes pause.
-    let wireframeSaveTime = Countdown()
     /// A change to Draw's shapes saves them once changes pause.
     let drawSaveTime = Countdown()
     /// Draw's shapes with no comment yet, as the saved record has them.
@@ -209,7 +201,7 @@ final class AnnotationController: ObservableObject {
     /// Changes when the live group is taken, so a read of the shapes that was under way then
     /// does not bring it back.
     var liveDrawToken = UUID()
-    /// Keeps Draw's shapes as a draft after Draw ends; Send waits for it.
+    /// Keeps Draw's shapes as a note after Draw ends; Send waits for it.
     var keepingDraw: Task<Void, Never>?
     /// Identifies the latest `keepingDraw` task so an older save never hides the canvas early.
     var keepingDrawToken = UUID()
@@ -217,8 +209,6 @@ final class AnnotationController: ObservableObject {
     var movingDraw: Task<Void, Never>?
     /// Draw's shapes that ↩ has not finished, as the canvas counted them at the last Esc.
     var countedShapes = 0
-    /// Makes the pictures of the wireframe's draft after the mode ends; the canvas stays for it.
-    var keepingWireframe: Task<Void, Never>?
     /// The note that the delete question asks about.
     var deleteAsked: Draft.ID?
     /// The id that the open comment has in the saved record, until it is a note.
@@ -259,6 +249,7 @@ final class AnnotationController: ObservableObject {
     let defaults: UserDefaults
     let log = Logger(subsystem: "dev.tilde.app", category: "annotate")
     private var subscription: AnyCancellable?
+    private var wireframesSubscription: AnyCancellable?
     /// The app that was in front when an agent's session opened Tilde's browser. The session
     /// ends with the browser closed and this app in front again, so the user is back in the chat.
     var returnApp: NSRunningApplication?
@@ -292,7 +283,7 @@ final class AnnotationController: ObservableObject {
         hoverPicker = HoverPicker(picker: picker)
         scope = SessionScope(picker: picker, browser: browser)
         drawing = DrawingNotes(picker: picker)
-        wireframe = WireframeMode(canvas: drawing.panel, picker: picker, browser: browser, defaults: defaults)
+        wireframe = WireframeMode(canvas: drawing.panel, picker: picker, browser: browser)
         wireframes = WireframeSwitch(defaults: defaults)
         camera = CameraBubble(defaults: defaults)
         backgrounds = VideoBackgrounds(defaults: defaults)
@@ -302,6 +293,14 @@ final class AnnotationController: ObservableObject {
         subscription = store.$sessions
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncWithStore() }
+        wireframesSubscription = wireframes.$isOn
+            .dropFirst()
+            .sink { [weak self] isOn in
+                guard let self, !isOn, drawing.tool == "wireframe" else {
+                    return
+                }
+                setDrawingTool("arrow")
+            }
         browser.controller = self
         joinParts()
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -437,11 +436,7 @@ final class AnnotationController: ObservableObject {
         canvas.onEscape = { [weak self] in self?.escapePressed() }
         canvas.onEdited = { [weak self] in self?.updateEditedDrawing() }
         canvas.onCanvasChanged = { [weak self] in
-            if self?.isWireframe == true {
-                self?.wireframeChanged()
-            } else {
-                self?.drawChanged()
-            }
+            self?.drawChanged()
         }
         canvas.onGroupChanged = { [weak self] in self?.objectWillChange.send() }
         canvas.onAddComment = { [weak self] in _ = self?.endDrawingGroup() }
@@ -464,9 +459,10 @@ final class AnnotationController: ObservableObject {
         var facts = SessionFlow.Facts(notes: drafts.count)
         facts.commentHasText = commentBox.hasText
         facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false
-        facts.wireframesOn = wireframes.isOn
         facts.toolIsDown = isToolDown
-        facts.shapes = isDrawing && !isWireframe && drawing.panel.hasGroup ? max(1, countedShapes) : 0
+        let hasWireframes = isDrawing && drawing.panel.hasWireframes
+        facts.hasWireframes = hasWireframes
+        facts.shapes = isDrawing && !hasWireframes && drawing.panel.hasGroup ? max(1, countedShapes) : 0
         facts.hasKeyboard = NSApp?.keyWindow != nil
         facts.inBrowser = hud.isInBrowser
         return facts
@@ -565,19 +561,10 @@ final class AnnotationController: ObservableObject {
         case .closePreview: hidePreview()
         case .toggleList: toggleList()
         case .showCanvas: showCanvas()
-        case .showWireframe: showWireframe()
-        case .endWireframe:
-            wireframeSaveTime.cancel()
-            keepWireframeAtEnd()
-            wireframe.end()
         case .putToolDown:
-            if isWireframe {
-                wireframe.putToolDown()
-            } else {
-                drawing.putToolDown()
-            }
+            drawing.putToolDown()
             updateOverlayInput()
-        // The canvas's last change, in Draw and Wireframe; never a saved note.
+        // The canvas's last change; never a saved note.
         case .discardShapes:
             discardDrawnShapes()
         case .undoShape:
@@ -586,51 +573,43 @@ final class AnnotationController: ObservableObject {
             drawing.panel.redoCanvas()
         case .openShapeComment:
             Task { await addDrawingNote() }
-        case .takeWireframe:
-            // A second Done while the first makes its pictures changes nothing.
-            if !wireframe.isTaking {
-                Task { await takeWireframe() }
-            }
         case .keepDrawing:
             drawing.panel.endEditing()
             drawing.panel.stopDrawing()
             hover = nil
             if commentBox.pending == nil {
-                // Shapes with no comment yet stay as a draft note; its pictures show them, as a
-                // wireframe's draft shows its components.
+                // Shapes and wireframe components with no comment yet stay as a note.
                 let hasShapes = drawing.panel.hasGroup
-                let wireframeDraft = keepingWireframe
-                keepingWireframe = nil
+                let replaces = wireframe.shownNote
+                wireframe.shownNote = nil
                 // Clear live Draw recovery state synchronously so a fast re-entry into Draw
                 // cannot have its own recovery state wiped by this outgoing task.
                 drawSaveTime.cancel()
                 liveDrawGroup = nil
                 liveDrawToken = UUID()
-                if hasShapes || wireframeDraft != nil || keepingDraw != nil {
+                if hasShapes || keepingDraw != nil {
                     let sessionID = session?.id
                     var takenStream: AsyncStream<DrawingPanel.Drawing?>?
                     if hasShapes {
                         let (stream, continuation) = AsyncStream.makeStream(of: DrawingPanel.Drawing?.self)
                         takenStream = stream
-                        // Synchronously read and hold the ending Draw session's shapes so a fast
+                        // Synchronously take and hold the ending Draw session's shapes so a fast
                         // re-entry into Draw cannot lose its own new shapes to this task.
-                        drawing.panel.newShapes { drawn in
+                        drawing.panel.takeNewShapes { drawn in
                             continuation.yield(drawn)
                             continuation.finish()
                         }
-                        drawing.panel.holdNewShapes()
                     }
                     let previousDraw = keepingDraw
                     let token = UUID()
                     keepingDrawToken = token
                     keepingDraw = Task {
                         await previousDraw?.value
-                        await wireframeDraft?.value
                         if let takenStream {
                             var iterator = takenStream.makeAsyncIterator()
                             if let taken = await iterator.next() ?? nil, !taken.ids.isEmpty {
                                 if session?.id == sessionID {
-                                    await keepDrawingDraft(of: taken)
+                                    await keepDrawingDraft(of: taken, replacing: replaces)
                                 } else {
                                     drawing.panel.remove(taken.ids)
                                 }
@@ -639,11 +618,13 @@ final class AnnotationController: ObservableObject {
                         if keepingDrawToken == token {
                             keepingDraw = nil
                             if !isDrawing {
+                                wireframe.reset()
                                 drawing.panel.hide()
                             }
                         }
                     }
                 } else {
+                    wireframe.reset()
                     drawing.panel.hide()
                 }
             }
@@ -730,21 +711,17 @@ final class AnnotationController: ObservableObject {
 
     /// Esc, and the picker's "Select on screen" and "All apps".
     func escapePressed() {
-        if wireframe.bar.handle(.escape) {
-            return
-        }
         // In the picker, Esc first goes from an app's windows back to the apps.
         if isSourcePickerOpen, sourcePicker.openApp != nil {
             sourcePicker.openApp = nil
             return
         }
-        // In Draw, Esc depends on how many shapes ↩ has not finished: the canvas counts them
-        // first, so that the flow decides with the number as it is now.
-        if isDrawing, !isWireframe, drawing.panel.hasGroup, confirmation == nil, commentBox.pending == nil {
+        // In Draw without wireframes, Esc depends on how many shapes ↩ has not finished.
+        if isDrawing, !drawing.panel.hasWireframes, drawing.panel.hasGroup, confirmation == nil, commentBox.pending == nil {
             let sessionID = session?.id
             let generation = flowGeneration
             drawing.panel.newShapes { [weak self] drawn in
-                guard let self, self.session?.id == sessionID, self.flowGeneration == generation, isDrawing, !isWireframe else {
+                guard let self, self.session?.id == sessionID, self.flowGeneration == generation, isDrawing else {
                     return
                 }
                 self.countedShapes = drawn.map { DrawingShapes.count(of: $0.shapes) } ?? 0
@@ -757,14 +734,13 @@ final class AnnotationController: ObservableObject {
 
     /// A draft save or image write waits for completion.
     var hasWaitingDraftSave: Bool {
-        drawSaveTime.isPending || wireframeSaveTime.isPending || saver.hasPendingImageSave
+        drawSaveTime.isPending || saver.hasPendingImageSave
     }
 
     /// Before Tilde quits: flushes pending draft reads and awaits in-flight image saves.
     func saveWaitingDrafts(_ done: @escaping @MainActor () -> Void) {
-        let hadDraftTimer = drawSaveTime.isPending || wireframeSaveTime.isPending
+        let hadDraftTimer = drawSaveTime.isPending
         drawSaveTime.runNow()
-        wireframeSaveTime.runNow()
         Task {
             if hadDraftTimer {
                 // Allow the canvas JS round-trip to queue its `saver.save()`.
@@ -778,7 +754,7 @@ final class AnnotationController: ObservableObject {
     /// ↩ in Draw: ends the group, or, when Tilde has not heard of it yet, as right after a
     /// release, asks the page for its comment once the release has settled. False outside Draw.
     func returnInDraw() -> Bool {
-        guard isDrawing, !isWireframe, !isDrawingPaused, commentBox.pending == nil else {
+        guard isDrawing, !isDrawingPaused, commentBox.pending == nil else {
             return false
         }
         if !endDrawingGroup() {

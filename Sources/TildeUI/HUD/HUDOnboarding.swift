@@ -188,12 +188,11 @@ final class HUDOnboarding {
         }
         let mode: HUDTourMachine.Mode
         if let open = controller.flow.session {
-            switch (open.canvas, open.activity, open.pauses.isEmpty) {
-            case (.draw, _, _): mode = .draw
-            case (.wireframe, _, _): mode = .wireframe
-            case (nil, .recording, _), (nil, .picking, _): mode = .record
-            case (nil, .annotating, true): mode = .annotate
-            case (nil, .annotating, false): mode = .noMode
+            switch (open.isDrawing, open.activity, open.pauses.isEmpty) {
+            case (true, _, _): mode = .draw
+            case (false, .recording, _), (false, .picking, _): mode = .record
+            case (false, .annotating, true): mode = .annotate
+            case (false, .annotating, false): mode = .noMode
             }
         } else {
             mode = .noMode
@@ -480,7 +479,7 @@ final class HUDOnboarding {
 /// Explicit state machine governing tour visibility, mode synchronization, and end timer.
 struct HUDTourMachine: Equatable {
     enum Mode: Equatable {
-        case noMode, annotate, record, draw, wireframe
+        case noMode, annotate, record, draw
     }
 
     enum Phase: Equatable {

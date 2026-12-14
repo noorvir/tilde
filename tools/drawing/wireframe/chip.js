@@ -17,7 +17,7 @@ import { descendantsOf } from "./groups.js";
 import { record } from "./history.js";
 import { labelled } from "./labels.js";
 import { paletteOf, setActiveTag, shownTagWidth, tagTop } from "./look.js";
-import { wireframe } from "./mode.js";
+import { isWireframeEditing } from "./mode.js";
 
 const menuStyle = "position:fixed;z-index:10000;display:none;flex-direction:column;padding:4px;border-radius:10px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;user-select:none";
 
@@ -224,8 +224,9 @@ export function toggleMenu(menu) {
 }
 
 export function showHandles() {
+  const active = isWireframeEditing();
   const selected = selection.selected ? frameOf(selection.selected) : null;
-  const isSelectionShown = Boolean(selected && wireframe && !labelled && !editing);
+  const isSelectionShown = Boolean(selected && active && !labelled && !editing);
   selectionOutline.style.display = isSelectionShown ? "block" : "none";
   if (isSelectionShown) {
     Object.assign(selectionOutline.style, { left: `${selected.x}px`, top: `${selected.y}px`, width: `${selected.width}px`, height: `${selected.height}px` });
@@ -233,7 +234,7 @@ export function showHandles() {
   drawOtherOutlines(isSelectionShown);
   const group = selection.hovered ?? selection.selected;
   const frame = group ? frameOf(group) : null;
-  const isShown = Boolean(frame && wireframe && !labelled && !editing);
+  const isShown = Boolean(frame && active && !labelled && !editing);
   // A free text has no size of its own to change, and moves by a drag on it.
   const isFreeText = frame?.customData.tildeWireframe === "text";
   setActiveTag(isShown && selection.hovered ? selection.hovered : null);

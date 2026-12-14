@@ -1,4 +1,5 @@
-// Undo and redo in wireframe mode: the whole scene as it was before each change.
+// Unified undo and redo for the drawing canvas: snapshots all live elements (both Draw shapes
+// and wireframe components) before each change.
 
 import { api, taken } from "../scene.js";
 import { showHandles } from "./chip.js";
@@ -41,7 +42,7 @@ function restoreScene(from, to) {
   const entry = from.pop();
   if (!entry) return;
   to.push({ elements: activeElements(api.getSceneElementsIncludingDeleted()), dx: 0, dy: 0 });
-  api.updateScene({ elements: applyOffset(entry), captureUpdate: "NEVER" });
+  api.updateScene({ elements: applyOffset(entry), appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
   showHandles();
 }
 

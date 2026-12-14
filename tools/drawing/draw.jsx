@@ -29,7 +29,7 @@ import { post, setAPI } from "./scene.js";
 import { contextMenu, contextMenuKey, contextMenuPointer, contextMenuRequested, contextMenuStyle } from "./context-menu.js";
 import { escapePressed, focusChanged, swallowToolKey } from "./bridge.js";
 import { cursorRing, labelCursor, moveCursor } from "./cursor.js";
-import { blockPressWithNoTool, deleteKey, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
+import { blockPressWithNoTool, commitTextHistory, deleteKey, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
 import { bordersMenu, chip, chipStyle, corners, grip, handleOutline, otherOutlines, selectionOutline, typeMenu } from "./wireframe/chip.js";
 import { commentBox } from "./wireframe/comment.js";
 import { labelField, labelStyle } from "./wireframe/labels.js";
@@ -56,9 +56,9 @@ window.addEventListener("contextmenu", contextMenuRequested);
 document.addEventListener("keydown", contextMenuKey, true);
 // Before every other listener sees the release.
 window.addEventListener("pointerup", moveToRelease, true);
-for (const type of pointerEvents) window.addEventListener(type, blockPressWithNoTool, true);
-// Wireframe mode takes the pointer before Draw mode and Excalidraw.
+// Wireframe editing takes the pointer before Draw's select-mode handler and Excalidraw.
 for (const type of pointerEvents) window.addEventListener(type, snapPointer, true);
+for (const type of pointerEvents) window.addEventListener(type, blockPressWithNoTool, true);
 
 // A scroll would move the scene; the canvas has nothing to scroll.
 window.addEventListener("wheel", (event) => {
@@ -68,6 +68,7 @@ window.addEventListener("wheel", (event) => {
 
 document.addEventListener("focusin", focusChanged);
 document.addEventListener("focusout", focusChanged);
+document.addEventListener("focusout", commitTextHistory);
 document.addEventListener("keydown", swallowToolKey, true);
 document.addEventListener("keydown", keyPressed, true);
 document.addEventListener("keydown", deleteKey, true);

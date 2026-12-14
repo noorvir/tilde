@@ -7,7 +7,7 @@ import TildeInstaller
 /// A key or a value that it does not know is an error, so a typo cannot record another picture.
 struct UIState: Decodable {
     enum Surface: String, Decodable {
-        case toast, updateToast, namePrompt, settings, setup, restorePrompt, tooltip, outline, notesPanel, toolbar, tabs, hud, wireframeAdjust, comment, preview, overlay, canvas
+        case toast, updateToast, namePrompt, settings, setup, restorePrompt, tooltip, outline, notesPanel, toolbar, tabs, hud, comment, preview, overlay, canvas
     }
     enum Appearance: String, Decodable {
         case light, dark
@@ -65,23 +65,6 @@ struct UIState: Decodable {
         var agentsOff: [Harness]?
     }
 
-    /// The look of wireframe components; what is missing is the default.
-    struct Look: Decodable {
-        var style: WireframeLook.Style?
-        var fill: Double?
-        var blur: Double?
-        var fade: Double?
-        var colours: WireframeLook.Colours?
-
-        var value: WireframeLook {
-            let defaults = WireframeLook()
-            return WireframeLook(
-                style: style ?? defaults.style, fill: fill ?? defaults.fill, blur: blur ?? defaults.blur, fade: fade ?? defaults.fade,
-                colours: colours ?? defaults.colours
-            )
-        }
-    }
-
     /// The Updates card of the Configuration page, with Tilde 0.3.0 as the newer version.
     struct Update: Decodable {
         enum Status: String, Decodable {
@@ -107,7 +90,7 @@ struct UIState: Decodable {
 
     struct Settings: Decodable {
         enum Page: String, Decodable {
-            case agents, general, shortcuts, history, appearance, changelog
+            case agents, general, shortcuts, history, changelog
         }
 
         let page: Page
@@ -178,10 +161,7 @@ struct UIState: Decodable {
     var activeTab: Int?
     var hover: Bool?
     var drawing: Bool?
-    /// Wireframe mode, in place of Draw mode.
-    var wireframe: Bool?
-    /// The tool of Draw mode or Wireframe mode, such as "ellipse" or "table"; "none" after
-    /// Esc put the tool down.
+    /// The tool of Draw mode, such as "ellipse" or "wireframe"; "none" after Esc put the tool down.
     var tool: String?
     /// The HUD's recording mode: ready, starting, recording, paused or finishing.
     var recording: Recording?
@@ -208,10 +188,6 @@ struct UIState: Decodable {
     var toast: Toast?
     var settings: Settings?
     var setup: Setup?
-    var look: Look?
-    /// The wireframe bar's style mode, and its Adjust popover; the popover itself is drawn
-    /// by the `wireframeAdjust` surface.
-    var wireframeBar: WireframeBar?
     var chip: Chip?
     /// The canvas has its components inside a section, and a button inside a card.
     var nested: Bool?
@@ -264,6 +240,3 @@ struct UIState: Decodable {
 extension Notice: Decodable {}
 extension NodeSetup.Dot: Decodable {}
 extension Harness: Decodable {}
-extension WireframeLook.Style: Decodable {}
-extension WireframeLook.Colours: Decodable {}
-extension LookStrength: Decodable {}

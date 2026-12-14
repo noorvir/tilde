@@ -995,18 +995,15 @@ struct UXSpecs {
             try await leaveAndComeBack(.b, "b", mode: "Draw", hides: "Drawing canvas")
             try await app.waitToSee("Done, ⌘↩", timeout: 5)
 
+            // Active in Draw with the Wireframe tool, a letter is a tool's, not the field's.
             try await app.key(.w)
-            try await app.waitToSee("Section", timeout: 5)
-            try await leaveAndComeBack(.c, "c", mode: "Wireframe")
-            try await app.waitToSee("Section", timeout: 5)
-            // Active in Wireframe, a letter is a tool's, not the field's.
-            try await app.key(.b)
+            try await app.key(.r)
             try await Task.sleep(for: .milliseconds(300))
-            #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue])
+            #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue])
 
-            // Done leaves Wireframe with no component, and Esc pauses with the keyboard.
+            // Done leaves Draw with no shapes, and Esc pauses with the keyboard.
             try await app.key(.enter, command: true)
-            try await app.waitNotToSee("Section", timeout: 5)
+            try await app.waitNotToSee("Done, ⌘↩", timeout: 5)
             if try await app.seen().contains(where: { $0.name == "Annotating" }) {
                 try await app.key(.escape)
             }
@@ -1098,13 +1095,12 @@ struct UXSpecs {
 
     // MARK: - Wireframe
 
-    /// A wireframe drawn on another app's window reaches the agent. W starts wireframe mode, a
-    /// tool's letter chooses the tool, an edge snaps to the window's layout with a guide, Esc
-    /// puts the tool down: the components still move, and the pointer goes through to the
-    /// window beside them. The components keep to the window while it moves. Done asks for the comment at once, and Edit Wireframe in the preview draws the
-    /// note again in place. The agent gets the component and two pictures: the wireframe over
-    /// the window, and the window under it. The next session starts in the mode that was on
-    /// last, and Tilde's browser with no mode.
+    /// A wireframe drawn inside Draw mode on another app's window reaches the agent. D starts Draw,
+    /// W chooses the Wireframe tool, an edge snaps to the window's layout with a guide, Esc puts
+    /// the tool down: the components still move, and the pointer goes through to the window beside
+    /// them. The components keep to the window while it moves. Done saves the note, and Edit
+    /// Wireframe in the preview restores it in place. The agent gets the component and two
+    /// pictures: the wireframe over the window, and the window under it.
     @Test func aWireframeOnAWindowReachesTheAgentWithItsTwoPictures() async throws {
         let window = try ChangingWindow()
         defer { window.close() }
@@ -1114,20 +1110,18 @@ struct UXSpecs {
             let session = try #require(reply.text.components(separatedBy: "session_id: ").last?.prefix(while: { $0 != "." && $0 != " " && $0 != "\n" }))
             try await app.waitToSee("Annotating")
 
-            try await app.key(.w)
+            try await app.key(.d)
             try await app.waitToSee("Done, ⌘↩")
-            try await app.waitToSee("Section")
             try await app.waitToSee("Drawing canvas", timeout: 15)
-            step("wireframe mode")
+            try await app.key(.w)
+            step("draw mode with wireframe tool")
 
-            // B chooses the button. Its bottom edge, drawn 1 pt below the top of the window's
-            // fourth row, snaps to it, and a guide runs across the screen there. Under the edge
-            // is the window.
+            // The Card's bottom edge, drawn 1 pt below the top of the window's fourth row, snaps
+            // to it, and a guide runs across the screen there. Under the edge is the window.
             let frame = ChangingWindow.frame
             let row = frame.minY + 140
             let start = CGPoint(x: frame.minX + 100, y: frame.minY + 100)
             let end = CGPoint(x: start.x + 160, y: row + 1)
-            try await app.key(.b)
             try await app.mouseDown(at: start)
             for part in 1...6 {
                 let t = Double(part) / 6
@@ -1136,15 +1130,14 @@ struct UXSpecs {
             let guide = CGRect(x: 1000, y: row - 2, width: 600, height: 3)
             try await waitFor(app, at: guide, every: 1, Picture.isTildeBlue, atLeast: 150)
             try await app.mouseUp(at: end)
-            // The button's inside, which ends 6 pt above the edge: the fill alone is too pale.
-            try await waitFor(app, at: CGRect(x: start.x + 20, y: row - 12, width: 120, height: 4), Picture.isWireframe, atLeast: 40)
+            // The card's bottom border at `row` and nothing below it.
+            try await waitFor(app, at: CGRect(x: start.x + 20, y: row - 3, width: 120, height: 6), Picture.isWireframe, atLeast: 40)
             try await waitFor(app, at: CGRect(x: start.x + 20, y: row + 7, width: 120, height: 4), Picture.isWireframe, atMost: 0)
-            step("button snapped")
+            step("card snapped")
 
-            // Esc puts the tool down: the canvas takes the pointer only on the button. A drag
+            // Esc puts the tool down: the canvas takes the pointer only on the card. A drag
             // beside it goes to the window behind, which shows its red mark, and draws nothing;
-            // a drag on the button moves it. The pointer gets to each place before the press,
-            // as a hand does.
+            // a drag on the card moves it.
             try await app.key(.escape)
             let pressMark = CGRect(x: frame.minX + 1, y: frame.minY + 50, width: 4, height: 300)
             try await waitFor(app, at: pressMark, Picture.isMark, atMost: 0)
@@ -1158,36 +1151,30 @@ struct UXSpecs {
             try await app.hover(over: grab)
             try await Task.sleep(for: .milliseconds(50))
             try await app.drag(from: grab, to: CGPoint(x: start.x + 80, y: start.y + 120))
-            try await waitFor(app, at: CGRect(x: start.x + 20, y: start.y + 110, width: 120, height: 20), Picture.isWireframe, atLeast: 200)
+            try await waitFor(app, at: CGRect(x: start.x + 20, y: start.y + 137, width: 120, height: 6), Picture.isWireframe, atLeast: 40)
             try await waitFor(app, at: CGRect(x: start.x + 20, y: start.y + 10, width: 120, height: 20), Picture.isWireframe, atMost: 0)
-            step("tool down, the window behind clicked, button moved")
+            step("tool down, the window behind clicked, card moved")
 
             // The window glides away and back to rest: in every picture of the screen, the
-            // button keeps its place on the window.
+            // card keeps its place on the window.
             try window.show("marked")
             let middle = start.y + 120
-            func place(on picture: Picture) -> (mark: Double, button: Double)? {
+            func place(on picture: Picture) -> (mark: Double, card: Double)? {
                 guard let mark = picture.firstX(onRow: middle, from: frame.minX - 50, to: frame.maxX + 300, where: Picture.isMark),
-                      let button = picture.firstX(onRow: middle, from: mark + 10, to: mark + 400, where: Picture.isWireframe)
+                      let card = picture.firstX(onRow: middle, from: mark + 10, to: mark + 400, where: Picture.isWireframe)
                 else {
                     return nil
                 }
-                return (mark, button - mark)
+                return (mark, card - mark)
             }
-            // A strip through the button's middle, from left of the window to past where it ends.
             let strip = CGRect(x: frame.minX - 50, y: middle - 1, width: frame.width + 400, height: 2)
-            // The pictures show the pointer: it stays on the button but below the strip, so that
-            // it covers no part of the strip, also when the mark glides under it.
             try await app.hover(over: CGPoint(x: grab.x, y: middle + 12))
-            var resting: (mark: Double, button: Double)?
+            var resting: (mark: Double, card: Double)?
             for _ in 0..<20 where resting == nil {
                 resting = try await place(on: app.screen(in: strip))
                 try await Task.sleep(for: .milliseconds(100))
             }
-            let before = try #require(resting, "No red mark and button on the window")
-            // Every frame that the screen shows while the window glides 180 pt in 1.5 s. The
-            // glide starts once the recording has its first frame, so that the capture's start
-            // is not part of what is measured.
+            let before = try #require(resting, "No red mark and card on the window")
             async let recorded = app.recordRow(at: middle, from: strip.minX, width: strip.width, seconds: 2.4)
             try await app.waitForRowRecording()
             try window.show("glide")
@@ -1198,22 +1185,19 @@ struct UXSpecs {
             }
             let moving = places.filter { $0.mark > before.mark + 4 && $0.mark < before.mark + 176 }
             #expect(moving.count >= 30, "Too few frames while the window moved: \(places)")
-            // Two apps' windows show their changes one or two frames apart: at 120 pt a second,
-            // the button is never more than 50 ms off (6 pt), and about 20 ms (2.5 pt) on average.
-            let offsets = moving.map { abs($0.button - before.button) }
-            #expect(offsets.allSatisfy { $0 <= 6 }, "The button lags the window: \(moving)")
-            #expect(offsets.reduce(0, +) / Double(max(offsets.count, 1)) <= 2.5, "The button lags the window: \(moving)")
+            let offsets = moving.map { abs($0.card - before.card) }
+            #expect(offsets.allSatisfy { $0 <= 6 }, "The card lags the window: \(moving)")
+            #expect(offsets.reduce(0, +) / Double(max(offsets.count, 1)) <= 2.5, "The card lags the window: \(moving)")
             let after = try #require(places.last)
             #expect(after.mark >= before.mark + 178)
-            // At rest the button is back in its place to 1 pt.
-            #expect(abs(after.button - before.button) <= 1)
-            step("button kept to the window in \(moving.count) frames: \(moving.map { String(format: "%.0f", $0.button - before.button) }.joined(separator: " "))")
+            #expect(abs(after.card - before.card) <= 1)
+            step("card kept to the window in \(moving.count) frames")
 
-            // The comment is the button's own: its chip's Comment button opens a box for it,
+            // The comment is the card's own: its chip's Comment button opens a box for it,
             // and ⌘↩ keeps it. Done then makes the note at once, with no comment box.
             try await app.press("Comment")
             try await app.waitToSee("⌘↩ keeps it · Esc closes")
-            try await app.type("A button here")
+            try await app.type("A card here")
             try await app.key(.enter, command: true)
             try await app.waitNotToSee("⌘↩ keeps it · Esc closes")
             try await app.key(.enter, command: true)
@@ -1222,58 +1206,54 @@ struct UXSpecs {
             #expect(try await !app.seen().contains { $0.name == "add" })
             step("comment")
 
-            // Edit Wireframe draws the button again where it was; moved and Done, it replaces
-            // the note.
+            // Edit Wireframe restores the card where it was; moved and Done, it replaces the note.
             try await app.press("Show notes")
             try await app.press("No comment")
             try await app.waitToSee("1 of 1")
             try await app.press("Edit Wireframe")
             try await app.waitToSee("Done, ⌘↩")
             let mark = after.mark
-            let button = CGRect(x: mark + before.button + 10, y: middle - 10, width: 100, height: 20)
-            try await waitFor(app, at: button, Picture.isWireframe, atLeast: 200)
+            let cardRect = CGRect(x: mark + before.card + 10, y: middle - 10, width: 100, height: 20)
+            try await waitFor(app, at: cardRect, Picture.isWireframe, atLeast: 100)
             try await app.key(.escape)
-            try await app.hover(over: CGPoint(x: button.midX, y: middle))
+            try await app.hover(over: CGPoint(x: cardRect.midX, y: middle))
             try await Task.sleep(for: .milliseconds(50))
-            try await app.drag(from: CGPoint(x: button.midX, y: middle), to: CGPoint(x: button.midX, y: middle + 60))
-            let moved = button.offsetBy(dx: 0, dy: 60)
-            try await waitFor(app, at: moved, Picture.isWireframe, atLeast: 200)
+            try await app.drag(from: CGPoint(x: cardRect.midX, y: middle), to: CGPoint(x: cardRect.midX, y: middle + 60))
+            let moved = cardRect.offsetBy(dx: 0, dy: 60)
+            try await waitFor(app, at: moved, Picture.isWireframe, atLeast: 100)
             try await app.key(.enter, command: true)
             try await app.waitNotToSee("Done, ⌘↩")
             try await app.waitToSeeText(containing: "1 note")
             step("edited")
 
-            // The agent gets one note with the button where it was last, and its two pictures:
-            // the button over the window, and the window under it.
+            // The agent gets one note with the card where it was last, and its two pictures:
+            // the card over the window, and the window under it.
             try await app.key(.enter, command: true)
             let report = try await agent.call("wait_for_annotation", ["session_id": String(session), "wait_seconds": 15])
-            #expect(report.text.contains("A button here"), "\(report.text)")
+            #expect(report.text.contains("A card here"), "\(report.text)")
             #expect(report.text.contains("(1 annotations)"), "\(report.text)")
-            #expect(report.text.contains(#""type":"button""#), "\(report.text)")
+            #expect(report.text.contains(#""type":"card""#), "\(report.text)")
             let bounds = try #require(window.bounds)
             let rectText = try #require(report.text.firstMatch(of: #/"rect":\[([0-9.]+),([0-9.]+),([0-9.]+),([0-9.]+)\]/#), "\(report.text)")
             let rect = CGRect(x: Double(rectText.1)!, y: Double(rectText.2)!, width: Double(rectText.3)!, height: Double(rectText.4)!)
-            // On the window, from its top left with the title bar.
-            let shown = CGRect(x: before.button, y: middle + 60 - 20 - bounds.minY, width: 160, height: 40)
+            let shown = CGRect(x: before.card, y: middle + 60 - 20 - bounds.minY, width: 160, height: 40)
             #expect(abs(rect.minX - shown.minX) <= 4 && abs(rect.minY - shown.minY) <= 4, "\(rect), shown at \(shown)")
             let folder = try #require(report.text.components(separatedBy: "\n").first { $0.hasPrefix("Saved to: ") }?.dropFirst("Saved to: ".count))
             let closeUp = try Picture(Data(contentsOf: URL(fileURLWithPath: "\(folder)/annotation-1.png")), width: bounds.width)
             let context = try Picture(Data(contentsOf: URL(fileURLWithPath: "\(folder)/annotation-1-context.png")), width: bounds.width)
-            let inside = rect.insetBy(dx: 10, dy: 8)
-            // The places sampled.
-            let samples = closeUp.count(in: inside) { _ in true }
+            let border = CGRect(x: rect.minX + 10, y: rect.maxY - 3, width: rect.width - 20, height: 6)
             #expect(abs(closeUp.size.height - bounds.height) <= 1 && abs(context.size.height - bounds.height) <= 1, "\(closeUp.size), \(context.size), window \(bounds.size)")
-            #expect(closeUp.count(in: inside, where: Picture.isWireframe) > samples / 2)
-            #expect(context.count(in: inside, where: Picture.isWireframe) == 0)
+            #expect(closeUp.count(in: border, where: Picture.isWireframe) >= 20)
+            #expect(context.count(in: border, where: Picture.isWireframe) == 0)
             step("report")
 
-            // The next session starts in the mode that was on last: none, after Done; then
-            // wireframe mode. Tilde's browser starts with no mode.
+            // The next session starts in the mode that was on last: none, after Done; then Draw.
+            // Tilde's browser starts with no mode.
             try await app.waitNotToSee("Close", timeout: 5)
             try await app.doubleTap("control")
             try await app.waitToSee("Paused")
             #expect(try await !app.seen().contains { $0.name == "Done, ⌘↩" })
-            try await app.press("Wireframe")
+            try await app.press("Draw")
             try await app.waitToSee("Done, ⌘↩")
             try await app.press("Close")
             try await app.waitNotToSee("Close")
@@ -1414,94 +1394,6 @@ struct UXSpecs {
         return task.terminationStatus == 0 ? text.trimmingCharacters(in: .whitespacesAndNewlines) : nil
     }
 
-    /// The wireframe bar's palette button shows the controls of the look in the place of the
-    /// tools, and a second press shows the tools again; the bar keeps its width, so the palette
-    /// button and Done stay put. The style and colours menus change the components drawn at
-    /// once, Esc closes an open menu and then the Adjust popover first, and the Fill slider
-    /// in the popover changes them as it moves. Construction, the default, has ticks past the
-    /// corners and no offset edge; Technical has an offset edge and no ticks. A button is
-    /// orange by kind, the default, and blue in One colour.
-    @Test func theStyleControlsInTheBarChangeTheLookAtOnce() async throws {
-        let window = try ChangingWindow()
-        defer { window.close() }
-        let frame = ChangingWindow.frame
-        let button = CGRect(x: frame.minX + 12, y: frame.minY + 100, width: 84, height: 40)
-        let pastCorner = CGRect(x: button.minX - 6, y: button.minY - 1, width: 4, height: 2)
-        let offsetEdge = CGRect(x: button.midX - 20, y: button.maxY + 2, width: 40, height: 2)
-        let inside = button.insetBy(dx: 10, dy: 10)
-        try await withApp(defaults: ["wireframes": "true"]) { app in
-            try await app.menu("Start Annotation")
-            try await app.waitToSee("Annotating")
-            try await app.key(.w)
-            try await app.waitToSee("Done, ⌘↩")
-            try await app.waitToSee("Drawing canvas", timeout: 15)
-            try await app.key(.b)
-            try await app.hold("command", down: true)
-            try await app.slowDrag(from: button.origin, to: CGPoint(x: button.maxX, y: button.maxY))
-            try await app.hold("command", down: false)
-            try await waitFor(app, at: pastCorner, every: 1, Picture.isWireframe, atLeast: 2)
-            try await waitFor(app, at: offsetEdge, every: 1, Picture.isWireframe, atMost: 0)
-            step("construction drawn")
-
-            func place(of name: String) async throws -> CGRect {
-                try #require(try await app.seen().first { $0.name == name }).frame
-            }
-            let palette = try await place(of: "Style")
-            let done = try await place(of: "Done, ⌘↩")
-            try await app.press("Style")
-            try await app.waitToSee("Wireframe style")
-            try await app.waitNotToSee("Card / Rectangle")
-            #expect(try await place(of: "Style") == palette)
-            #expect(try await place(of: "Done, ⌘↩") == done)
-            step("style mode")
-
-            try await app.press("Wireframe style")
-            try await app.press("Technical")
-            try await waitFor(app, at: offsetEdge, every: 1, Picture.isWireframe, atLeast: 40)
-            try await waitFor(app, at: pastCorner, every: 1, Picture.isWireframe, atMost: 0)
-            step("technical chosen")
-
-            try await waitFor(app, at: inside, Picture.isWireframeOrange, atLeast: 200)
-            try await app.press("Colours")
-            try await app.press("One colour")
-            try await waitFor(app, at: inside, Picture.isWireframeBlue, atLeast: 200)
-            try await waitFor(app, at: inside, Picture.isWireframeOrange, atMost: 0)
-            step("one colour chosen")
-
-            // Esc closes the open menu, and the bar stays in style mode.
-            #expect(try await !app.seen().contains { $0.name == "Blueprint" })
-            try await app.press("Wireframe style")
-            try await app.waitToSee("Blueprint")
-            // The menu takes the keys once it has opened.
-            try await Task.sleep(for: .milliseconds(300))
-            try await app.key(.escape)
-            try await app.waitNotToSee("Blueprint")
-            try await app.waitToSee("Wireframe style")
-            step("menu closed")
-
-            // The Fill slider at its end fills the button with strong blue.
-            let isStrongBlue = { (color: Picture.Color) in color.blue - color.red > 0.4 }
-            try await waitFor(app, at: inside, isStrongBlue, atMost: 20)
-            try await app.press("Adjust")
-            try await app.waitToSee("Fade under")
-            let fill = try #require(try await app.seen().first { $0.role == "AXSlider" && $0.name == "Fill" })
-            try await app.click(at: CGPoint(x: fill.frame.maxX - 2, y: fill.frame.midY))
-            try await waitFor(app, at: inside, isStrongBlue, atLeast: 200)
-            step("fill changed")
-
-            // Esc closes the popover, then shows the tools again; the bar has kept its width.
-            try await app.key(.escape)
-            try await app.waitNotToSee("Fade under")
-            try await app.waitToSee("Wireframe style")
-            try await app.key(.escape)
-            try await app.waitToSee("Card / Rectangle")
-            try await app.waitNotToSee("Wireframe style")
-            #expect(try await place(of: "Style") == palette)
-            #expect(try await place(of: "Done, ⌘↩") == done)
-            step("tools again")
-        }
-    }
-
     /// Each corner of a part resizes it from that corner: the opposite sides stay, and the two
     /// sides of the corner follow the pointer. The grip on its top edge moves it whole, and a
     /// drag starts where it was pressed. Lines on the window behind can snap a side by a few
@@ -1585,48 +1477,36 @@ struct UXSpecs {
         }
     }
 
-    /// A double-click on a rectangle types its text in its middle, and on a table in its header; the
-    /// text moves with its component. The Text tool's click types a free text where there is no
-    /// component. Each text shows in its component's colour.
+    /// A double-click on a wireframe card types its text in its middle and moves with the card;
+    /// Draw's Text tool types free text beside it on the same canvas.
     @Test func aTextGoesOnAComponentOrAnywhere() async throws {
         let window = try ChangingWindow()
         defer { window.close() }
         let frame = ChangingWindow.frame
         try await withApp(defaults: ["wireframes": "true"]) { app in
             try await drawRectangle(app, in: CGRect(x: frame.minX + 60, y: frame.minY + 60, width: 200, height: 100))
-            try await app.key(.g)
-            try await app.hold("command", down: true)
-            try await app.slowDrag(from: CGPoint(x: frame.minX + 60, y: frame.minY + 200), to: CGPoint(x: frame.minX + 300, y: frame.minY + 320))
-            try await app.hold("command", down: false)
             try await app.key(.escape)
             let card = try await sides(app, near: CGRect(x: frame.minX + 60, y: frame.minY + 60, width: 200, height: 100))
-            let table = try await sides(app, near: CGRect(x: frame.minX + 60, y: frame.minY + 200, width: 240, height: 120))
-            step("card and table drawn")
+            step("card drawn")
 
             // Where a text shows: a strip through its middle.
             func strip(_ x: Double, _ y: Double) -> CGRect { CGRect(x: x - 30, y: y - 6, width: 60, height: 12) }
             let cardText = strip(card.midX, card.midY)
-            // A table's text is in the middle of its header, 18 pt high here.
-            let tableText = strip(table.midX, table.minY + 9)
             let moved = cardText.offsetBy(dx: 160, dy: 0)
-            // A free text starts where the Text tool clicks.
+            // A free text starts where Draw's Text tool clicks.
             let click = CGPoint(x: frame.minX + 370, y: frame.minY + 300)
-            let free = CGRect(x: click.x, y: click.y - 6, width: 60, height: 12)
+            let free = CGRect(x: click.x - 10, y: click.y - 12, width: 80, height: 24)
             let screen = try await app.screen()
             let before = (
-                card: screen.count(in: cardText, every: 1, where: Picture.isWireframeBlue), table: screen.count(in: tableText, every: 1, where: Picture.isWireframeTeal),
-                moved: screen.count(in: moved, every: 1, where: Picture.isWireframeBlue), free: screen.count(in: free, every: 1, where: Picture.isWireframeBlue)
+                card: screen.count(in: cardText, every: 1, where: Picture.isWireframeBlue),
+                moved: screen.count(in: moved, every: 1, where: Picture.isWireframeBlue),
+                free: screen.count(in: free, every: 1, where: Picture.isWireframeBlue)
             )
 
             try await doubleClick(app, at: CGPoint(x: card.midX, y: card.midY))
             try await type(app, "Plan")
             try await waitFor(app, at: cardText, every: 1, Picture.isWireframeBlue, atLeast: before.card + 15)
             step("text on the card")
-
-            try await doubleClick(app, at: CGPoint(x: table.midX, y: table.midY))
-            try await type(app, "GPUs")
-            try await waitFor(app, at: tableText, every: 1, Picture.isWireframeTeal, atLeast: before.table + 15)
-            step("text on the table")
 
             try await drag(app, from: CGPoint(x: card.minX + 20, y: card.minY + 20), by: CGVector(dx: 160, dy: 0))
             try await waitFor(app, at: moved, every: 1, Picture.isWireframeBlue, atLeast: before.moved + 15)
@@ -1656,14 +1536,14 @@ struct UXSpecs {
         try await app.key(.enter)
     }
 
-    /// Starts wireframe mode and draws a rectangle with ⌘ over `rect`.
+    /// Starts Draw mode, chooses the Wireframe tool, and draws a Card with ⌘ over `rect`.
     private func drawRectangle(_ app: TildeApp, in rect: CGRect) async throws {
         try await app.menu("Start Annotation")
         try await app.waitToSee("Annotating")
-        try await app.key(.w)
+        try await app.key(.d)
         try await app.waitToSee("Done, ⌘↩")
         try await app.waitToSee("Drawing canvas", timeout: 15)
-        try await app.key(.r)
+        try await app.key(.w)
         try await app.hold("command", down: true)
         try await app.slowDrag(from: rect.origin, to: CGPoint(x: rect.maxX, y: rect.maxY))
         try await app.hold("command", down: false)

@@ -89,6 +89,19 @@ enum DrawingShapes {
         return bodies.count + lone.count
     }
 
+    /// Wireframe component types (serialized without a Draw stroke `color`).
+    static let wireframeKinds: Set<String> = ["section", "card", "ellipse", "button", "table", "list", "dropdown", "rectangle"]
+
+    /// True when at least one shape is a wireframe component or wireframe text.
+    static func containsWireframe(_ shapes: [JSONObject]) -> Bool {
+        shapes.contains { shape in
+            guard shape["color"] == nil, let type = shape["type"]?.stringValue else {
+                return false
+            }
+            return wireframeKinds.contains(type) || type == "text"
+        }
+    }
+
     /// For the report: the shapes relative to `origin`, which is the top left of their window,
     /// or of the screen, and the element they are linked to.
     static func encode(_ shapes: [JSONObject], origin: CGPoint, element: Element?) -> String {

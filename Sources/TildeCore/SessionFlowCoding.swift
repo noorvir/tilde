@@ -8,7 +8,7 @@ import Foundation
 /// An unknown key or value is an error, so a typo cannot test another state.
 extension SessionFlow: Codable {
     private enum Key: String, CodingKey, CaseIterable {
-        case mode, pauses, drawing, wireframe, panel, question, clip, operation, then, pickerOpen, returnTo
+        case mode, pauses, drawing, panel, question, clip, operation, then, pickerOpen, returnTo
         case choosesInPicker, lastOperation, resumesOnStart, isInactive
     }
 
@@ -57,11 +57,7 @@ extension SessionFlow: Codable {
     private static func open(from values: KeyedDecodingContainer<Key>, operation: Int, decoder: Decoder) throws -> Open {
         var open = Open()
         open.pauses = Set(try values.decodeIfPresent([PauseReason].self, forKey: .pauses) ?? [])
-        if try values.decodeIfPresent(Bool.self, forKey: .wireframe) ?? false {
-            open.canvas = .wireframe
-        } else if try values.decodeIfPresent(Bool.self, forKey: .drawing) ?? false {
-            open.canvas = .draw
-        }
+        open.isDrawing = try values.decodeIfPresent(Bool.self, forKey: .drawing) ?? false
         open.panel = try values.decodeIfPresent(Panel.self, forKey: .panel)
         open.question = try values.decodeIfPresent(Question.self, forKey: .question)
         open.resumesOnStart = try values.decodeIfPresent(Bool.self, forKey: .resumesOnStart) ?? false
@@ -130,7 +126,6 @@ extension SessionFlow: Codable {
     private static func encode(_ open: Open, to values: inout KeyedEncodingContainer<Key>) throws {
         try values.encode(open.pauses.sorted(), forKey: .pauses)
         try values.encode(open.isDrawing, forKey: .drawing)
-        try values.encode(open.canvas == .wireframe, forKey: .wireframe)
         try values.encodeIfPresent(open.panel, forKey: .panel)
         try values.encodeIfPresent(open.question, forKey: .question)
         if open.resumesOnStart {
@@ -171,7 +166,7 @@ extension SessionFlow: Codable {
 /// out), `commentHasText` and `commentIsOnDrawing` (false when left out).
 extension SessionFlow.Facts: Codable {
     enum Key: String, CodingKey, CaseIterable {
-        case notes, commentHasText, commentIsOnDrawing, wireframesOn, toolIsDown, shapes, hasKeyboard, inBrowser
+        case notes, commentHasText, commentIsOnDrawing, toolIsDown, shapes, hasWireframes, hasKeyboard, inBrowser
     }
 
     public init(from decoder: Decoder) throws {
@@ -179,9 +174,9 @@ extension SessionFlow.Facts: Codable {
         notes = try values.decodeIfPresent(Int.self, forKey: .notes) ?? 0
         commentHasText = try values.decodeIfPresent(Bool.self, forKey: .commentHasText) ?? false
         commentIsOnDrawing = try values.decodeIfPresent(Bool.self, forKey: .commentIsOnDrawing) ?? false
-        wireframesOn = try values.decodeIfPresent(Bool.self, forKey: .wireframesOn) ?? true
         toolIsDown = try values.decodeIfPresent(Bool.self, forKey: .toolIsDown) ?? false
         shapes = try values.decodeIfPresent(Int.self, forKey: .shapes) ?? 0
+        hasWireframes = try values.decodeIfPresent(Bool.self, forKey: .hasWireframes) ?? false
         hasKeyboard = try values.decodeIfPresent(Bool.self, forKey: .hasKeyboard) ?? true
         inBrowser = try values.decodeIfPresent(Bool.self, forKey: .inBrowser) ?? false
     }
@@ -191,9 +186,9 @@ extension SessionFlow.Facts: Codable {
         try values.encode(notes, forKey: .notes)
         try values.encode(commentHasText, forKey: .commentHasText)
         try values.encode(commentIsOnDrawing, forKey: .commentIsOnDrawing)
-        try values.encode(wireframesOn, forKey: .wireframesOn)
         try values.encode(toolIsDown, forKey: .toolIsDown)
         try values.encode(shapes, forKey: .shapes)
+        try values.encode(hasWireframes, forKey: .hasWireframes)
         try values.encode(hasKeyboard, forKey: .hasKeyboard)
         try values.encode(inBrowser, forKey: .inBrowser)
     }
@@ -214,7 +209,7 @@ extension SessionFlow.Event: Codable {
             "otherAppInFront": .otherAppInFront, "scopeAppInFront": .scopeAppInFront, "keyboardLeft": .keyboardLeft, "activate": .activate, "openComment": .openComment, "clickAway": .clickAway,
             "submitComment": .submitComment, "openPreview": .openPreview, "closePreview": .closePreview,
             "toggleList": .toggleList, "startDrawing": .startDrawing, "finishDrawing": .finishDrawing, "undoDrawing": .undoDrawing,
-            "redoDrawing": .redoDrawing, "shapeFinished": .shapeFinished, "startWireframe": .startWireframe, "wireframeTaken": .wireframeTaken, "toggleRecordingMode": .toggleRecordingMode, "record": .record,
+            "redoDrawing": .redoDrawing, "shapeFinished": .shapeFinished, "toggleRecordingMode": .toggleRecordingMode, "record": .record,
             "stop": .stop, "clipStarted": .clipStarted(operation), "clipStartFailed": .clipStartFailed(operation),
             "clipFinished": .clipFinished(operation), "clipFailed": .clipFailed(operation), "captureStopped": .captureStopped, "windowClosed": .windowClosed,
             "pickSource": .pickSource, "openPicker": .openPicker, "choose": .choose,

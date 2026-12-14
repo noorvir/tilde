@@ -4,7 +4,10 @@
 import { cursorRing, isSelectMode, setSelectMode } from "./cursor.js";
 import { api, taken, post, postPointer, live, changeElements, isTextField } from "./scene.js";
 import { isHandle } from "./wireframe/chip.js";
-import { wireframe } from "./wireframe/mode.js";
+import { kindNames } from "./wireframe/components.js";
+import { record } from "./wireframe/history.js";
+import { setLookSuspended } from "./wireframe/look.js";
+import { setWireframeTool, wireframeTool } from "./wireframe/mode.js";
 import { isOverComponent, isResent, wireframeReleased } from "./wireframe/pointer.js";
 import { isWireframeSnapped } from "./wireframe/snap.js";
 
@@ -15,6 +18,8 @@ let isPressOnShape = false;
 let pressAt = null;
 // The elements that were there at the press: the others are what the press drew.
 let idsAtPress = new Set();
+let sceneBeforePress = null;
+let sceneBeforeText = null;
 // An arrow started by a click, whose end follows the pointer until the next click.
 export let clickArrow = null;
 // A release whose new element Tilde has not yet finished.
@@ -34,9 +39,31 @@ export function useTool(type) {
   if (!editing) api.setActiveTool({ type, locked: true });
 }
 
-export function setTool(type) {
+export function setTool(type, kind) {
   cancelClickArrow();
   setSelectMode(false);
+  if (type === "wireframe") {
+    const wireframeKind = kind && kindNames[kind] ? kind : "card";
+    drawingTool = "wireframe";
+    setWireframeTool(wireframeKind);
+    api.updateScene({
+      appState: {
+        currentItemStrokeColor: "transparent", currentItemStrokeStyle: "solid", currentItemStrokeWidth: 1,
+        currentItemBackgroundColor: "transparent", currentItemRoundness: "sharp", selectedElementIds: {},
+      },
+      captureUpdate: "NEVER",
+    });
+    if (!editing) api.setActiveTool({ type: "rectangle", locked: true });
+    return;
+  }
+  setWireframeTool(null);
+  api.updateScene({
+    appState: {
+      currentItemStrokeColor: drawColor, currentItemStrokeStyle: "solid", currentItemStrokeWidth: 2,
+      currentItemRoundness: "round", selectedElementIds: {},
+    },
+    captureUpdate: "NEVER",
+  });
   useTool(type);
 }
 
@@ -53,7 +80,7 @@ export function endEditing() {
   editing = null;
   changeElements(live().map((element) => element.id), () => ({ locked: false }));
   api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
-  api.setActiveTool({ type: drawingTool, locked: true });
+  setTool(drawingTool);
 }
 
 // The session ended: no shape is edited.
@@ -64,15 +91,22 @@ export function resetEditing() {
 // Whether Draw has shapes that no comment has taken yet: Esc then ends the group and opens
 // its comment. Tilde gets each change.
 export let hasGroup = false;
+let hasWireframeGroup = false;
 
 export function groupChanged() {
   if (!api || isSettling) return;
   const appState = api.getAppState();
   const unfinished = new Set([clickArrow?.id, appState.newElement?.id, appState.multiElement?.id, appState.editingTextElement?.id]);
-  const isGroup = !wireframe && !editing && live().some((element) => !taken.has(element.id) && !unfinished.has(element.id));
+  const untaken = live().filter((element) => !taken.has(element.id) && !unfinished.has(element.id));
+  const isGroup = !editing && untaken.length > 0;
   if (isGroup !== hasGroup) {
     hasGroup = isGroup;
     post(isGroup ? "group" : "noGroup");
+  }
+  const hasWF = !editing && untaken.some((element) => Boolean(element.customData?.tildeWireframe));
+  if (hasWF !== hasWireframeGroup) {
+    hasWireframeGroup = hasWF;
+    post(hasWF ? "hasWireframes" : "noWireframes");
   }
   if (endsGroup && hasGroup) {
     endsGroup = false;
@@ -84,12 +118,12 @@ export function groupChanged() {
 // draws is finished, for up to a second.
 let endsGroup = false;
 
-// Draw's colour, which wireframe mode gives back when it ends.
+// Draw's colour.
 export let drawColor = "#2F76FF";
 
 export function setColor(color) {
   drawColor = color;
-  if (wireframe) return;
+  if (wireframeTool) return;
   api.updateScene({ appState: { currentItemStrokeColor: color }, captureUpdate: "NEVER" });
 }
 
@@ -97,6 +131,7 @@ export function setColor(color) {
 export function setNoTool() {
   cancelClickArrow();
   setSelectMode(true);
+  setWireframeTool(null);
 }
 
 // Delete and Backspace in Draw: the selected shapes, with their text, as one change that Undo
@@ -105,6 +140,7 @@ export function deleteSelected() {
   const selected = api.getAppState().selectedElementIds;
   const ids = new Set(live().filter((element) => selected[element.id] && !taken.has(element.id)).map((element) => element.id));
   if (!ids.size) return;
+  record();
   const elements = api.getSceneElementsIncludingDeleted().map((element) => {
     if (!ids.has(element.id) && !ids.has(element.containerId)) return element;
     return { ...element, isDeleted: true, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) };
@@ -113,7 +149,9 @@ export function deleteSelected() {
 }
 
 export function deleteKey(event) {
-  if (wireframe || isTextField(event.target) || (event.key !== "Backspace" && event.key !== "Delete")) return;
+  if (isTextField(event.target) || (event.key !== "Backspace" && event.key !== "Delete")) return;
+  const selected = api?.getAppState().selectedElementIds ?? {};
+  if (!Object.keys(selected).length) return;
   event.stopPropagation();
   event.preventDefault();
   deleteSelected();
@@ -124,9 +162,9 @@ export function deselect() {
   api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
 }
 
-// In Draw with no tool nothing draws: a press on a shape selects it, and ⇧ adds it to the selection.
+// With no tool nothing draws: a press on a Draw shape selects it, and ⇧ adds it to the selection.
 export function blockPressWithNoTool(event) {
-  if (!isSelectMode || wireframe) return;
+  if (!isSelectMode) return;
   event.stopImmediatePropagation();
   event.preventDefault();
   if (event.type !== "pointerdown") return;
@@ -143,11 +181,11 @@ const cursorTools = new Set(["arrow", "rectangle", "ellipse", "freedraw", "text"
 function showCursorRing(event) {
   const tool = api?.getAppState().activeTool.type;
   const isShown = cursorTools.has(tool) && !isSelectMode && !editing && !clickArrow && !isPressed && !isWireframeSnapped && !isHandle(event.target)
-    && !(wireframe && (isOverComponent || wireframe.tool === "text"));
+    && !(wireframeTool && isOverComponent);
   cursorRing.style.display = isShown ? "block" : "none";
   if (!isShown) return;
   // Wireframe shapes have their own colours: the ring is Tilde's blue.
-  const color = wireframe ? "#2F76FF" : api.getAppState().currentItemStrokeColor;
+  const color = wireframeTool ? "#2F76FF" : api.getAppState().currentItemStrokeColor;
   cursorRing.style.borderColor = color;
   cursorRing.style.background = `color-mix(in srgb, ${color} 25%, transparent)`;
   cursorRing.style.left = `${event.clientX}px`;
@@ -233,8 +271,8 @@ function outlineOf(element) {
 }
 
 export function drawSelection() {
-  const selected = !api || wireframe || editing ? {} : api.getAppState().selectedElementIds;
-  const boxes = live().filter((element) => selected[element.id]).map(outlineOf);
+  const selected = !api || editing ? {} : api.getAppState().selectedElementIds;
+  const boxes = live().filter((element) => selected[element.id] && !element.customData?.tildeWireframe).map(outlineOf);
   const key = JSON.stringify(boxes);
   if (key === shownOutlines) return;
   shownOutlines = key;
@@ -251,9 +289,9 @@ function isOnEditedShape(x, y) {
   return live().some((element) => editing.has(element.id) && isOnShape(element, x, y, 18));
 }
 
-// The shape not taken yet under a point, the top one, for a click with no tool.
+// The Draw shape not taken yet under a point, the top one, for a click with no tool.
 export function shapeAt(x, y) {
-  return live().filter((element) => !taken.has(element.id) && isOnShape(element, x, y, 8)).pop();
+  return live().filter((element) => !taken.has(element.id) && !element.customData?.tildeWireframe && isOnShape(element, x, y, 8)).pop();
 }
 
 // Excalidraw puts the text of a click inside the shape under it; a label starts at the click
@@ -264,8 +302,10 @@ let hiddenForText = [];
 export function hideShapesForText(event) {
   const appState = api?.getAppState();
   if (event.button !== 0 || appState?.activeTool.type !== "text" || appState.editingTextElement || editing) return;
+  sceneBeforeText = api.getSceneElementsIncludingDeleted();
   hiddenForText = live().filter((element) => containerTypes.has(element.type)).map((element) => element.id);
   if (!hiddenForText.length) return;
+  setLookSuspended(true);
   changeElements(hiddenForText, () => ({ isDeleted: true }));
   api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
   // Also when Excalidraw stops the press from going on.
@@ -277,6 +317,17 @@ export function showShapesAgain() {
   const ids = hiddenForText;
   hiddenForText = [];
   changeElements(ids, () => ({ isDeleted: false }));
+  setLookSuspended(false);
+}
+
+export function commitTextHistory(event) {
+  if (!event.target?.classList?.contains("excalidraw-wysiwyg") || !sceneBeforeText) return;
+  const before = sceneBeforeText;
+  sceneBeforeText = null;
+  setTimeout(() => {
+    const beforeIds = new Set(before.filter((e) => !e.isDeleted).map((e) => e.id));
+    if (live().some((e) => !beforeIds.has(e.id))) record(before);
+  }, 0);
 }
 
 // ↩ ends the label being typed, as a click away does; ⇧↩ is a new line.
@@ -291,7 +342,7 @@ export function enterEndsText(event) {
 // not heard of the group yet, as right after a release. Excalidraw would edit the selected
 // shape's text instead.
 export function enterEndsGroup(event) {
-  if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.altKey || event.ctrlKey || wireframe || editing || isTextField(event.target)) return;
+  if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.altKey || event.ctrlKey || editing || isTextField(event.target)) return;
   event.stopPropagation();
   event.preventDefault();
   endGroup();
@@ -313,7 +364,9 @@ export function pointerPressed(event) {
   isPressed = true;
   cursorRing.style.display = "none";
   pressAt = { x: event.clientX, y: event.clientY };
-  idsAtPress = new Set(api?.getSceneElementsIncludingDeleted().map((element) => element.id));
+  const all = api?.getSceneElementsIncludingDeleted() ?? [];
+  idsAtPress = new Set(all.map((element) => element.id));
+  if (!clickArrow) sceneBeforePress = all;
   isPressOnShape = true;
   if (editing && !isOnEditedShape(event.clientX, event.clientY)) {
     isPressOnShape = false;
@@ -333,6 +386,10 @@ function finishClickArrow(element, event) {
   if (Math.hypot(to.x - from.x, to.y - from.y) < 4) {
     cancelClickArrow();
     return;
+  }
+  if (sceneBeforePress) {
+    record(sceneBeforePress);
+    sceneBeforePress = null;
   }
   clickArrow = null;
   changeElements([element.id], () => linePoints(from, to));
@@ -360,7 +417,7 @@ export function moveToRelease(event) {
 // and the tool stays for the next one.
 export function pointerReleased(event) {
   isPressed = false;
-  if (wireframe) {
+  if (wireframeTool) {
     wireframeReleased();
     return;
   }
@@ -392,11 +449,16 @@ function settleRelease(event) {
   }
   // With the other tools, a click without a drag draws nothing.
   if (created.length && isClick) {
+    sceneBeforePress = null;
     changeElements(created.map((element) => element.id), () => ({ isDeleted: true }));
     api.updateScene({ appState: { multiElement: null, newElement: null, selectedLinearElement: null, selectedElementIds: {} }, captureUpdate: "NEVER" });
     return;
   }
   if (created.length) {
+    if (sceneBeforePress) {
+      record(sceneBeforePress);
+      sceneBeforePress = null;
+    }
     // The new shape is selected, so Delete removes it.
     const selectedElementIds = Object.fromEntries(created.map((element) => [element.id, true]));
     api.updateScene({ appState: { selectedElementIds }, captureUpdate: "NEVER" });

@@ -57,6 +57,69 @@ struct HUDBarDivider: View {
     }
 }
 
+/// State for an accessory bar whose main section can swap in place with an alternate control row
+/// (and an optional popover), keeping the surrounding bar width and buttons stationary.
+struct HUDBarSwap: Equatable, Codable {
+    var isAlternate = false
+    var isPopoverOpen = false
+
+    enum Event: String, Codable {
+        case toggle
+        case togglePopover
+        case escape
+        case canvasPress
+        case reset
+    }
+
+    mutating func handle(_ event: Event) -> Bool {
+        switch event {
+        case .toggle:
+            isAlternate.toggle()
+            isPopoverOpen = false
+            return true
+        case .togglePopover:
+            isPopoverOpen = isAlternate && !isPopoverOpen
+            return true
+        case .escape, .canvasPress:
+            if isPopoverOpen {
+                isPopoverOpen = false
+                return true
+            }
+            if isAlternate {
+                isAlternate = false
+                return true
+            }
+            return false
+        case .reset:
+            self = HUDBarSwap()
+            return false
+        }
+    }
+}
+
+/// Crossfades between primary and alternate accessory-bar controls in the same fixed footprint.
+struct HUDSwappableBar<Primary: View, Alternate: View>: View {
+    let isAlternate: Bool
+    @ViewBuilder let primary: () -> Primary
+    @ViewBuilder let alternate: () -> Alternate
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        primary()
+            .opacity(isAlternate ? 0 : 1)
+            .allowsHitTesting(!isAlternate)
+            .accessibilityHidden(isAlternate)
+            .overlay(alignment: .leading) {
+                alternate()
+                    .opacity(isAlternate ? 1 : 0)
+                    .allowsHitTesting(isAlternate)
+                    .accessibilityHidden(!isAlternate)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(reduceMotion ? .linear(duration: 0.1) : .easeInOut(duration: 0.2), value: isAlternate)
+    }
+}
+
 /// The look of the HUD's buttons around their label, in a plain button: also for the label of
 /// a native menu (`Menu` in the button menu style), so that a dropdown looks like the buttons
 /// beside it.

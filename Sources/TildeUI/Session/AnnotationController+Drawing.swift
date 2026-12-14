@@ -7,11 +7,17 @@ extension AnnotationController {
 
     func showCanvas() {
         hover = nil
+        if drawing.tool == "wireframe", !wireframes.isOn {
+            drawing.setTool("arrow")
+        }
         drawing.start()
         updateOverlayInput()
     }
 
     func setDrawingTool(_ tool: String) {
+        if tool == "wireframe", !wireframes.isOn {
+            return
+        }
         drawing.setTool(tool)
         updateOverlayInput()
         if commentBox.pending != nil {
@@ -26,50 +32,77 @@ extension AnnotationController {
         }
     }
 
-    /// Makes a note of what was just drawn. Nothing drawn: nothing happens.
+    /// Makes a note of what was just drawn (Draw shapes, wireframe components, or both).
     func addDrawingNote() async {
         let sessionID = session?.id
         let generation = flowGeneration
+        let replaces = wireframe.shownNote
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
-        guard let note = await drawing.takeNote() else {
+        guard let drawn = await drawing.panel.takeNewShapes(), !drawn.ids.isEmpty else {
             if session?.id == sessionID, flowGeneration == generation, commentBox.pending == nil {
                 drawing.panel.endEditing()
-                if isDrawing, !isWireframe, !isDrawingPaused {
+                if isDrawing, !isDrawingPaused {
                     drawing.panel.resumeDrawing()
                 }
             }
+            return
+        }
+        let hasWireframes = DrawingShapes.containsWireframe(drawn.shapes)
+        let note: NewNote?
+        if hasWireframes {
+            note = await wireframe.captureNote(of: drawn)
+        } else {
+            note = await drawing.note(of: drawn)
+        }
+        guard let note else {
+            drawing.panel.remove(drawn.ids)
             return
         }
         guard session?.id == sessionID else {
             drawing.panel.remove(note.drawingIDs)
             return
         }
-        guard isDrawing, !isWireframe, flowGeneration == generation else {
+        if hasWireframes, let replaces {
+            wireframe.shownNote = nil
+            keepWireframe(note, replacing: replaces)
+            return
+        }
+        guard isDrawing, flowGeneration == generation else {
             // Mode switched while taking the shapes: keep them as a note rather than dropping them.
-            add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: false)
-            saver.save()
+            if hasWireframes {
+                keepWireframe(note, replacing: nil)
+            } else {
+                add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: false)
+                drawing.panel.remove(note.drawingIDs)
+                saver.save()
+            }
             return
         }
         openComposer(note)
-        drawing.panel.editShapes(note.drawingIDs)
+        if !hasWireframes {
+            drawing.panel.editShapes(note.drawingIDs)
+        }
     }
 
-    /// Each change to Draw's shapes saves those with no comment yet, half a second after
-    /// changes stop, so that a crash keeps them: the next start has them as a draft note.
+    /// Each change to the canvas saves untaken shapes half a second after changes stop, so that a
+    /// crash keeps them as an unfinished note in the saved session.
     func drawChanged() {
-        guard isDrawing, !isWireframe else {
+        guard isDrawing else {
             return
         }
         let token = liveDrawToken
         drawSaveTime.start(0.5) { [weak self] in
             self?.drawing.panel.newShapes { [weak self] drawn in
-                guard let self, isDrawing, !isWireframe, liveDrawToken == token else {
+                guard let self, isDrawing, liveDrawToken == token else {
                     return
                 }
-                let id = liveDrawGroup?.id ?? UUID()
+                let id = liveDrawGroup?.id ?? wireframe.shownNote ?? UUID()
                 liveDrawGroup = drawn.map { drawn in
+                    if DrawingShapes.containsWireframe(drawn.shapes) {
+                        return wireframe.draftRecord(of: drawn, id: id)
+                    }
                     let center = CGPoint(x: drawn.bounds.midX, y: drawn.bounds.midY)
                     let screen = NSScreen.screens.first { $0.frame.flipped.contains(center) }?.frame.flipped ?? drawn.bounds
                     return SessionRecord.Note(
@@ -82,8 +115,7 @@ extension AnnotationController {
         }
     }
 
-    /// Esc in Draw: the shapes that no comment has taken yet leave the canvas, and the draft
-    /// that a crash would keep of them goes too.
+    /// Esc in Draw (with no wireframe components): discards untaken shapes and their crash draft.
     func discardDrawnShapes() {
         drawSaveTime.cancel()
         liveDrawGroup = nil
@@ -92,200 +124,113 @@ extension AnnotationController {
         saver.save()
     }
 
-    /// Draw ended with shapes that have no comment yet: they become an unfinished note, which
-    /// its comment in the preview finishes. Saved to disk at once. `taken`: the shapes, already
-    /// read from the canvas before the live group moved on.
-    func keepDrawingDraft(of taken: DrawingPanel.Drawing) async {
+    /// Draw ended with shapes or wireframe components that have no comment yet: saves them as a
+    /// note with their pictures.
+    func keepDrawingDraft(of taken: DrawingPanel.Drawing, replacing replaces: Draft.ID? = nil) async {
         let sessionID = session?.id
-        guard sessionID != nil, let note = await drawing.note(of: taken), session?.id == sessionID else {
+        guard sessionID != nil else {
+            drawing.panel.remove(taken.ids)
+            return
+        }
+        if DrawingShapes.containsWireframe(taken.shapes) {
+            let note = await wireframe.captureNote(of: taken)
+            guard session?.id == sessionID else {
+                drawing.panel.remove(note.drawingIDs)
+                return
+            }
+            keepWireframe(note, replacing: replaces)
+            return
+        }
+        guard let note = await drawing.note(of: taken), session?.id == sessionID else {
+            drawing.panel.remove(taken.ids)
             return
         }
         add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: false)
+        drawing.panel.remove(note.drawingIDs)
         saver.save()
     }
 
     /// Draw's canvas is on one screen. The pointer on another screen takes the canvas there, so
-    /// that a drag draws on it; shapes with no comment yet stay behind as an unfinished note.
-    /// A wireframe stays on the window it is on.
+    /// that a drag draws on it; shapes with no comment yet stay behind as a note. A wireframe
+    /// stays on the window it is on.
     func moveDrawToPointersScreen() {
         let pointer = NSEvent.mouseLocation
-        guard isDrawing, !isWireframe, pauses.isEmpty, commentBox.pending == nil, movingDraw == nil,
+        guard isDrawing, !drawing.panel.hasWireframes, pauses.isEmpty, commentBox.pending == nil, movingDraw == nil,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }),
               let from = drawing.panel.activeScreenFrame, from != screen.frame else {
             return
         }
         let sessionID = session?.id
-        // Clear live Draw recovery state synchronously before moving to the new screen.
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
         movingDraw = Task {
-            // The canvas moves at once; the note of the shapes left behind, whose pictures take
-            // time, is made after.
+            defer { movingDraw = nil }
             let left = drawing.panel.hasGroup ? await drawing.panel.takeNewShapes() : nil
-            if session?.id == sessionID, isDrawing, !isWireframe, pauses.isEmpty, commentBox.pending == nil {
+            if session?.id == sessionID, isDrawing, !drawing.panel.hasWireframes, pauses.isEmpty, commentBox.pending == nil {
                 drawing.start()
-                updateOverlayInput()
             }
-            if session?.id == sessionID, let left, !left.ids.isEmpty {
-                await keepDrawingDraft(of: left)
+            if let left, !left.ids.isEmpty {
+                if session?.id == sessionID {
+                    await keepDrawingDraft(of: left)
+                } else {
+                    drawing.panel.remove(left.ids)
+                }
             }
-            movingDraw = nil
         }
     }
 
-    /// The shape of the open comment changed: its link and the comment box go with it.
+    /// The shapes of the open comment changed: its data and what its label points to follow.
     func updateEditedDrawing() {
-        guard let ids = commentBox.pending?.drawingIDs, !ids.isEmpty else {
+        guard let pending = commentBox.pending, !pending.drawingIDs.isEmpty else {
             return
         }
-        hover = nil
+        let ids = pending.drawingIDs
         Task {
-            guard let edit = await drawing.edit(of: ids), var pending = commentBox.pending, pending.drawingIDs == ids, pending.take(edit) else {
+            guard let edit = await drawing.edit(of: ids),
+                  var current = commentBox.pending, current.drawingIDs == ids, current.take(edit) else {
                 return
             }
-            commentBox.follow(pending)
+            commentBox.pending = current
         }
     }
 
-    // MARK: - Wireframe
+    // MARK: - Wireframe notes
 
-    func showWireframe() {
-        wireframeActivation = UUID()
-        hover = nil
-        wireframe.start()
-        updateOverlayInput()
-        focusCanvas()
-    }
-
-    func setWireframeTool(_ tool: String) {
-        wireframe.setTool(tool)
-        updateOverlayInput()
-        focusCanvas()
-    }
-
-    /// Done: the components become one note, with no comment box, as each component has its
-    /// own comment; or they replace the note that they were shown from. Then the mode ends.
-    /// Nothing drawn: the mode only ends.
-    func takeWireframe() async {
-        let sessionID = session?.id
-        let activation = wireframeActivation
-        let replaces = wireframe.shownNote
-        wireframeSaveTime.cancel()
-        let taken = await wireframe.take(replacing: replaces)
-        guard session?.id == sessionID else {
-            if let taken {
-                drawing.panel.remove(taken.note.drawingIDs)
-            }
-            return
-        }
-        if let taken {
-            keepWireframe(taken.note, replacing: taken.replaces, isUnfinished: false)
-        }
-        if isWireframe, wireframeActivation == activation {
-            dispatch(.wireframeTaken)
-        }
-    }
-
-    /// The mode ends: the components that Done did not take stay as the wireframe's draft. The
-    /// canvas shows them until their pictures are made.
-    func keepWireframeAtEnd() {
-        let sessionID = session?.id
-        let id = wireframe.shownNote
-        let previous = keepingWireframe
-        let (stream, continuation) = AsyncStream.makeStream(of: NewNote?.self)
-        // Must execute synchronously before `wireframe.end()` queues `setWireframe(null)`.
-        wireframe.readDraft(taking: true) { note in
-            continuation.yield(note)
-            continuation.finish()
-        }
-        keepingWireframe = Task {
-            await previous?.value
-            var iterator = stream.makeAsyncIterator()
-            guard let note = await iterator.next() ?? nil else {
-                return
-            }
-            guard session?.id == sessionID else {
-                drawing.panel.remove(note.drawingIDs)
-                return
-            }
-            keepWireframe(note, replacing: id, isUnfinished: false)
-        }
-    }
-
-    /// Every change to the components saves the wireframe's draft half a second after changes
-    /// stop, so that a quit or a crash loses nothing.
-    func wireframeChanged() {
-        guard isWireframe, !wireframe.isTaking else {
-            return
-        }
-        let sessionID = session?.id
-        let activation = wireframeActivation
-        wireframeSaveTime.start(0.5) { [weak self] in
-            guard let self, self.session?.id == sessionID, isWireframe, !wireframe.isTaking, wireframeActivation == activation else {
-                return
-            }
-            let id = wireframe.shownNote
-            wireframe.readDraft { [weak self] note in
-                // Done, another note edit, or the mode's end came before the page's answer.
-                guard let self, self.session?.id == sessionID, isWireframe, !wireframe.isTaking, wireframeActivation == activation, wireframe.shownNote == id else {
-                    return
-                }
-                // Every component deleted: a draft goes; a sent or finished note waits for Done.
-                guard let note else {
-                    if let id, let index = drafts.firstIndex(where: { $0.id == id }), drafts[index].isUnfinished {
-                        drafts.remove(at: index)
-                        if wireframe.shownNote == id {
-                            wireframe.shownNote = nil
-                        }
-                        saver.save()
-                    }
-                    return
-                }
-                let kept = keepWireframe(note, replacing: id, isUnfinished: true)
-                // The next change updates the same draft, and Done replaces it.
-                if wireframe.shownNote == nil {
-                    wireframe.shownNote = kept
-                }
-            }
-        }
-    }
-
-    /// Keeps the components as a note: `id`'s, drawn again, or a new one. A note that comes
-    /// with no pictures keeps the ones it has, or has none until the mode's end makes them.
-    /// `isUnfinished`: a draft, which Done finishes. Saved to disk at once.
     @discardableResult
-    private func keepWireframe(_ note: NewNote, replacing id: Draft.ID?, isUnfinished: Bool) -> Draft.ID {
+    private func keepWireframe(_ note: NewNote, replacing id: Draft.ID?) -> Draft.ID {
         guard let id, let index = drafts.firstIndex(where: { $0.id == id }) else {
             var new = note
-            // Without this, the note takes pictures of its own, as a note of an element does.
             new.captures = note.captures ?? Captures(image: nil, contextImage: nil)
-            let kept = add(Pending(new, browser: browser, withContext: false), comment: "", isUnfinished: isUnfinished)
+            let kept = add(Pending(new, browser: browser, withContext: false), comment: "", isUnfinished: false)
+            drawing.panel.remove(note.drawingIDs)
             saver.save()
             return kept
         }
-        // The note keeps its id, and so the names of its saved pictures: the old ones go.
         if let session, note.captures != nil {
             saver.forgetImages(of: id, in: session.id)
         }
         drafts[index] = drafts[index].redrawn(as: note)
-        drafts[index].isUnfinished = isUnfinished
+        drafts[index].isUnfinished = false
         drawing.panel.remove(note.drawingIDs)
         saver.save()
         return id
     }
 
-    /// Shows a wireframe note's components again, to edit them: Done then replaces that note,
-    /// with new pictures, and keeps its comment.
+    /// Restores a wireframe note's shapes in Draw mode so editing replaces that note.
     func editWireframe(_ id: Draft.ID) {
-        guard !isWireframe, let draft = drafts.first(where: { $0.id == id }), let saved = WireframeMode.Saved(draft) else {
+        guard let draft = drafts.first(where: { $0.id == id }), let saved = WireframeMode.Saved(draft) else {
             return
         }
         dispatch(.closePreview)
-        dispatch(.startWireframe)
-        if isWireframe {
+        if !isDrawing {
+            dispatch(.startDrawing)
+        }
+        if isDrawing {
+            if wireframes.isOn {
+                setDrawingTool("wireframe")
+            }
             wireframe.show(saved, of: draft)
         }
     }
-
 }

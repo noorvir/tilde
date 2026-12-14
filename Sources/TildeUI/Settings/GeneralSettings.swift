@@ -105,7 +105,7 @@ private struct BetaSettings: View {
                 SettingsToggle("Remote machines", isOn: Binding { nodes.isEnabled } set: { nodes.setEnabled($0) })
             }
             SettingsDivider()
-            SettingsRow(title: "Wireframes", subtitle: "Sketch components over the screen and send them as one note") {
+            SettingsRow(title: "Wireframes", subtitle: "Sketch wireframe components in Draw mode") {
                 SettingsToggle("Wireframes", isOn: Binding { wireframes.isOn } set: { wireframes.set($0) })
             }
         }

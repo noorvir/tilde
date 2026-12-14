@@ -2,9 +2,9 @@
 import AppKit
 import Testing
 
-/// The look of wireframe components on the drawing canvas's page: each style's marks, the fill
-/// and the fade of Settings, the label tag, and the shapes that Tilde blurs the screen under.
-/// The page is the real one, in no window; each test has its own.
+/// The construction look of wireframe components on the drawing canvas's page: dashed edges and
+/// corner ticks, fill and fade, the label tag, kind colours, and the shapes that Tilde blurs the
+/// screen under.
 @MainActor
 @Suite(.tags(.webKit), .webKitRuns)
 struct WireframeLookTests {
@@ -13,10 +13,6 @@ struct WireframeLookTests {
     init() async throws {
         page = CanvasPage()
         try await page.load()
-    }
-
-    private func setLook(_ style: String, fill: Double = 0.06, fade: Double = 0.58) async throws {
-        try await page.draw("setWireframeLook({style: '\(style)', fill: \(fill), fade: \(fade)})")
     }
 
     /// Components as a note's report has them, from the top left of the page.
@@ -34,66 +30,37 @@ struct WireframeLookTests {
         page.messages.last { $0.hasPrefix("under:") }.map { String($0.dropFirst("under:".count)) }
     }
 
-    /// A style change redraws the components already drawn, at once, with the marks of the
-    /// style: Construction's dashes and ticks (the default), Technical's offset edge, Hatched's
-    /// lines, Blueprint's lines past the corners.
-    @Test func eachStyleRedrawsTheComponentsAtOnce() async throws {
-        try await page.draw("setWireframe({tool: 'card', icons: {}})")
-        try await page.drag(from: CGPoint(x: 200, y: 150), to: CGPoint(x: 440, y: 270))
-        let offsetEdge = ##"path[stroke="#1D5BD8"][stroke-width="3"]"##
-        let hatching = ##"[fill="url(#tilde-hatch-blue)"]"##
-        let dashes = ##"[stroke-dasharray="5 4"]"##
-        // The top and the bottom border, 7 pt longer at each end.
-        let pastTheCorners = ##"line[x1="193"][x2="447"]"##
-
-        // Construction, the default.
-        #expect(try await count(dashes) == 1)
-        #expect(try await count(##"path[stroke-width="1.5"]"##) == 4)
-        #expect(try await count(offsetEdge) == 0)
-
-        try await setLook("technical")
-        #expect(try await count(offsetEdge) == 1)
-        #expect(try await count(##"rect[fill="none"][stroke-width="2"]"##) == 1)
-        #expect(try await count(dashes) == 0)
-
-        try await setLook("hatched")
-        #expect(try await count(hatching) == 1)
-        #expect(try await count(offsetEdge) == 0)
-
-        try await setLook("blueprint")
-        #expect(try await count(pastTheCorners) == 2)
-        #expect(try await count(hatching) == 0)
-
-        try await setLook("construction")
-        #expect(try await count(dashes) == 1)
-        #expect(try await count(pastTheCorners) == 0)
+    /// The texts of the look, joined with commas.
+    private func texts() async throws -> String? {
+        try await page.run("[...document.querySelectorAll('#tilde-look text')].map((text) => text.textContent).join()") as? String
     }
 
-    /// Fill sets the opacity of the colour in each component, and of a button's inside; Fade
-    /// sets the white over the screen under each one.
-    @Test func fillAndFadeSetTheColourAndTheWhite() async throws {
+    /// Wireframe components render in the default construction style: dashed borders and corner ticks.
+    @Test func componentsRenderInConstructionStyle() async throws {
+        try await page.draw("setTool('wireframe', 'card')")
+        try await page.drag(from: CGPoint(x: 200, y: 150), to: CGPoint(x: 440, y: 270))
+        #expect(try await count(##"[stroke-dasharray="5 4"]"##) == 1)
+        #expect(try await count(##"path[stroke-width="1.5"]"##) == 4)
+    }
+
+    /// Default fill (0.06) and fade (0.58) apply to each component.
+    @Test func defaultFillAndFadeApplyToEachComponent() async throws {
         try await restore("[{type: 'card', rect: [100, 100, 200, 80]}, {type: 'button', rect: [400, 100, 100, 40]}]")
         #expect(try await count(##"rect[fill="#2F7BF6"][fill-opacity="0.06"]"##) == 1)
         #expect(try await count(##"rect[fill="#E0660F"][fill-opacity="0.06"]"##) == 1)
         #expect(try await count(##"rect[fill="#FFFFFF"][fill-opacity="0.58"]"##) == 2)
-
-        try await setLook("technical", fill: 0.4, fade: 0)
-        #expect(try await count(##"rect[fill="#2F7BF6"][fill-opacity="0.4"]"##) == 1)
-        #expect(try await count(##"rect[fill="#E0660F"][fill-opacity="0.4"]"##) == 1)
-        #expect(try await count(##"rect[fill="#E0660F"][fill-opacity="1"]"##) == 1)
-        #expect(try await count(##"rect[fill="#FFFFFF"][fill-opacity="0"]"##) == 2)
     }
 
     /// The page tells Tilde the shapes to blur the screen under: each component with a fill,
     /// where it is now. An outline has no fill; a circle is an ellipse.
     @Test func theBlurFollowsTheComponentsWithAFill() async throws {
-        try await page.draw("setWireframe({tool: 'card', icons: {}})")
+        try await page.draw("setTool('wireframe', 'card')")
         try await restore("[{type: 'card', rect: [10, 10, 100, 50]}, {type: 'rectangle', rect: [200, 10, 100, 50], filled: false}, {type: 'ellipse', rect: [400, 10, 60, 60], filled: true}]")
         #expect(try under() == "[[10,10,100,50,0],[400,10,60,60,1]]")
         // An outline has no white under it either.
         #expect(try await count(##"rect[fill="#FFFFFF"]"##) == 1)
 
-        try await page.draw("setWireframe({tool: '', icons: {}})")
+        try await page.draw("setNoTool()")
         try await page.drag(from: CGPoint(x: 60, y: 35), to: CGPoint(x: 60, y: 135))
         #expect(try under() == "[[10,110,100,50,0],[400,10,60,60,1]]")
 
@@ -104,9 +71,9 @@ struct WireframeLookTests {
     /// The label is a tag on the component's top left edge, or inside it at the top of the
     /// screen; a click on the tag types it in place, on the tag.
     @Test func theLabelIsATagAtTheTopLeft() async throws {
-        try await page.draw("setWireframe({tool: 'card', icons: {}})")
+        try await page.draw("setTool('wireframe', 'card')")
         try await restore("[{type: 'card', rect: [200, 150, 240, 120], label: 'Plan'}, {type: 'list', rect: [500, 5, 100, 200], label: 'Tags'}]")
-        #expect(try await page.run("[...document.querySelectorAll('#tilde-look text')].map((text) => text.textContent).join()") as? String == "Plan,Tags")
+        #expect(try await texts() == "Plan,Tags")
         #expect(try await count(##"rect[x="200"][y="133"][width="38"][height="15"]"##) == 1)
         #expect(try await count(##"rect[x="500"][y="7"]"##) == 1)
 
@@ -119,13 +86,13 @@ struct WireframeLookTests {
 
     /// While a component is drawn, it shows in the look of its tool, as it will be.
     @Test func theComponentBeingDrawnShowsAsItWillBe() async throws {
-        try await page.draw("setWireframe({tool: 'list', icons: {}})")
+        try await page.draw("setTool('wireframe', 'list')")
         try await page.run("fire('pointermove', 200, 150); window.pressed = fire('pointerdown', 200, 150); fire('pointermove', 300, 270, {isPressed: true, target: window.pressed}); 0")
         try await page.settle()
         // The lines between its rows, and no content.
         #expect(try await count(##"line[stroke="#0E9384"]"##) >= 2)
         #expect(try await count(##"rect[height="6"]"##) == 0)
-        // Construction's dashed border, the default.
+        // Construction's dashed border.
         #expect(try await count(##"rect[fill="none"][stroke-dasharray="5 4"]"##) == 1)
 
         try await page.run("fire('pointerup', 300, 270, {target: window.pressed}); 0")
@@ -159,7 +126,7 @@ struct WireframeLookTests {
     /// Every component has a tag, also with no label: then it says "Add label" in faded text.
     /// The pointer over the component or its tag only darkens it: its size stays.
     @Test func anEmptyTagSaysAddLabelAndKeepsItsSize() async throws {
-        try await page.draw("setWireframe({tool: 'card', icons: {}})")
+        try await page.draw("setTool('wireframe', 'card')")
         try await restore("[{type: 'card', rect: [200, 150, 240, 120]}]")
         let emptyTag = ##"rect[x="200"][y="133"][width="73"][height="15"][fill="#2F7BF6"]"##
         #expect(try await count(emptyTag) == 1)
@@ -177,7 +144,7 @@ struct WireframeLookTests {
 
     /// Done takes the components for the agent's pictures: an empty tag goes, a label stays.
     @Test func doneLeavesNoEmptyTagInThePictures() async throws {
-        try await page.draw("setWireframe({tool: 'card', icons: {}})")
+        try await page.draw("setTool('wireframe', 'card')")
         try await restore("[{type: 'card', rect: [200, 150, 240, 120]}, {type: 'card', rect: [600, 150, 240, 120], label: 'Plan'}]")
         #expect(try await count(##"rect[height="15"]"##) == 2)
 
@@ -189,7 +156,7 @@ struct WireframeLookTests {
     /// A click on a tag types the label in place, on the tag, which grows with the text. Return
     /// or a click elsewhere keeps it; Esc keeps the label as it was.
     @Test func aClickOnTheTagEditsTheLabel() async throws {
-        try await page.draw("setWireframe({tool: 'card', icons: {}})")
+        try await page.draw("setTool('wireframe', 'card')")
         try await restore("[{type: 'card', rect: [200, 150, 240, 120]}]")
         try await page.click(CGPoint(x: 210, y: 140))
         #expect(try await page.shows("#tilde-label"))
@@ -213,27 +180,20 @@ struct WireframeLookTests {
         #expect(try await texts() == "Plans")
     }
 
-    /// The texts of the look, joined with commas.
-    private func texts() async throws -> String? {
-        try await page.run("[...document.querySelectorAll('#tilde-look text')].map((text) => text.textContent).join()") as? String
-    }
-
-    /// Wireframe mode draws with no colour of Excalidraw's own; Draw, after it, draws in its
-    /// colour again.
-    @Test func drawKeepsItsColourAfterWireframeMode() async throws {
+    /// The Wireframe tool draws with no colour of Excalidraw's own; Draw tools after it draw in
+    /// Draw's colour again.
+    @Test func drawKeepsItsColourAfterWireframeTool() async throws {
         try await page.draw("setColor('#FF3B30')")
-        try await page.draw("setWireframe({tool: 'card', icons: {}})")
-        try await page.draw("setWireframe(null)")
+        try await page.draw("setTool('wireframe', 'card')")
         try await page.draw("setTool('arrow')")
         try await page.drag(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
         let shapes = try await page.rawShapes()
         #expect(shapes.map { $0["color"]?.stringValue } == ["#FF3B30"])
     }
 
-    /// By kind, each group of kinds has its colour on its border, lines, fill, hatching and tag,
-    /// and the label field: blue for a card, teal for a table and a list, orange for a button
-    /// and a dropdown. One colour draws them all in blue, at once.
-    @Test func coloursFollowTheKindOrAreAllBlue() async throws {
+    /// Each group of kinds has its colour on its border, lines, fill, tag, and the label field:
+    /// blue for a card, teal for a table and a list, orange for a button and a dropdown.
+    @Test func coloursFollowTheKind() async throws {
         let all = "borders: ['top', 'right', 'bottom', 'left']"
         try await restore(
             "[{type: 'card', rect: [10, 30, 100, 60], \(all)}, {type: 'table', rect: [150, 30, 100, 60], \(all)}, {type: 'list', rect: [300, 30, 100, 60], \(all)}, "
@@ -252,25 +212,14 @@ struct WireframeLookTests {
         #expect(try await tags("#E0660F") == 2)
         #expect(try await count(##"line[stroke="#0E9384"]"##) >= 4)
 
-        try await setLook("hatched")
-        #expect(try await count(##"[fill="url(#tilde-hatch-teal)"]"##) == 2)
-        #expect(try await count(##"[fill="url(#tilde-hatch-orange)"]"##) == 2)
-
-        try await page.draw("setWireframeLook({style: 'construction', fill: 0.06, fade: 0.58, colours: 'oneColour'})")
-        #expect(try await borders("#2F7BF6") == 5)
-        #expect(try await borders("#0E9384") == 0)
-        #expect(try await borders("#E0660F") == 0)
-        #expect(try await tags("#2F7BF6") == 5)
-
-        try await page.draw("setWireframeLook({style: 'construction', fill: 0.06, fade: 0.58, colours: 'byKind'})")
-        try await page.draw("setWireframe({tool: 'card', icons: {}})")
+        try await page.draw("setTool('wireframe', 'card')")
         try await page.click(CGPoint(x: 470, y: 22))
         #expect(try await page.shows("#tilde-label"))
         #expect(try await page.run("getComputedStyle(document.getElementById('tilde-label')).backgroundColor") as? String == "rgb(224, 102, 15)")
     }
 
-    /// A part inside another component has a white gap round its border, in both colours; one on
-    /// its own has none, and a part moved out of the other loses its gap.
+    /// A part inside another component has a white gap round its border; one on its own has none,
+    /// and a part moved out of the other loses its gap.
     @Test func aPartHasAWhiteGapRoundItsBorder() async throws {
         let all = "borders: ['top', 'right', 'bottom', 'left']"
         try await restore("[{type: 'section', rect: [100, 100, 400, 300], \(all)}, {type: 'button', rect: [150, 150, 100, 40], \(all)}]")
@@ -279,62 +228,9 @@ struct WireframeLookTests {
         // Just outside the button's border, which is 1.4 wide.
         #expect(try await page.run("document.querySelector('#tilde-look rect[stroke=\"#FFFFFF\"]').getAttribute('x')") as? String == "148.05")
 
-        try await page.draw("setWireframeLook({style: 'construction', fill: 0.06, fade: 0.58, colours: 'oneColour'})")
-        #expect(try await count("rect" + gap) == 1)
-
-        try await page.draw("setWireframe({tool: '', icons: {}})")
+        try await page.draw("setNoTool()")
         try await page.drag(from: CGPoint(x: 200, y: 175), to: CGPoint(x: 650, y: 175))
         try await page.settle()
         #expect(try await count(gap) == 0)
-    }
-
-    /// The look is the default until Settings change it; a value out of its range is kept to it.
-    @Test func theSavedLookStaysInItsRanges() throws {
-        let defaults = MemoryDefaults()
-        #expect(WireframeLook.saved(in: defaults) == WireframeLook())
-
-        defaults.set("hatched", forKey: WireframeLook.Key.style)
-        defaults.set(0.9, forKey: WireframeLook.Key.fill)
-        defaults.set(-1.0, forKey: WireframeLook.Key.blur)
-        defaults.set(0.5, forKey: WireframeLook.Key.fade)
-        defaults.set("oneColour", forKey: WireframeLook.Key.colours)
-        #expect(WireframeLook.saved(in: defaults) == WireframeLook(style: .hatched, fill: 0.6, blur: 0, fade: 0.5, colours: .oneColour))
-        #expect(WireframeLook.saved(in: defaults).pageJSON.contains(#""colours":"oneColour""#))
-    }
-
-    @Test func resetPutsTheColoursAndStrengthsBackAndKeepsTheStyle() throws {
-        let defaults = MemoryDefaults()
-        defaults.set("hatched", forKey: WireframeLook.Key.style)
-        defaults.set(0.4, forKey: WireframeLook.Key.fill)
-        defaults.set(6.5, forKey: WireframeLook.Key.blur)
-        defaults.set(0.3, forKey: WireframeLook.Key.fade)
-        defaults.set("oneColour", forKey: WireframeLook.Key.colours)
-
-        WireframeLook.resetColoursAndStrengths(in: defaults)
-        #expect(WireframeLook.saved(in: defaults) == WireframeLook(style: .hatched))
-
-        WireframeLook.resetColoursAndStrengths(in: defaults)
-        #expect(WireframeLook.saved(in: defaults) == WireframeLook(style: .hatched))
-    }
-}
-
-/// The pictures of the Appearance page: the canvas's own page draws a tile for each style, and
-/// draws nothing again for the same look.
-@MainActor
-@Suite(.tags(.webKit), .webKitRuns)
-struct WireframePreviewsTests {
-    @Test func eachStyleIsDrawnOnceForALook() async throws {
-        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Sources/TildeUI/DrawingWeb")
-        let previews = WireframePreviews(html: { DrawingCanvas.page(in: folder) })
-        let look = WireframeLook(style: .hatched, fill: 0.3, blur: 2, fade: 0.5)
-        try await previews.draw(look)
-        #expect(Set(previews.tiles.keys) == Set(WireframeLook.Style.allCases))
-        #expect(previews.tiles.values.allSatisfy { $0.size == WireframePreviews.tileSize })
-
-        let tiles = previews.tiles
-        previews.show(look)
-        #expect(previews.tiles == tiles)
-        #expect(!previews.isDrawing)
-        previews.stop()
     }
 }

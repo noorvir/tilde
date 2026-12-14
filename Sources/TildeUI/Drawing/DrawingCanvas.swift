@@ -28,11 +28,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             passThrough.update()
         }
     }
-    var wireframe = "null" {
-        didSet {
-            run("setWireframe(\(wireframe))")
-        }
-    }
+    /// Wireframe kind-menu icons sent once when the page readies.
+    var wireframeIconsJSON = "{}"
     /// A wireframe note's components to show again once the page is ready.
     var restoredWireframe: String? {
         didSet {
@@ -40,11 +37,6 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
                 run("restoreWireframe(\(restoredWireframe))")
                 self.restoredWireframe = nil
             }
-        }
-    }
-    var look = WireframeLook() {
-        didSet {
-            applyLook()
         }
     }
 
@@ -68,10 +60,18 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         }
     }
 
-    /// Draw has shapes that no comment has taken yet.
+    /// Draw has shapes or wireframe components that no comment has taken yet.
     private(set) var hasGroup = false {
         didSet {
             if hasGroup != oldValue {
+                owner?.onGroupChanged()
+            }
+        }
+    }
+    /// Draw currently has untaken wireframe components on screen.
+    private(set) var hasWireframes = false {
+        didSet {
+            if hasWireframes != oldValue {
                 owner?.onGroupChanged()
             }
         }
@@ -147,6 +147,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         panel?.orderOut(nil)
         passThrough.isActive = false
         hasGroup = false
+        hasWireframes = false
         run("clear()")
         underBlur?.forget()
     }
@@ -164,6 +165,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         pageState = .unloaded
         openedAt = nil
         hasGroup = false
+        hasWireframes = false
     }
 
     func setTool(_ tool: String) {
@@ -199,6 +201,21 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         }
     }
 
+    func takeNewShapes(_ done: @escaping (DrawingPanel.Drawing?) -> Void) {
+        guard let webView else {
+            done(nil)
+            return
+        }
+        let origin = frame.flipped.origin
+        webView.evaluateJavaScript("window.tildeDraw ? window.tildeDraw.takeNewShapes() : \"\"") { result, _ in
+            guard let drawing = Self.drawing(from: result, origin: origin), !drawing.shapes.isEmpty else {
+                done(nil)
+                return
+            }
+            done(drawing)
+        }
+    }
+
     func takeNewShapes() async -> DrawingPanel.Drawing? {
         guard let webView else {
             return nil
@@ -218,7 +235,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     }
 
     private enum CanvasEvent {
-        case ready, escape, group(Bool), edited, canvasChanged, addComment, clickAway, typing(Bool), noTool(Bool)
+        case ready, escape, group(Bool), wireframes(Bool), edited, canvasChanged, addComment, clickAway, typing(Bool), noTool(Bool)
         case pointer(CGPoint), under(Substring), error(String)
 
         init?(_ text: String) {
@@ -227,6 +244,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             case "escape": self = .escape
             case "group": self = .group(true)
             case "noGroup": self = .group(false)
+            case "hasWireframes": self = .wireframes(true)
+            case "noWireframes": self = .wireframes(false)
             case "edited": self = .edited
             case "canvasChanged": self = .canvasChanged
             case "addComment": self = .addComment
@@ -258,12 +277,11 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             pageState = .ready
             let took = openedAt.map { Date().timeIntervalSince($0) } ?? 0
             log.notice("drawing canvas ready after \(Int(took * 1000), privacy: .public) ms")
+            run("setWireframeIcons(\(wireframeIconsJSON))")
             setTool(pendingTool)
             if let pendingColor {
                 setColor(pendingColor)
             }
-            run("setWireframe(\(wireframe))")
-            applyLook()
             if let restoredWireframe {
                 run("restoreWireframe(\(restoredWireframe))")
                 self.restoredWireframe = nil
@@ -272,6 +290,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             owner?.onEscape()
         case .group(let hasGroup):
             self.hasGroup = hasGroup
+        case .wireframes(let hasWireframes):
+            self.hasWireframes = hasWireframes
         case .edited:
             owner?.onEdited()
         case .canvasChanged:
@@ -312,16 +332,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         return (try? await webView.evaluateJavaScript(call) as? Bool) ?? true
     }
 
-    // MARK: - The look and the blur under the components
-
-    /// A new radius blurs the same picture again; a blur that was off needs a picture.
-    private func applyLook() {
-        run("setWireframeLook(\(look.pageJSON))")
-        underBlur?.radius = look.blur
-        if underBlur?.picture == nil {
-            captureUnder()
-        }
-    }
+    // MARK: - Blur under wireframe components
 
     /// The page's components moved, came or went: the blur follows their shapes. The first
     /// ones take a picture of the screen under the canvas.
@@ -342,13 +353,13 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     /// A new picture of the screen under the canvas, when the blur shows: one capture, without
     /// Tilde's windows, which the shapes then only mask.
     private func captureUnder() {
-        guard let underBlur, look.blur > 0, !underBlur.shapes.isEmpty, panel?.isVisible == true else {
+        guard let underBlur, WireframeLook.blur > 0, !underBlur.shapes.isEmpty, panel?.isVisible == true else {
             return
         }
         underCapture?.cancel()
         let keeps = owner?.underKeeps() ?? []
         let size = underBlur.bounds.size
-        let radius = look.blur
+        let radius = WireframeLook.blur
         underCapture = Task { [weak self, frame] in
             let capture = await ScreenCapture.image(of: frame.flipped, keeping: keeps, scaleOverride: 1)
             guard !Task.isCancelled, let capture else {
@@ -433,7 +444,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         // The blurred screen under the components, under the page.
         let blur = UnderBlurView(frame: panel.contentLayoutRect)
         blur.autoresizingMask = [.width, .height]
-        blur.radius = look.blur
+        blur.radius = WireframeLook.blur
         let content = NSView(frame: panel.contentLayoutRect)
         content.addSubview(blur)
         content.addSubview(web)

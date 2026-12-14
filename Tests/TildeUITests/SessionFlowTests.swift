@@ -34,11 +34,9 @@ struct SessionFlowTests {
                 }
             }
         }
-        for canvas in [SessionFlow.Canvas.draw, .wireframe] {
-            opens.append(Open(canvas: canvas))
-            opens.append(Open(pauses: [.user], canvas: canvas))
-            opens.append(inactive(Open(pauses: [.user], canvas: canvas), resumes: true))
-        }
+        opens.append(Open(isDrawing: true))
+        opens.append(Open(pauses: [.user], isDrawing: true))
+        opens.append(inactive(Open(pauses: [.user], isDrawing: true), resumes: true))
         // Inactive: after the start shortcut or the pause command, and after Esc and then the
         // start shortcut, which resumes no mode.
         opens.append(inactive(Open(pauses: [.user]), resumes: true))
@@ -82,7 +80,7 @@ struct SessionFlowTests {
         case .cancelSession: return state.facts.notes > 0 || open.holdsClip
         case .restore: return true
         case .deleteNote: return state.facts.notes > 0 && open.panel == .preview
-        case .discardShapes: return open.canvas == .draw && state.facts.shapes > 1
+        case .discardShapes: return open.isDrawing && state.facts.shapes > 1 && !state.facts.hasWireframes
         }
     }
 
@@ -90,7 +88,7 @@ struct SessionFlowTests {
         .begin, .ended, .escape, .togglePause, .toggleAnnotating, .resume, .startShortcut,
         .requestClearAll, .requestCancel, .requestDeleteNote, .confirm, .dismissConfirmation, .restore, .openBrowser, .deleteNote, .editNote, .holdBegan, .holdEnded, .otherAppInFront,
         .scopeAppInFront, .keyboardLeft, .activate, .openComment, .clickAway, .submitComment, .openPreview, .closePreview, .toggleList,
-        .startDrawing, .finishDrawing, .undoDrawing, .redoDrawing, .shapeFinished, .startWireframe, .wireframeTaken,
+        .startDrawing, .finishDrawing, .undoDrawing, .redoDrawing, .shapeFinished,
         .toggleRecordingMode, .record, .stop,
         .clipStarted(3), .clipStarted(2), .clipStartFailed(3), .clipStartFailed(2), .clipFinished(3), .clipFinished(2),
         .clipFailed(3), .clipFailed(2), .captureStopped, .windowClosed, .pickSource, .openPicker, .choose,
@@ -155,7 +153,7 @@ struct SessionFlowTests {
     /// resume and pause again.
     @Test func aPressOnTheInactiveHUDActivatesBeforeItsButtonActs() {
         var open = Self.inactive(Open(pauses: [.user]), resumes: true)
-        open.canvas = nil
+        open.isDrawing = false
         var flow = SessionFlow(mode: .open(open))
         #expect(flow.handle(.activate, SessionFlow.Facts()) == [.comeForward])
         #expect(flow.session?.isInactive == false && flow.session?.pauses == [.user])
@@ -295,7 +293,7 @@ struct SessionFlowTests {
                 return
             }
             switch event {
-            case .escape, .pickSource, .openPicker, .choose, .toggleRecordingMode, .toggleAnnotating, .startDrawing, .startWireframe, .holdEnded,
+            case .escape, .pickSource, .openPicker, .choose, .toggleRecordingMode, .toggleAnnotating, .startDrawing, .holdEnded,
                  .otherAppInFront, .scopeAppInFront, .ended:
                 return
             case .clipStarted, .clipFinished:

@@ -23,12 +23,12 @@ public struct SessionFlow: Equatable, Sendable {
         /// The comment being written has text, and is on a drawing.
         public var commentHasText = false
         public var commentIsOnDrawing = false
-        /// The wireframes beta is on: see `WireframeSwitch`.
-        public var wireframesOn = true
-        /// Draw or Wireframe has no tool chosen.
+        /// Draw has no tool chosen.
         public var toolIsDown = false
-        /// How many shapes Draw has that ↩ has not finished yet.
+        /// How many Draw shapes have not been finished by ↩ yet.
         public var shapes = 0
+        /// The canvas currently holds wireframe components (Esc puts the tool down rather than discarding them).
+        public var hasWireframes = false
         /// A window of Tilde has the keyboard. False while the session is active only after a
         /// click in another app: the start shortcut then brings Tilde forward.
         public var hasKeyboard = true
@@ -38,13 +38,13 @@ public struct SessionFlow: Equatable, Sendable {
 
         public init(
             notes: Int = 0, commentHasText: Bool = false, commentIsOnDrawing: Bool = false,
-            wireframesOn: Bool = true, toolIsDown: Bool = false
+            toolIsDown: Bool = false, hasWireframes: Bool = false
         ) {
             self.notes = notes
             self.commentHasText = commentHasText
             self.commentIsOnDrawing = commentIsOnDrawing
-            self.wireframesOn = wireframesOn
             self.toolIsDown = toolIsDown
+            self.hasWireframes = hasWireframes
         }
     }
 
@@ -64,8 +64,8 @@ public struct SessionFlow: Equatable, Sendable {
         /// Why annotating is paused; empty while annotating. Kept through recording mode and
         /// choosing a window, so the session comes back to the same pause.
         public var pauses: Set<PauseReason> = []
-        /// The drawing canvas, only while annotating: Draw mode or Wireframe mode.
-        public var canvas: Canvas?
+        /// The drawing canvas is open (Draw mode, including wireframe components).
+        public var isDrawing = false
         public var panel: Panel?
         public var question: Question?
         /// The pause gave the keyboard to the app in front, so the start shortcut resumes it.
@@ -80,19 +80,14 @@ public struct SessionFlow: Equatable, Sendable {
         public var isInactive = false
 
         public init(
-            activity: Activity = .annotating, pauses: Set<PauseReason> = [], canvas: Canvas? = nil, panel: Panel? = nil,
+            activity: Activity = .annotating, pauses: Set<PauseReason> = [], isDrawing: Bool = false, panel: Panel? = nil,
             question: Question? = nil
         ) {
             self.activity = activity
             self.pauses = pauses
-            self.canvas = canvas
+            self.isDrawing = isDrawing
             self.panel = panel
             self.question = question
-        }
-
-        /// Draw mode or Wireframe mode: the canvas is open.
-        public var isDrawing: Bool {
-            canvas != nil
         }
 
         /// A clip that a cancel would lose: recording, paused or being saved.
@@ -126,18 +121,10 @@ public struct SessionFlow: Equatable, Sendable {
         case picking(isPickerOpen: Bool)
     }
 
-    /// What the drawing canvas is open for.
-    public enum Canvas: String, Codable, Sendable {
-        /// Draw mode: each shape gets a comment and becomes a note.
-        case draw
-        /// Wireframe mode: components, which Done sends together as one note.
-        case wireframe
-    }
-
     /// The mode a new session starts in: the one that was on last. Recording mode needs a
     /// source, so it counts as no mode.
     public enum StartMode: String, Sendable {
-        case annotating, draw, wireframe
+        case annotating, draw
         case noMode = "none"
 
         /// The mode to start in: the saved one, and no mode until one is saved, so a first
@@ -145,7 +132,8 @@ public struct SessionFlow: Equatable, Sendable {
         /// session in Tilde's browser starts with no mode, so the user can type an address
         /// and browse first.
         public init(saved: String?, inBrowser: Bool) {
-            let last = saved.flatMap(StartMode.init(rawValue:)) ?? .noMode
+            let normalized = saved == "wireframe" ? "draw" : saved
+            let last = normalized.flatMap(StartMode.init(rawValue:)) ?? .noMode
             self = inBrowser ? .noMode : last
         }
 
@@ -154,7 +142,6 @@ public struct SessionFlow: Equatable, Sendable {
             switch self {
             case .annotating: .toggleAnnotating
             case .draw: .startDrawing
-            case .wireframe: .startWireframe
             case .noMode: nil
             }
         }
@@ -182,7 +169,7 @@ public struct SessionFlow: Equatable, Sendable {
 
     /// A mode that recording mode leaves for from the HUD's buttons and their keys.
     public enum OtherMode: String, Sendable {
-        case annotating, draw, wireframe
+        case annotating, draw
     }
 
     public enum PauseReason: String, Codable, Hashable, Comparable, Sendable {
@@ -241,10 +228,8 @@ public struct SessionFlow: Equatable, Sendable {
         /// so that the button under the press then acts as on an active HUD.
         case activate
         case openComment, clickAway, submitComment, openPreview, closePreview, toggleList
-        /// `finishDrawing` is Done, in Draw mode and in Wireframe mode.
+        /// `finishDrawing` is Done in Draw mode.
         case startDrawing, finishDrawing, undoDrawing, redoDrawing, shapeFinished
-        /// Wireframe mode on, also from Draw mode; and Done has taken its components for their note.
-        case startWireframe, wireframeTaken
         case toggleRecordingMode, record, stop
         case clipStarted(Int), clipStartFailed(Int), clipFinished(Int), clipFailed(Int)
         /// The recorded window, screen or phone stopped sending frames.
@@ -263,9 +248,8 @@ public struct SessionFlow: Equatable, Sendable {
     public enum Effect: String, Codable, Sendable {
         case applyPause, closeComposer, saveComment, showComment, showPreview, closePreview, toggleList
         case showCanvas, keepDrawing, undoShape, redoShape, openShapeComment
-        /// Wireframe mode on the canvas, and off it; Done's note of its components. No tool
-        /// draws, in Draw mode and in Wireframe mode.
-        case showWireframe, endWireframe, takeWireframe, putToolDown
+        /// No tool draws in Draw mode.
+        case putToolDown
         /// Draw's shapes that ↩ has not finished leave the canvas.
         case discardShapes
         case keepKeyboard, giveKeyboardBack, takeKeyboard
@@ -322,10 +306,6 @@ public struct SessionFlow: Equatable, Sendable {
         return open.activity == .annotating && open.pauses.isEmpty && !open.isDrawing
     }
 
-    public var isWireframe: Bool {
-        session?.canvas == .wireframe
-    }
-
     /// The mode on screen, which the next session starts in; nil while there is none to keep:
     /// no session, a report being made, choosing a source, or a pause by the hold key or
     /// another app.
@@ -333,10 +313,8 @@ public struct SessionFlow: Equatable, Sendable {
         guard case .open(let open) = mode else {
             return nil
         }
-        switch open.canvas {
-        case .wireframe: return .wireframe
-        case .draw: return .draw
-        case nil: break
+        if open.isDrawing {
+            return .draw
         }
         switch open.activity {
         case .recording:
@@ -403,7 +381,7 @@ public struct SessionFlow: Equatable, Sendable {
         }
         switch open.activity {
         case .recording(.starting), .recording(.finishing): return false
-        default: return facts.notes > 0 || facts.shapes > 0 || holdsClip || open.panel == .comment
+        default: return facts.notes > 0 || facts.shapes > 0 || facts.hasWireframes || holdsClip || open.panel == .comment
         }
     }
 
@@ -565,7 +543,7 @@ public struct SessionFlow: Equatable, Sendable {
             // Choosing ends with no change, and the toggle goes back to annotating.
             open.activity = back
             return [.stopPicking] + handleOpen(.toggleRecordingMode, &open)
-        case .toggleAnnotating, .startDrawing, .startWireframe:
+        case .toggleAnnotating, .startDrawing:
             // Choosing ends with no change, and recording mode leaves for that mode.
             var ready = open
             ready.activity = back
@@ -682,9 +660,9 @@ public struct SessionFlow: Equatable, Sendable {
             return dismiss(&open)
 
         case .holdBegan:
-            // Not while typing a comment, where these keys are for the text, nor in wireframe
-            // mode, where ⌥ and a drag copies a component.
-            guard open.activity == .annotating, open.panel == nil, open.pauses.isEmpty, open.canvas != .wireframe else {
+            // Not while typing a comment, where these keys are for the text, nor while wireframe
+            // components are on screen, where ⌥ and a drag copies a component.
+            guard open.activity == .annotating, open.panel == nil, open.pauses.isEmpty, !(open.isDrawing && facts.hasWireframes) else {
                 return []
             }
             open.pauses.insert(.hold)
@@ -757,37 +735,13 @@ public struct SessionFlow: Equatable, Sendable {
             if case .recording = open.activity {
                 return leaveRecording(for: .draw, &open)
             }
-            guard open.activity == .annotating, open.canvas != .draw else {
+            guard open.activity == .annotating, !open.isDrawing else {
                 return []
             }
-            // Wireframe's components stay as its draft, as when Annotate ends the mode.
-            if open.canvas == .wireframe {
-                open.canvas = .draw
-                open.pauses.remove(.user)
-                return [.endWireframe, .applyPause, .showCanvas]
-            }
-            return openCanvas(.draw, &open)
-
-        case .startWireframe:
-            guard facts.wireframesOn else {
-                return []
-            }
-            if case .recording = open.activity {
-                return leaveRecording(for: .wireframe, &open)
-            }
-            guard open.activity == .annotating, open.canvas != .wireframe else {
-                return []
-            }
-            // Draw's canvas goes to wireframe mode as it is.
-            if open.canvas == .draw {
-                open.canvas = .wireframe
-                return [.showWireframe]
-            }
-            return openWireframe(&open)
+            return openCanvas(&open)
 
         case .shapeFinished:
-            // A wireframe's components get no comment each.
-            return open.canvas == .draw && open.panel != .comment ? [.openShapeComment] : []
+            return open.isDrawing && open.panel != .comment ? [.openShapeComment] : []
 
         case .undoDrawing:
             return open.isDrawing ? [.undoShape] : []
@@ -796,11 +750,7 @@ public struct SessionFlow: Equatable, Sendable {
             return open.isDrawing ? [.redoShape] : []
 
         case .finishDrawing:
-            // A wireframe becomes a note first; `wireframeTaken` then ends the mode.
-            return open.canvas == .wireframe ? [.takeWireframe] : leaveDrawing(&open)
-
-        case .wireframeTaken:
-            return open.canvas == .wireframe ? leaveDrawing(&open) : []
+            return leaveDrawing(&open)
 
         case .toggleRecordingMode:
             if case .recording = open.activity {
@@ -905,7 +855,7 @@ public struct SessionFlow: Equatable, Sendable {
             guard open.pauses.isEmpty else {
                 return []
             }
-            if open.canvas == .draw, facts.shapes > 0 {
+            if !facts.hasWireframes, facts.shapes > 0 {
                 guard facts.shapes > 1 else {
                     return [.discardShapes]
                 }
@@ -915,7 +865,7 @@ public struct SessionFlow: Equatable, Sendable {
             guard facts.toolIsDown else {
                 return [.putToolDown]
             }
-            return open.canvas == .wireframe ? [.takeWireframe] : leaveDrawing(&open)
+            return leaveDrawing(&open)
         }
         if case .recording = open.activity {
             return leaveRecording(&open)
@@ -1034,24 +984,18 @@ public struct SessionFlow: Equatable, Sendable {
         return [.applyPause, .takeKeyboard]
     }
 
-    /// Draw and Wireframe are modes of their own: the canvas opens from annotation mode and
-    /// from no mode.
-    private func openCanvas(_ canvas: Canvas, _ open: inout Open) -> [Effect] {
+    /// Draw is a mode of its own: the canvas opens from annotation mode and from no mode.
+    private func openCanvas(_ open: inout Open) -> [Effect] {
         if let ask = guardOpenComment(&open) {
             return ask
         }
         let closes = closePanel(&open)
-        open.canvas = canvas
+        open.isDrawing = true
         guard open.pauses.contains(.user) else {
             return closes + [.showCanvas]
         }
         open.pauses.remove(.user)
         return closes + [.applyPause, .showCanvas]
-    }
-
-    private func openWireframe(_ open: inout Open) -> [Effect] {
-        let opened = openCanvas(.wireframe, &open)
-        return open.canvas == .wireframe ? opened + [.showWireframe] : opened
     }
 
     /// Another mode's button or key in recording mode: a clip in progress is stopped and kept,
@@ -1077,8 +1021,7 @@ public struct SessionFlow: Equatable, Sendable {
     private func enter(_ other: OtherMode, _ open: inout Open) -> [Effect] {
         switch other {
         case .annotating: startAnnotating(&open)
-        case .draw: openCanvas(.draw, &open)
-        case .wireframe: openWireframe(&open)
+        case .draw: openCanvas(&open)
         }
     }
 
@@ -1220,7 +1163,7 @@ public struct SessionFlow: Equatable, Sendable {
             open.activity = .recording(.finishing(operation: nextOperation(), then: .send))
             return effects + [.finishClip]
         }
-        guard facts.notes > 0 || facts.shapes > 0 else {
+        guard facts.notes > 0 || facts.shapes > 0 || facts.hasWireframes else {
             return effects
         }
         effects += finishDrawingAndPanel(&open)
@@ -1274,12 +1217,11 @@ public struct SessionFlow: Equatable, Sendable {
     }
 
     private func finishDrawing(_ open: inout Open) -> [Effect] {
-        guard let canvas = open.canvas else {
+        guard open.isDrawing else {
             return []
         }
-        open.canvas = nil
-        // A wireframe's components that Done did not take go with the mode.
-        return canvas == .wireframe ? [.endWireframe, .keepDrawing] : [.keepDrawing]
+        open.isDrawing = false
+        return [.keepDrawing]
     }
 
     /// Closes the preview, or an empty comment; a comment with text is resolved before.
