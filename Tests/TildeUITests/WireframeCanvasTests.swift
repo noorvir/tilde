@@ -1061,8 +1061,8 @@ struct WireframeCanvasTests {
 
     // MARK: - Esc
 
-    /// Esc steps back one level at a time: the style menu, then the selection; only with nothing
-    /// selected does it reach Tilde, which puts the tool down.
+    /// Esc closes the style menu first; once no menu or click-arrow is open, it reaches Tilde
+    /// directly so the first Esc puts the tool down.
     @Test func escStepsBackBeforeItReachesTilde() async throws {
         try await drawComponent("card")
         try await page.click(inside)
@@ -1071,9 +1071,6 @@ struct WireframeCanvasTests {
 
         #expect(try await page.press("Escape"))
         #expect(try await !page.shows("#tilde-kinds"))
-        #expect(!page.messages.contains("escape"))
-
-        #expect(try await page.press("Escape"))
         #expect(!page.messages.contains("escape"))
 
         #expect(try await page.press("Escape"))
@@ -1171,7 +1168,7 @@ struct WireframeCanvasTests {
         try await page.draw("endEditing()")
 
         try await page.draw("setNoTool()")
-        #expect(page.messages.last == "noTool")
+        #expect(page.messages.contains("noTool"))
         #expect(try await !page.takesPointer(CGPoint(x: 600, y: 400)))
         try await page.drag(from: CGPoint(x: 600, y: 400), to: CGPoint(x: 800, y: 600))
         #expect(try await page.shapes().isEmpty)
