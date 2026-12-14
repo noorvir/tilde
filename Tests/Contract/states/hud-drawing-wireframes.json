@@ -8,7 +8,6 @@
   "session": {
     "client": "Codex"
   },
-  "wireframes": true,
   "drawing": true,
   "tool": "wireframe"
 }

@@ -1,11 +1,12 @@
 // Draw mode: the tool, the group of shapes that one comment gets (Esc ends it), the shapes
 // that are edited while their comment is open, and the arrow that a click starts.
 
-import { cursorRing, isSelectMode, setSelectMode } from "./cursor.js";
+import { flushSync } from "react-dom";
+import { cursorRing, isSelectMode, setMoveCursor, setSelectMode } from "./cursor.js";
 import { api, taken, post, postPointer, live, changeElements, isTextField } from "./scene.js";
-import { isHandle } from "./wireframe/chip.js";
-import { kindNames } from "./wireframe/components.js";
-import { record } from "./wireframe/history.js";
+import { isHandle, selectGroup, selection, trashIcon } from "./wireframe/chip.js";
+import { clamp, componentAt, kindNames } from "./wireframe/components.js";
+import { onHistoryRestore, record } from "./wireframe/history.js";
 import { setLookSuspended } from "./wireframe/look.js";
 import { setWireframeTool, wireframeTool } from "./wireframe/mode.js";
 import { isOverComponent, isResent, wireframeReleased } from "./wireframe/pointer.js";
@@ -22,8 +23,326 @@ let sceneBeforePress = null;
 let sceneBeforeText = null;
 // An arrow started by a click, whose end follows the pointer until the next click.
 export let clickArrow = null;
+// A press/drag on a Draw shape while no tool is active (Excalidraw's selection tool).
+let noToolDragging = false;
+export const isNoToolDragging = () => noToolDragging;
+// Untaken Draw shape currently hovered for immediate move/resize handles.
+let hoveredDrawId = null;
+// True while a Draw tool is temporarily switched to Excalidraw's selection tool for hovering/editing a Draw shape.
+let hoverEditingDraw = false;
+// Draw shapes explicitly selected (by drawing or clicking), restored when hover moves off another shape.
+let committedSelectedIds = {};
+let lastPointer = null;
+export const isHoveringDraw = () => Boolean(hoveredDrawId);
+
+// Compact hover pill (Comment + Delete) for untaken Draw shapes, matching wireframe #tilde-chip.
+export const drawChip = document.createElement("div");
+drawChip.id = "tilde-draw-chip";
+drawChip.dataset.drawChip = "";
+drawChip.style.cssText = "position:fixed;z-index:9998;display:none;align-items:center;gap:2px;height:22px;padding:0 4px;border-radius:11px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;user-select:none;white-space:nowrap";
+export const drawChipStyle = document.createElement("style");
+drawChipStyle.textContent = `
+#tilde-draw-chip::before { content: ""; position: absolute; left: -6px; right: -6px; }
+#tilde-draw-chip[data-side="below"]::before { top: -4px; height: 4px; }
+#tilde-draw-chip[data-side="above"]::before { bottom: -4px; height: 4px; }
+#tilde-draw-chip [data-draw-action]:hover { background: rgba(255,255,255,.16); }
+`;
+const drawChipButton = "display:flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 2px;border-radius:5px;cursor:pointer";
+const drawChipNames = { arrow: "Arrow", rectangle: "Rectangle", ellipse: "Circle", freedraw: "Freehand", text: "Text" };
+let drawChipId = null;
+let drawChipHideTimer = null;
+let isOverDrawChip = false;
+let lastDrawChipHTML = "";
+let lastDrawChipSize = null;
+
+export const isDrawChip = (target) => Boolean(target?.closest?.("[data-draw-chip]"));
+export const isDrawChipAt = (x, y) => isDrawChip(document.elementFromPoint(x, y));
+
+function cancelDrawChipHide() {
+  if (drawChipHideTimer) {
+    clearTimeout(drawChipHideTimer);
+    drawChipHideTimer = null;
+  }
+}
+
+export function hideDrawChip() {
+  cancelDrawChipHide();
+  isOverDrawChip = false;
+  drawChipId = null;
+  drawChip.style.display = "none";
+}
+
+function scheduleDrawChipHide() {
+  if (!drawChipId || drawChipHideTimer) return;
+  drawChipHideTimer = setTimeout(() => {
+    drawChipHideTimer = null;
+    drawChipId = null;
+    refreshDrawChip();
+  }, 220);
+}
+
+function drawChipMarkup(hasComment) {
+  const comment = `<span data-draw-action="comment" role="button" aria-label="Comment" title="Comment" style="${drawChipButton}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 3.5h9v6h-5l-3 2.5v-2.5h-1z" fill="${hasComment ? "#fff" : "none"}" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg></span>`;
+  const remove = `<span data-draw-action="delete" role="button" aria-label="Delete" title="Delete" style="${drawChipButton}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${trashIcon}</svg></span>`;
+  return `${comment}${remove}`;
+}
+
+function selectedDrawShape() {
+  if (!api) return null;
+  const shapes = untakenDrawShapes();
+  const selected = api.getAppState().selectedElementIds ?? {};
+  const liveSelected = shapes.filter((element) => selected[element.id]);
+  if (liveSelected.length === 1) return liveSelected[0];
+  const committed = shapes.filter((element) => committedSelectedIds[element.id]);
+  return committed.length === 1 ? committed[0] : null;
+}
+
+function activeDrawChipElement() {
+  if (!api || editing || isPressed || clickArrow || selection.hovered || selection.menu || api.getAppState().editingTextElement) {
+    return null;
+  }
+  const shapes = untakenDrawShapes();
+  if (hoveredDrawId) {
+    const hovered = shapes.find((element) => element.id === hoveredDrawId);
+    if (hovered) return hovered;
+  }
+  if ((isOverDrawChip || drawChipHideTimer) && drawChipId) {
+    const graced = shapes.find((element) => element.id === drawChipId);
+    if (graced) return graced;
+  }
+  return selectedDrawShape();
+}
+
+function showDrawChip(element) {
+  if (!element || editing || isPressed || clickArrow || selection.hovered || selection.menu || api?.getAppState().editingTextElement) {
+    drawChip.style.display = "none";
+    return;
+  }
+  drawChipId = element.id;
+  const html = drawChipMarkup(Boolean(element.customData?.comment));
+  if (lastDrawChipHTML !== html) {
+    lastDrawChipHTML = html;
+    drawChip.innerHTML = html;
+    lastDrawChipSize = null;
+  }
+  drawChip.style.display = "flex";
+  if (!lastDrawChipSize) {
+    const rect = drawChip.getBoundingClientRect();
+    lastDrawChipSize = { width: rect.width, height: rect.height };
+  }
+  const { width, height } = lastDrawChipSize;
+  const [boxLeft, boxTop, boxWidth, boxHeight] = outlineOf(element);
+  let side = "above";
+  const left = boxLeft + boxWidth - width;
+  let top = boxTop - 4 - height;
+  if (top < 0) {
+    side = "below";
+    top = boxTop + boxHeight + 4;
+  }
+  drawChip.dataset.side = side;
+  Object.assign(drawChip.style, {
+    left: `${clamp(left, 0, Math.max(0, window.innerWidth - width))}px`,
+    top: `${clamp(top, 0, Math.max(0, window.innerHeight - height))}px`,
+  });
+}
+
+export function refreshDrawChip() {
+  const element = activeDrawChipElement();
+  if (!element) {
+    cancelDrawChipHide();
+    isOverDrawChip = false;
+    drawChipId = null;
+    drawChip.style.display = "none";
+    return;
+  }
+  showDrawChip(element);
+}
+
+function openDrawComment(element) {
+  const [left, top, right, bottom] = boundsOf(element);
+  const rect = [left, top, Math.max(1, right - left), Math.max(1, bottom - top)];
+  post(`componentComment:${JSON.stringify({
+    group: element.id,
+    chip: drawChipNames[element.type] ?? "Drawing",
+    comment: element.customData?.comment ?? "",
+    rect,
+  })}`);
+}
+
+function deleteDrawShape(id) {
+  const ids = new Set([id]);
+  record();
+  delete committedSelectedIds[id];
+  const wasHovered = hoveredDrawId === id;
+  const elements = api.getSceneElementsIncludingDeleted().map((element) => {
+    if (!ids.has(element.id) && !ids.has(element.containerId)) return element;
+    return { ...element, isDeleted: true, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) };
+  });
+  hideDrawChip();
+  api.updateScene({ elements, appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "IMMEDIATELY" });
+  if (wasHovered || hoverEditingDraw) exitDrawHover();
+}
+
+export function drawChipPointer(event) {
+  if (!isDrawChip(event.target)) return;
+  cancelDrawChipHide();
+  isOverDrawChip = true;
+  event.stopImmediatePropagation();
+  event.preventDefault();
+  cursorRing.style.display = "none";
+  if (event.type !== "pointerdown") return;
+  const id = drawChipId;
+  const element = id ? live().find((candidate) => candidate.id === id && !taken.has(candidate.id) && !candidate.customData?.tildeWireframe) : null;
+  if (!element) {
+    hideDrawChip();
+    return;
+  }
+  const action = event.target.closest("[data-draw-action]")?.dataset.drawAction;
+  if (action === "delete") {
+    deleteDrawShape(element.id);
+    return;
+  }
+  if (action === "comment") {
+    openDrawComment(element);
+  }
+}
+
 // A release whose new element Tilde has not yet finished.
 let isSettling = false;
+
+function lockNonDrawElements() {
+  const toLock = live().filter((element) => (element.customData?.tildeWireframe || taken.has(element.id)) && !element.locked).map((element) => element.id);
+  if (toLock.length) changeElements(toLock, () => ({ locked: true }));
+}
+
+function unlockAllElements() {
+  const toUnlock = live().filter((element) => element.locked).map((element) => element.id);
+  if (toUnlock.length) changeElements(toUnlock, () => ({ locked: false }));
+}
+
+function liveCommittedSelectedIds() {
+  const alive = new Set(live().filter((element) => !taken.has(element.id) && !element.customData?.tildeWireframe).map((element) => element.id));
+  return Object.fromEntries(Object.keys(committedSelectedIds).filter((id) => alive.has(id)).map((id) => [id, true]));
+}
+
+function linearEditorFor(selectedIds) {
+  const ids = Object.keys(selectedIds);
+  if (ids.length !== 1) return null;
+  const element = live().find((candidate) => candidate.id === ids[0]);
+  return element?.type === "arrow" ? new globalThis.TildeLinearElementEditor(element) : null;
+}
+
+function runSync(sync, fn) {
+  if (sync) flushSync(fn);
+  else fn();
+}
+
+function restoreActiveDrawTool() {
+  api.setActiveTool({ type: wireframeTool ? "rectangle" : drawingTool, locked: true });
+}
+
+function enterDrawHover(element, sync = false) {
+  const needsToolSwitch = !isSelectMode && !hoverEditingDraw;
+  const needsSelection = hoveredDrawId !== element.id || !api.getAppState().selectedElementIds[element.id];
+  hoveredDrawId = element.id;
+  if (needsToolSwitch) {
+    hoverEditingDraw = true;
+    lockNonDrawElements();
+  }
+  if (isSelectMode) setMoveCursor("");
+  const selectedElementIds = { [element.id]: true };
+  const selectedLinearElement = element.type === "arrow" ? new globalThis.TildeLinearElementEditor(element) : null;
+  runSync(sync, () => {
+    if (needsToolSwitch) api.setActiveTool({ type: "selection" });
+    if (needsToolSwitch || needsSelection) {
+      api.updateScene({ appState: { selectedElementIds, selectedLinearElement }, captureUpdate: "NEVER" });
+    }
+  });
+  if (!isPressed) {
+    cancelDrawChipHide();
+    showDrawChip(element);
+  }
+}
+
+function exitDrawHover(sync = false, clearCommitted = false) {
+  const wasHovered = Boolean(hoveredDrawId);
+  const wasHoverEditing = hoverEditingDraw;
+  hoveredDrawId = null;
+  hoverEditingDraw = false;
+  if (clearCommitted) {
+    committedSelectedIds = {};
+    hideDrawChip();
+  } else if (wasHovered) {
+    scheduleDrawChipHide();
+  }
+  if (!wasHovered && !wasHoverEditing) return;
+  const nextSelected = clearCommitted ? {} : liveCommittedSelectedIds();
+  if (wasHoverEditing && !editing && !isSelectMode) unlockAllElements();
+  if (isSelectMode && !isOverComponent) setMoveCursor("default");
+  const nextLinear = isSelectMode ? linearEditorFor(nextSelected) : null;
+  runSync(sync, () => {
+    if (wasHoverEditing && !editing && !isSelectMode) {
+      restoreActiveDrawTool();
+    }
+    api.updateScene({ appState: { selectedElementIds: nextSelected, selectedLinearElement: nextLinear }, captureUpdate: "NEVER" });
+  });
+  if (!clearCommitted && !wasHovered) refreshDrawChip();
+}
+
+export function clearDrawHover(clearCommitted = false) {
+  hideDrawChip();
+  exitDrawHover(false, clearCommitted);
+}
+
+export function exitDrawHoverSync() {
+  hideDrawChip();
+  exitDrawHover(true, false);
+}
+
+export function clearDrawSelection() {
+  hideDrawChip();
+  committedSelectedIds = {};
+  if (hoveredDrawId || hoverEditingDraw) {
+    exitDrawHover(true, true);
+    return;
+  }
+  if (api && Object.keys(api.getAppState().selectedElementIds).length) {
+    api.updateScene({ appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
+  }
+}
+
+export function isDrawHit(x, y, target = null, allowGlide = false) {
+  if (!api || editing || clickArrow || api.getAppState().editingTextElement) return false;
+  return Boolean(hitDrawAt(x, y, target, allowGlide));
+}
+
+function syncDrawHover(x, y, target = null) {
+  if (!api || editing || clickArrow || isPressed || api.getAppState().editingTextElement) return;
+  const hit = hitDrawAt(x, y, target, true);
+  if (hit) {
+    cancelDrawChipHide();
+    if (hoveredDrawId !== hit.id || (!isSelectMode && !hoverEditingDraw)) enterDrawHover(hit);
+    else if (drawChipId !== hit.id || drawChip.style.display === "none") showDrawChip(hit);
+  } else {
+    if (hoveredDrawId || hoverEditingDraw) exitDrawHover();
+    if (drawChipId && drawChipId !== selectedDrawShape()?.id) scheduleDrawChipHide();
+    else refreshDrawChip();
+  }
+}
+
+onHistoryRestore(() => {
+  hideDrawChip();
+  hoveredDrawId = null;
+  const wasHoverEditing = hoverEditingDraw;
+  hoverEditingDraw = false;
+  committedSelectedIds = {};
+  if (isSelectMode) {
+    lockNonDrawElements();
+    if (!isOverComponent) setMoveCursor("default");
+  } else if (wasHoverEditing && !editing) {
+    restoreActiveDrawTool();
+  }
+});
 
 export function cancelClickArrow() {
   if (!clickArrow) return;
@@ -42,6 +361,12 @@ export function useTool(type) {
 export function setTool(type, kind) {
   cancelClickArrow();
   setSelectMode(false);
+  noToolDragging = false;
+  hideDrawChip();
+  hoveredDrawId = null;
+  hoverEditingDraw = false;
+  committedSelectedIds = {};
+  if (!editing) unlockAllElements();
   if (type === "wireframe") {
     const wireframeKind = kind && kindNames[kind] ? kind : "card";
     drawingTool = "wireframe";
@@ -49,7 +374,7 @@ export function setTool(type, kind) {
     api.updateScene({
       appState: {
         currentItemStrokeColor: "transparent", currentItemStrokeStyle: "solid", currentItemStrokeWidth: 1,
-        currentItemBackgroundColor: "transparent", currentItemRoundness: "sharp", selectedElementIds: {},
+        currentItemBackgroundColor: "transparent", currentItemRoundness: "sharp", selectedElementIds: {}, selectedLinearElement: null,
       },
       captureUpdate: "NEVER",
     });
@@ -60,7 +385,7 @@ export function setTool(type, kind) {
   api.updateScene({
     appState: {
       currentItemStrokeColor: drawColor, currentItemStrokeStyle: "solid", currentItemStrokeWidth: 2,
-      currentItemRoundness: "round", selectedElementIds: {},
+      currentItemRoundness: "round", selectedElementIds: {}, selectedLinearElement: null,
     },
     captureUpdate: "NEVER",
   });
@@ -69,6 +394,10 @@ export function setTool(type, kind) {
 
 // Only these shapes can change, with the handles of the selection tool, and no shape can be drawn.
 export function editShapes(ids) {
+  hideDrawChip();
+  hoveredDrawId = null;
+  hoverEditingDraw = false;
+  committedSelectedIds = {};
   editing = new Set(ids);
   changeElements(live().filter((element) => !editing.has(element.id)).map((element) => element.id), () => ({ locked: true }));
   api.setActiveTool({ type: "selection" });
@@ -78,14 +407,22 @@ export function editShapes(ids) {
 export function endEditing() {
   if (!editing) return;
   editing = null;
+  hideDrawChip();
+  hoveredDrawId = null;
+  hoverEditingDraw = false;
+  committedSelectedIds = {};
   changeElements(live().map((element) => element.id), () => ({ locked: false }));
-  api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+  api.updateScene({ appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
   setTool(drawingTool);
 }
 
 // The session ended: no shape is edited.
 export function resetEditing() {
   editing = null;
+  hideDrawChip();
+  hoveredDrawId = null;
+  hoverEditingDraw = false;
+  committedSelectedIds = {};
 }
 
 // Whether Draw has shapes that no comment has taken yet: Esc then ends the group and opens
@@ -127,11 +464,26 @@ export function setColor(color) {
   api.updateScene({ appState: { currentItemStrokeColor: color }, captureUpdate: "NEVER" });
 }
 
-// No tool: nothing draws until one is chosen.
+// No tool: nothing draws until one is chosen; Draw shapes stay editable via Excalidraw's
+// selection tool while wireframe components and taken shapes stay locked out of it.
 export function setNoTool() {
   cancelClickArrow();
   setSelectMode(true);
   setWireframeTool(null);
+  noToolDragging = false;
+  hideDrawChip();
+  hoveredDrawId = null;
+  hoverEditingDraw = false;
+  if (!editing) {
+    lockNonDrawElements();
+    api.setActiveTool({ type: "selection" });
+    committedSelectedIds = liveCommittedSelectedIds();
+    api.updateScene({
+      appState: { selectedElementIds: committedSelectedIds, selectedLinearElement: linearEditorFor(committedSelectedIds) },
+      captureUpdate: "NEVER",
+    });
+    refreshDrawChip();
+  }
 }
 
 // Delete and Backspace in Draw: the selected shapes, with their text, as one change that Undo
@@ -141,11 +493,15 @@ export function deleteSelected() {
   const ids = new Set(live().filter((element) => selected[element.id] && !taken.has(element.id)).map((element) => element.id));
   if (!ids.size) return;
   record();
+  for (const id of ids) delete committedSelectedIds[id];
+  const wasHovered = hoveredDrawId && ids.has(hoveredDrawId);
   const elements = api.getSceneElementsIncludingDeleted().map((element) => {
     if (!ids.has(element.id) && !ids.has(element.containerId)) return element;
     return { ...element, isDeleted: true, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) };
   });
-  api.updateScene({ elements, appState: { selectedElementIds: {} }, captureUpdate: "IMMEDIATELY" });
+  api.updateScene({ elements, appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "IMMEDIATELY" });
+  if (drawChipId && ids.has(drawChipId)) hideDrawChip();
+  if (wasHovered) exitDrawHover();
 }
 
 export function deleteKey(event) {
@@ -159,19 +515,43 @@ export function deleteKey(event) {
 
 export function deselect() {
   cancelClickArrow();
-  api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+  hideDrawChip();
+  committedSelectedIds = {};
+  if (hoveredDrawId || hoverEditingDraw) {
+    exitDrawHover(false, true);
+    return;
+  }
+  api.updateScene({ appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
 }
 
-// With no tool nothing draws: a press on a Draw shape selects it, and ⇧ adds it to the selection.
+// With no tool nothing draws: presses on Draw shapes (or their handles) go to Excalidraw's
+// selection tool so they can be selected, moved and resized; presses on empty space are blocked
+// from starting a marquee box and clear Draw's selection.
 export function blockPressWithNoTool(event) {
-  if (!isSelectMode) return;
+  if (!isSelectMode || editing) return;
+  if (noToolDragging) {
+    if (event.type === "pointerup") noToolDragging = false;
+    return;
+  }
+  if (event.type === "pointermove") return;
+  if (event.type === "pointerdown") {
+    const hit = hitDrawAt(event.clientX, event.clientY, event.target, false);
+    if (hit) {
+      noToolDragging = true;
+      if (hoveredDrawId !== hit.id) enterDrawHover(hit, true);
+      return;
+    }
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    hideDrawChip();
+    hoveredDrawId = null;
+    committedSelectedIds = {};
+    if (!isOverComponent) setMoveCursor("default");
+    api.updateScene({ appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
+    return;
+  }
   event.stopImmediatePropagation();
   event.preventDefault();
-  if (event.type !== "pointerdown") return;
-  const shape = shapeAt(event.clientX, event.clientY);
-  const selectedElementIds = event.shiftKey ? { ...api.getAppState().selectedElementIds } : {};
-  if (shape) selectedElementIds[shape.id] = true;
-  api.updateScene({ appState: { selectedElementIds }, captureUpdate: "NEVER" });
 }
 
 export let isPressed = false;
@@ -179,27 +559,38 @@ export let isPressed = false;
 const cursorTools = new Set(["arrow", "rectangle", "ellipse", "freedraw", "text"]);
 
 function showCursorRing(event) {
-  const tool = api?.getAppState().activeTool.type;
-  const isShown = cursorTools.has(tool) && !isSelectMode && !editing && !clickArrow && !isPressed && !isWireframeSnapped && !isHandle(event.target)
-    && !(wireframeTool && isOverComponent);
+  const tool = hoverEditingDraw || hoveredDrawId ? "selection" : (wireframeTool ? "rectangle" : drawingTool);
+  const isShown = cursorTools.has(tool) && !isSelectMode && !editing && !hoverEditingDraw && !hoveredDrawId
+    && !clickArrow && !isPressed && !isWireframeSnapped && !isHandle(event.target) && !isDrawChip(event.target)
+    && !api?.getAppState().editingTextElement && !(wireframeTool && isOverComponent);
   cursorRing.style.display = isShown ? "block" : "none";
   if (!isShown) return;
   // Wireframe shapes have their own colours: the ring is Tilde's blue.
-  const color = wireframeTool ? "#2F76FF" : api.getAppState().currentItemStrokeColor;
+  const color = wireframeTool ? "#2F76FF" : drawColor;
   cursorRing.style.borderColor = color;
   cursorRing.style.background = `color-mix(in srgb, ${color} 25%, transparent)`;
   cursorRing.style.left = `${event.clientX}px`;
   cursorRing.style.top = `${event.clientY}px`;
 }
 
-// The pointer moved: Tilde gets its place, and the rings show.
+// The pointer moved: Tilde gets its place, Draw hover handles update, and the rings show.
 export function pointerMoved(event) {
+  if (!isDrawChip(event.target)) isOverDrawChip = false;
+  lastPointer = { x: event.clientX, y: event.clientY, target: event.target };
   postPointer(event.clientX, event.clientY);
+  syncDrawHover(event.clientX, event.clientY, event.target);
   showCursorRing(event);
 }
 
 export function pointerLeft() {
+  isOverDrawChip = false;
+  lastPointer = null;
   cursorRing.style.display = "none";
+  if (!isPressed) {
+    exitDrawHover();
+    if (drawChipId && drawChipId !== selectedDrawShape()?.id) scheduleDrawChipHide();
+    else refreshDrawChip();
+  }
 }
 
 function selectEdited() {
@@ -271,8 +662,12 @@ function outlineOf(element) {
 }
 
 export function drawSelection() {
+  if (hoveredDrawId && !isPressed && !live().some((element) => element.id === hoveredDrawId && !taken.has(element.id))) {
+    clearDrawHover();
+  }
+  refreshDrawChip();
   const selected = !api || editing ? {} : api.getAppState().selectedElementIds;
-  const boxes = live().filter((element) => selected[element.id] && !element.customData?.tildeWireframe).map(outlineOf);
+  const boxes = live().filter((element) => selected[element.id] && !taken.has(element.id) && !element.customData?.tildeWireframe).map(outlineOf);
   const key = JSON.stringify(boxes);
   if (key === shownOutlines) return;
   shownOutlines = key;
@@ -289,9 +684,119 @@ function isOnEditedShape(x, y) {
   return live().some((element) => editing.has(element.id) && isOnShape(element, x, y, 18));
 }
 
-// The Draw shape not taken yet under a point, the top one, for a click with no tool.
+// Tight stroke/border hit test for a Draw shape so hollow interiors of rectangles and ellipses
+// stay free for drawing new shapes inside them.
+function isOnShapeBody(element, x, y, reach = 8) {
+  if (element.type === "arrow" || element.type === "line" || element.type === "freedraw") {
+    const points = element.points.map(([px, py]) => [element.x + px, element.y + py]);
+    if (!points.length) return false;
+    if (points.length === 1) return Math.hypot(x - points[0][0], y - points[0][1]) <= reach;
+    const hitReach = Math.max(reach, 10);
+    return points.slice(1).some((point, index) => distanceToSegment(x, y, points[index], point) <= hitReach);
+  }
+  const [left, top, right, bottom] = boundsOf(element);
+  if (element.type === "rectangle") {
+    if (x < left - reach || x > right + reach || y < top - reach || y > bottom + reach) return false;
+    if (element.backgroundColor && element.backgroundColor !== "transparent") return true;
+    if (right - left <= 2 * reach || bottom - top <= 2 * reach) return true;
+    return !(x > left + reach && x < right - reach && y > top + reach && y < bottom - reach);
+  }
+  if (element.type === "ellipse") {
+    const cx = (left + right) / 2;
+    const cy = (top + bottom) / 2;
+    const rx = (right - left) / 2;
+    const ry = (bottom - top) / 2;
+    const inOuter = ((x - cx) / (rx + reach)) ** 2 + ((y - cy) / (ry + reach)) ** 2 <= 1;
+    if (!inOuter) return false;
+    if (element.backgroundColor && element.backgroundColor !== "transparent") return true;
+    if (rx <= reach || ry <= reach) return true;
+    return ((x - cx) / (rx - reach)) ** 2 + ((y - cy) / (ry - reach)) ** 2 >= 1;
+  }
+  return x >= left - reach && x <= right + reach && y >= top - reach && y <= bottom + reach;
+}
+
+// Excalidraw's corner resize handles (centered 6px outside bounds) or linear endpoint handles.
+function isOnShapeHandles(element, x, y) {
+  if (element.type === "arrow" || element.type === "line") {
+    const points = element.points.map(([px, py]) => [element.x + px, element.y + py]);
+    return points.some(([px, py]) => Math.hypot(x - px, y - py) <= 14);
+  }
+  const [left, top, right, bottom] = boundsOf(element);
+  const corners = [
+    [left - 6, top - 6],
+    [right + 6, top - 6],
+    [left - 6, bottom + 6],
+    [right + 6, bottom + 6],
+  ];
+  return corners.some(([cx, cy]) => Math.abs(x - cx) <= 8 && Math.abs(y - cy) <= 8);
+}
+
+// Bounding box of a Draw shape (including arrowheads for arrows), padded by `reach`.
+function isInShapeBox(element, x, y, reach = 8) {
+  let [left, top, right, bottom] = boundsOf(element);
+  if (element.type === "arrow") {
+    for (const [ax, ay] of arrowheadPoints(element)) {
+      left = Math.min(left, ax);
+      top = Math.min(top, ay);
+      right = Math.max(right, ax);
+      bottom = Math.max(bottom, ay);
+    }
+  }
+  return x >= left - reach && x <= right + reach && y >= top - reach && y <= bottom + reach;
+}
+
+function untakenDrawShapes() {
+  const appState = api?.getAppState();
+  const unfinished = new Set([clickArrow?.id, appState?.newElement?.id, appState?.multiElement?.id, appState?.editingTextElement?.id]);
+  return live().filter((element) => !taken.has(element.id) && !element.customData?.tildeWireframe && !unfinished.has(element.id));
+}
+
+function zIndexOf(element) {
+  return element ? live().findIndex((candidate) => candidate.id === element.id) : -1;
+}
+
+function hitDrawAt(x, y, target = null, forHover = false) {
+  if (isHandle(target)) return null;
+  const shapes = untakenDrawShapes();
+  if (!shapes.length) return null;
+  const wf = componentAt(x, y);
+  const wfZ = zIndexOf(wf);
+  const aboveWireframe = (element) => !wf || zIndexOf(element) > wfZ;
+
+  // Direct hit on a Draw shape's stroke/border (above any wireframe component at this point).
+  const bodyHit = shapes.filter((element) => aboveWireframe(element) && isOnShapeBody(element, x, y, 8)).pop();
+  if (bodyHit) return bodyHit;
+
+  // Hit on resize/endpoint handles of the hovered or selected Draw shape.
+  if (hoveredDrawId) {
+    const hovered = shapes.find((element) => element.id === hoveredDrawId);
+    if (hovered && isOnShapeHandles(hovered, x, y)) return hovered;
+  }
+  const handleHit = shapes.filter((element) => committedSelectedIds[element.id] && isOnShapeHandles(element, x, y)).pop();
+  if (handleHit) return handleHit;
+
+  if (!forHover) return null;
+
+  // Hover anywhere inside a Draw shape's bounding box (+8px padding). When a wireframe sits at
+  // the same point, let the wireframe win over hollow rectangle/ellipse interiors or lower shapes.
+  return shapes.filter((element) => {
+    if (!isInShapeBox(element, x, y, 8)) return false;
+    if (!wf) return true;
+    if (zIndexOf(element) <= wfZ) return false;
+    return element.type !== "rectangle" && element.type !== "ellipse";
+  }).pop() ?? null;
+}
+
+// The Draw shape not taken yet under a point (full bounding box + 8px padding), for pointer
+// capture in no-tool mode so moving across an arrow's box toward its pill never passes through.
 export function shapeAt(x, y) {
-  return live().filter((element) => !taken.has(element.id) && !element.customData?.tildeWireframe && isOnShape(element, x, y, 8)).pop();
+  return untakenDrawShapes().filter((element) => isInShapeBox(element, x, y, 8)).pop();
+}
+
+// Whether a point hits a currently selected or hovered Draw shape's bounding box or handles.
+export function isOnSelectedDrawShape(x, y) {
+  const selected = api?.getAppState().selectedElementIds ?? {};
+  return untakenDrawShapes().some((element) => (selected[element.id] || element.id === hoveredDrawId) && (isInShapeBox(element, x, y, 8) || isOnShapeHandles(element, x, y)));
 }
 
 // Excalidraw puts the text of a click inside the shape under it; a label starts at the click
@@ -321,12 +826,24 @@ export function showShapesAgain() {
 }
 
 export function commitTextHistory(event) {
-  if (!event.target?.classList?.contains("excalidraw-wysiwyg") || !sceneBeforeText) return;
+  if (!event.target?.classList?.contains("excalidraw-wysiwyg")) return;
   const before = sceneBeforeText;
   sceneBeforeText = null;
   setTimeout(() => {
-    const beforeVersions = new Map(before.filter((e) => !e.isDeleted).map((e) => [e.id, e.version]));
-    if (live().some((e) => beforeVersions.get(e.id) !== e.version)) record(before);
+    if (before) {
+      const beforeVersions = new Map(before.filter((e) => !e.isDeleted).map((e) => [e.id, e.version]));
+      const changed = live().filter((e) => beforeVersions.get(e.id) !== e.version && !taken.has(e.id) && !e.customData?.tildeWireframe);
+      if (changed.length) {
+        record(before);
+        committedSelectedIds = Object.fromEntries(changed.map((e) => [e.id, true]));
+        api.updateScene({ appState: { selectedElementIds: committedSelectedIds }, captureUpdate: "NEVER" });
+      }
+    }
+    if (lastPointer && !isPressed) syncDrawHover(lastPointer.x, lastPointer.y, lastPointer.target);
+    else if (!isPressed) {
+      exitDrawHover();
+      refreshDrawChip();
+    }
   }, 0);
 }
 
@@ -362,6 +879,7 @@ export function endGroup() {
 // A press: beside the shapes that are edited, it is a click away for Tilde.
 export function pointerPressed(event) {
   isPressed = true;
+  hideDrawChip();
   cursorRing.style.display = "none";
   pressAt = { x: event.clientX, y: event.clientY };
   const all = api?.getSceneElementsIncludingDeleted() ?? [];
@@ -373,6 +891,17 @@ export function pointerPressed(event) {
     event.stopPropagation();
     event.preventDefault();
     if (editing) post("clickAway");
+    return;
+  }
+  const appState = api?.getAppState();
+  if (!editing && !isSelectMode && !clickArrow && !appState?.editingTextElement && event.button === 0) {
+    const hit = hitDrawAt(event.clientX, event.clientY, event.target, false);
+    if (hit) {
+      selectGroup(null);
+      if (!hoverEditingDraw || hoveredDrawId !== hit.id) enterDrawHover(hit, true);
+    } else if (hoverEditingDraw) {
+      exitDrawHover(true);
+    }
   }
 }
 
@@ -393,8 +922,10 @@ function finishClickArrow(element, event) {
   }
   clickArrow = null;
   changeElements([element.id], () => linePoints(from, to));
-  // The new arrow is selected, so Delete removes it.
-  api.updateScene({ appState: { multiElement: null, newElement: null, selectedLinearElement: null, selectedElementIds: { [element.id]: true } }, captureUpdate: "NEVER" });
+  // The new arrow is selected, so Delete removes it, and immediately editable on hover.
+  committedSelectedIds = { [element.id]: true };
+  api.updateScene({ appState: { multiElement: null, newElement: null, selectedLinearElement: null, selectedElementIds: committedSelectedIds }, captureUpdate: "NEVER" });
+  syncDrawHover(event.clientX, event.clientY, event.target);
 }
 
 // Excalidraw applies a drag's moves once a frame, and loses a move that came while the frame
@@ -417,7 +948,7 @@ export function moveToRelease(event) {
 // and the tool stays for the next one.
 export function pointerReleased(event) {
   isPressed = false;
-  if (wireframeTool) {
+  if (wireframeTool && !hoverEditingDraw) {
     wireframeReleased();
     return;
   }
@@ -459,10 +990,17 @@ function settleRelease(event) {
       record(sceneBeforePress);
       sceneBeforePress = null;
     }
-    // The new shape is selected, so Delete removes it.
-    const selectedElementIds = Object.fromEntries(created.map((element) => [element.id, true]));
-    api.updateScene({ appState: { selectedElementIds }, captureUpdate: "NEVER" });
+    selectGroup(null);
+    // The new shape is selected, so Delete removes it, and immediately editable under the pointer.
+    committedSelectedIds = Object.fromEntries(created.map((element) => [element.id, true]));
+    api.updateScene({ appState: { selectedElementIds: committedSelectedIds }, captureUpdate: "NEVER" });
+    syncDrawHover(event.clientX, event.clientY, event.target);
   } else if (api.getAppState().activeTool.type === "selection") {
+    if (api.getAppState().editingTextElement) {
+      if (!sceneBeforeText && sceneBeforePress) sceneBeforeText = sceneBeforePress;
+      sceneBeforePress = null;
+      return;
+    }
     if (sceneBeforePress) {
       const beforeVersions = new Map(sceneBeforePress.filter((e) => !e.isDeleted).map((e) => [e.id, e.version]));
       if (live().some((e) => beforeVersions.get(e.id) !== e.version)) record(sceneBeforePress);
@@ -470,6 +1008,15 @@ function settleRelease(event) {
     }
     // A press beside the handles clears the selection; the shape stays in edit mode.
     if (editing && !api.getAppState().selectedElementIds[[...editing][0]]) selectEdited();
-    post("edited");
+    if (editing) {
+      post("edited");
+      return;
+    }
+    const selected = api.getAppState().selectedElementIds;
+    committedSelectedIds = Object.fromEntries(
+      live().filter((e) => selected[e.id] && !taken.has(e.id) && !e.customData?.tildeWireframe).map((e) => [e.id, true])
+    );
+    if (Object.keys(committedSelectedIds).length) selectGroup(null);
+    syncDrawHover(event.clientX, event.clientY, event.target);
   }
 }

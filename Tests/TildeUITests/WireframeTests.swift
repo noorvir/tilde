@@ -91,17 +91,11 @@ struct WireframeTests {
 
     // MARK: - Tools and shortcuts
 
-    /// W in Draw mode selects the Wireframe tool when the Beta toggle is on, and is ignored
-    /// when it is off. Switching to another Draw tool stays in Draw mode.
-    @Test func wSelectsWireframeToolInDrawWhenBetaIsOn() throws {
-        controller.wireframes.set(false)
+    /// W in Draw mode selects the Wireframe tool, and switching to another Draw tool stays in Draw mode.
+    @Test func wSelectsWireframeToolInDraw() throws {
         open(Open(isDrawing: true))
         controller.setDrawingTool("arrow")
 
-        #expect(!controller.handleKey(try key("w", code: kVK_ANSI_W), in: .canvas))
-        #expect(controller.drawing.tool == "arrow")
-
-        controller.wireframes.set(true)
         #expect(controller.handleKey(try key("w", code: kVK_ANSI_W), in: .canvas))
         #expect(controller.drawing.tool == "wireframe")
         #expect(controller.drawing.isWireframeTool)
@@ -266,7 +260,7 @@ struct WireframeTests {
     }
 
     /// The report of a wireframe has its components from the top left of their window (or of
-    /// the screen), with kind, label, borders and rows, without the canvas's ids, and says
+    /// the screen), with kind, text, borders and rows, without the canvas's ids, and says
     /// what the two pictures show.
     @Test func theReportHasTheComponentsFromTheirWindow() throws {
         let window = Fixtures.window.frame
@@ -279,7 +273,7 @@ struct WireframeTests {
         let shapes = try #require(report["shapes"] as? [[String: Any]])
         #expect(shapes.count == 2)
         #expect(shapes[0]["type"] as? String == "card")
-        #expect(shapes[0]["label"] as? String == "Plan")
+        #expect(shapes[0]["text"] as? String == "Plan")
         #expect(shapes[0]["rect"] as? [Double] == [40, 60, 240, 120])
         #expect(shapes[0]["borders"] as? [String] == ["top", "right", "bottom", "left"])
         #expect(shapes[0]["id"] == nil)
@@ -301,7 +295,7 @@ struct WireframeTests {
         #expect(text.contains("Add a plan card"))
         #expect(text.contains("Drawing on the screen"))
         #expect(text.contains("\"type\":\"card\""))
-        #expect(text.contains("\"label\":\"Plan\""))
+        #expect(text.contains("\"text\":\"Plan\""))
         #expect(text.contains("A wireframe of the change"))
     }
 
@@ -319,10 +313,16 @@ struct WireframeTests {
             #expect(!other.isWireframe)
             #expect(WireframeMode.Saved(other) == nil)
         }
-        // A drawing of Draw mode is no wireframe.
-        let drawing = Target.drawing(shapes: DrawingShapes.encode(Fixtures.wireframeShapes, origin: .zero, element: nil))
+        // A plain Draw note also restores its shapes for editing.
+        let arrow: JSONObject = ["type": .string("arrow"), "from": .array([.double(10), .double(20)]), "to": .array([.double(100), .double(80)]), "color": .string("#2F76FF")]
+        let drawing = Target.drawing(shapes: DrawingShapes.encode([arrow], origin: CGPoint(x: 50, y: 60), element: nil))
         let annotation = Annotation(comment: "", target: drawing, frame: .zero, image: nil, contextImage: nil)
-        #expect(WireframeMode.Saved(Draft(annotation: annotation, marker: .zero, chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) })) == nil)
+        let plainDraft = Draft(annotation: annotation, marker: .zero, chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) })
+        #expect(plainDraft.isEditableDrawing)
+        let plainSaved = try #require(WireframeMode.Saved(plainDraft))
+        #expect(plainSaved.origin == CGPoint(x: 50, y: 60))
+        #expect(!plainSaved.isOnWindow)
+        #expect(plainSaved.shapes.first?["type"]?.stringValue == "arrow")
     }
 
     /// A wireframe drawn again keeps its note: the same id, comment and chip, with the new
@@ -356,7 +356,6 @@ struct WireframeTests {
     /// Edit Wireframe on a wireframe's note enters Draw mode with the Wireframe tool and closes
     /// the preview; on another note it does nothing.
     @Test func editWireframeStartsDrawOnlyForAWireframeNote() {
-        controller.wireframes.set(true)
         let wireframe = Fixtures.wireframe()
         let drafts = Fixtures.drafts(1) + [wireframe]
         controller.setStateForTesting(session: Fixtures.session(), drafts: drafts, mode: .open(Open(panel: .preview)), previewID: wireframe.id)
@@ -387,7 +386,6 @@ struct WireframeTests {
 
     /// Draw's tool redraws only the views that observe `drawing`, not the whole controller.
     @Test func aToolDoesNotRedrawTheControllersViews() {
-        controller.wireframes.set(true)
         open(Open(isDrawing: true))
         var changes = 0
         let subscription = controller.objectWillChange.sink { changes += 1 }

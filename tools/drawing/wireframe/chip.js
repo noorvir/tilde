@@ -15,17 +15,26 @@ import { rowsOf, allBorders, kindNames, kindOrder, kindKeys, frameOf, clamp } fr
 import { descendantsOf } from "./groups.js";
 import { record } from "./history.js";
 import { labelled } from "./labels.js";
-import { paletteOf, setActiveTag, shownTagWidth, tagHeight, tagTop } from "./look.js";
+import { badgeSize, isPointOccluded, occludersAbove, paletteOf, shownTagWidth, tagTop } from "./look.js";
 import { isWireframeEditing, setLastDrawnGroup } from "./mode.js";
 
 const menuStyle = "position:fixed;z-index:10000;display:none;flex-direction:column;padding:4px;border-radius:10px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;user-select:none";
 
-export const handleOutline = document.createElement("div");
-handleOutline.style.cssText = "position:fixed;pointer-events:none;z-index:9997;display:none;border:1px solid #2F76FF";
+function svgNode(name, attributes = {}) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  return element;
+}
+
+export const handleOutline = svgNode("svg", { id: "tilde-outline-layer", "aria-hidden": "true" });
+handleOutline.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:9997;overflow:visible;display:none";
+const outlineDefs = svgNode("defs");
+const outlineGroup = svgNode("g");
+handleOutline.append(outlineDefs, outlineGroup);
 export const chip = document.createElement("div");
 chip.id = "tilde-chip";
 chip.dataset.wireframeHandle = "";
-chip.style.cssText = "position:fixed;z-index:9999;display:none;align-items:center;gap:2px;height:22px;padding:0 4px 0 8px;border-radius:11px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;cursor:move;user-select:none;white-space:nowrap";
+chip.style.cssText = "position:fixed;z-index:9998;display:none;align-items:center;gap:2px;height:22px;padding:0 4px 0 8px;border-radius:11px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;cursor:move;user-select:none;white-space:nowrap";
 // A square on each corner, with the cursor of its diagonal. Over the grip: where the two meet on
 // a narrow component, the corners win.
 const cornerNames = ["nw", "ne", "sw", "se"];
@@ -43,8 +52,8 @@ export const corners = cornerNames.map((corner) => {
 function cornerPoint(frame, corner) {
   return { x: corner.includes("w") ? frame.x : frame.x + frame.width, y: corner.includes("n") ? frame.y : frame.y + frame.height };
 }
-// The grip that moves a component: a short bar in the component's colour, with square corners
-// as its tag has, on the middle of its top edge.
+// The grip that moves a component: a short bar in the component's colour, on the middle of its
+// top edge.
 export const grip = document.createElement("div");
 grip.id = "tilde-grip";
 grip.dataset.wireframeHandle = "";
@@ -71,8 +80,8 @@ otherOutlines.id = "tilde-outlines";
 export const chipStyle = document.createElement("style");
 chipStyle.textContent = `
 #tilde-chip::before { content: ""; position: absolute; left: -6px; right: -6px; }
-#tilde-chip[data-side="below"]::before { top: -8px; height: 8px; }
-#tilde-chip[data-side="above"]::before { bottom: -8px; height: 8px; }
+#tilde-chip[data-side="below"]::before { top: -4px; height: 4px; }
+#tilde-chip[data-side="above"]::before { bottom: -4px; height: 4px; }
 #tilde-chip [data-menu]:hover, #tilde-chip [data-action]:hover, #tilde-kinds [data-kind]:hover, #tilde-kinds [data-action]:hover { background: rgba(255,255,255,.16); }
 `;
 const gap = { below: 4, above: 4 };
@@ -206,54 +215,117 @@ let lastChipHTML = "";
 let lastChipSize = null;
 let lastTypeMenuHTML = "";
 
-function drawOtherOutlines(isShown) {
-  const selected = isShown ? selectedFrames() : [];
-  const ids = new Set(selected.map((frame) => frame.id));
-  const mates = selected.flatMap(descendantsOf).filter((frame, index, all) => !ids.has(frame.id) && all.indexOf(frame) === index);
-  const place = ({ x, y, width, height }) => `left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
-  const outlines = selected.slice(0, -1).map((frame) => `<div style="${selectionStyle};${place(frame)}"></div>`);
-  const mateOutlines = mates.map((frame) => `<div style="position:fixed;pointer-events:none;z-index:9997;box-sizing:border-box;border:1px solid #2F76FF;${place(frame)}"></div>`);
+function drawOutlines(selected, hovered, isActive) {
+  const activeSelected = isActive ? selected : [];
+  const primaryIds = new Set(activeSelected.map((frame) => frame.id));
+  if (isActive && hovered) primaryIds.add(hovered.id);
+  const mateRoots = [...activeSelected, ...(isActive && hovered ? [hovered] : [])];
+  const mates = mateRoots.flatMap(descendantsOf).filter((frame, index, all) => !primaryIds.has(frame.id) && all.indexOf(frame) === index);
+
+  // Keep lightweight marker divs in #tilde-outlines for multi-selection queries and non-occluded corner squares.
+  const markers = activeSelected.slice(0, -1).map(() => `<div style="display:none"></div>`);
   const handled = selection.hovered ?? selection.selected;
-  const squares = selected.filter((frame) => frame.customData.tildeWireframe !== "text" && frame.groupIds[0] !== handled).flatMap((frame) => cornerNames.map((corner) => {
+  const squares = activeSelected.filter((frame) => frame.customData.tildeWireframe !== "text" && frame.groupIds[0] !== handled).flatMap((frame) => cornerNames.flatMap((corner) => {
     const { x, y } = cornerPoint(frame, corner);
-    return `<span data-selected-corner style="${cornerStyle};pointer-events:none;z-index:9998;left:${x}px;top:${y}px"></span>`;
+    if (isPointOccluded(x, y, frame)) return [];
+    return [`<span data-selected-corner style="${cornerStyle};pointer-events:none;z-index:9998;left:${x}px;top:${y}px"></span>`];
   }));
-  const content = [...outlines, ...mateOutlines, ...squares].join("");
+  const content = [...markers, ...squares].join("");
   if (otherOutlines.innerHTML !== content) otherOutlines.innerHTML = content;
+
+  const items = [];
+  for (const frame of activeSelected) {
+    items.push({ frame, stroke: "#2F76FF", width: 2, dash: null, outset: 1 });
+  }
+  if (isActive && hovered && !activeSelected.some((frame) => frame.id === hovered.id)) {
+    items.push({ frame: hovered, stroke: "#2F76FF", width: 1, dash: null, outset: 0 });
+  }
+  for (const frame of mates) {
+    items.push({ frame, stroke: "rgba(47,118,255,0.7)", width: 1, dash: "4 3", outset: 0 });
+  }
+  if (!items.length) {
+    handleOutline.style.display = "none";
+    if (outlineGroup.childNodes.length) {
+      outlineDefs.replaceChildren();
+      outlineGroup.replaceChildren();
+    }
+    return;
+  }
+  handleOutline.style.display = "block";
+  const w = Math.max(window.innerWidth, 1);
+  const h = Math.max(window.innerHeight, 1);
+  const maskNodes = [];
+  const strokeNodes = [];
+  items.forEach(({ frame, stroke, width, dash, outset }, index) => {
+    const occluders = occludersAbove(frame);
+    let maskAttr;
+    if (occluders.length) {
+      const id = `tilde-omask-${index}`;
+      const mask = svgNode("mask", { id, maskUnits: "userSpaceOnUse", x: -100, y: -100, width: w + 200, height: h + 200 });
+      mask.appendChild(svgNode("rect", { x: -100, y: -100, width: w + 200, height: h + 200, fill: "white" }));
+      for (const { rect, isEllipse } of occluders) {
+        if (isEllipse) {
+          mask.appendChild(svgNode("ellipse", { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2, rx: rect.width / 2, ry: rect.height / 2, fill: "black" }));
+        } else {
+          mask.appendChild(svgNode("rect", { x: rect.x, y: rect.y, width: rect.width, height: rect.height, fill: "black" }));
+        }
+      }
+      maskNodes.push(mask);
+      maskAttr = `url(#${id})`;
+    }
+    const attrs = {
+      x: frame.x - outset, y: frame.y - outset, width: frame.width + outset * 2, height: frame.height + outset * 2,
+      fill: "none", stroke, "stroke-width": width,
+    };
+    if (dash) attrs["stroke-dasharray"] = dash;
+    if (maskAttr) attrs.mask = maskAttr;
+    strokeNodes.push(svgNode("rect", attrs));
+  });
+  outlineDefs.replaceChildren(...maskNodes);
+  outlineGroup.replaceChildren(...strokeNodes);
 }
 
 export function showHandles() {
   const active = isWireframeEditing();
   const selected = selection.selected ? frameOf(selection.selected) : null;
   const isSelectionShown = Boolean(selected && active && !labelled && !editing);
-  selectionOutline.style.display = isSelectionShown ? "block" : "none";
-  if (isSelectionShown) {
-    Object.assign(selectionOutline.style, { left: `${selected.x}px`, top: `${selected.y}px`, width: `${selected.width}px`, height: `${selected.height}px` });
-  }
-  drawOtherOutlines(isSelectionShown);
+  selectionOutline.style.display = "none";
   const group = selection.hovered ?? selection.selected;
   const frame = group ? frameOf(group) : null;
   const isShown = Boolean(frame && active && !labelled && !editing);
+  drawOutlines(isSelectionShown ? selectedFrames() : [], isShown ? frame : null, active && !labelled && !editing);
   // A free text has no size of its own to change, and moves by a drag on it.
   const isFreeText = frame?.customData.tildeWireframe === "text";
-  setActiveTag(isShown && selection.hovered ? selection.hovered : null);
-  handleOutline.style.display = isShown ? "block" : "none";
   chip.style.display = isShown ? "flex" : "none";
-  for (const handle of corners) handle.style.display = isShown && !isFreeText ? "block" : "none";
-  grip.style.display = isShown && !isFreeText ? "flex" : "none";
   typeMenu.style.display = isShown && selection.menu === "kinds" ? "flex" : "none";
-  if (!isShown) return;
+  if (!isShown) {
+    for (const handle of corners) handle.style.display = "none";
+    grip.style.display = "none";
+    return;
+  }
   const kind = frame.customData.tildeWireframe;
-  Object.assign(handleOutline.style, { left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.width}px`, height: `${frame.height}px` });
   for (const handle of corners) {
+    if (isFreeText) {
+      handle.style.display = "none";
+      continue;
+    }
     const { x, y } = cornerPoint(frame, handle.dataset.corner);
-    Object.assign(handle.style, { left: `${x}px`, top: `${y}px` });
+    if (isPointOccluded(x, y, frame)) {
+      handle.style.display = "none";
+    } else {
+      handle.style.display = "block";
+      Object.assign(handle.style, { left: `${x}px`, top: `${y}px` });
+    }
   }
   const lead = isFreeText ? `<span style="margin-right:4px">⠿ Text</span>` : `<span data-menu="kinds" title="Style and options" style="margin-right:4px">⠿ ${kindNames[kind]} ▾</span>`;
   const content = `${lead}${chipControls(frame)}${deleteButton}`;
   if (lastChipHTML !== content) { lastChipHTML = content; chip.innerHTML = content; lastChipSize = null; }
   placeChip(frame);
-  placeGrip(frame);
+  if (isFreeText) {
+    grip.style.display = "none";
+  } else {
+    placeGrip(frame);
+  }
 
   if (selection.menu === "kinds") {
     const values = kindOrder.includes(kind) ? kindOrder : [...kindOrder, kind];
@@ -270,26 +342,23 @@ export function showHandles() {
   }
 }
 
-// The chip sits flush on the same baseline as the label tag (4 pt above the component),
-// right-aligned with its right edge, and never covers the label tag. If there is no room above
-// or beside the tag without leaving the screen, it moves just below the component.
+// The chip sits 4 pt above the component, right-aligned with its right edge and clear of any
+// top-left group badge, or just below the component when near the top or right edge.
 function placeChip(frame) {
   if (!lastChipSize) { const rect = chip.getBoundingClientRect(); lastChipSize = { width: rect.width, height: rect.height }; }
   const { width, height } = lastChipSize;
-  const minLeftAfterTag = frame.x + shownTagWidth(frame) + 6;
+  const badge = shownTagWidth(frame);
+  const minLeftAfterBadge = badge ? frame.x + badge + 6 : -Infinity;
   let side = "above";
-  let left = Math.max(frame.x + frame.width - width, minLeftAfterTag);
+  let left = Math.max(frame.x + frame.width - width, minLeftAfterBadge);
   let top = frame.y - gap.above - height;
-  if (top < 0 || left + width > window.innerWidth) {
-    if (top < 0) {
-      side = "below";
-      top = frame.y + frame.height + gap.below;
-    } else if (window.innerWidth - width < minLeftAfterTag) {
-      // Near the right edge where clamping left would cover the tag: drop below instead.
-      side = "below";
-      top = frame.y + frame.height + gap.below;
-      left = frame.x + frame.width - width;
-    }
+  if (top < 0) {
+    side = "below";
+    top = frame.y + frame.height + gap.below;
+  } else if (badge && window.innerWidth - width < minLeftAfterBadge) {
+    side = "below";
+    top = frame.y + frame.height + gap.below;
+    left = frame.x + frame.width - width;
   }
   chip.dataset.side = side;
   Object.assign(chip.style, {
@@ -298,20 +367,26 @@ function placeChip(frame) {
   });
 }
 
-// The grip sits on the top edge, at its middle, from 2 points above it, where the tag and a chip
-// above the component end, so it never covers them. A tag inside the component, at the top of
-// the screen, pushes it right, or under the tag where there is no room.
+// The grip sits on the middle of the top edge, from 2 points above it, clear of a chip above the
+// component and any inside group badge at the top of the screen.
 function placeGrip(frame) {
   grip.style.background = paletteOf(frame.customData.tildeWireframe).main;
   let left = frame.x + frame.width / 2 - gripSize.width / 2;
   let top = frame.y - 2;
-  const tag = { left: frame.x, right: frame.x + shownTagWidth(frame), top: tagTop(frame), bottom: tagTop(frame) + tagHeight };
-  const isOverTag = (x, y) => x < tag.right && x + gripSize.width > tag.left && y < tag.bottom && y + gripSize.height > tag.top;
-  if (isOverTag(left, top)) {
-    const afterTag = tag.right + 4;
-    if (afterTag + gripSize.width <= frame.x + frame.width - 8) left = afterTag;
-    else top = tag.bottom + 2;
+  const badge = shownTagWidth(frame);
+  if (badge) {
+    const box = { left: frame.x, right: frame.x + badge, top: tagTop(frame), bottom: tagTop(frame) + badgeSize };
+    if (left < box.right && left + gripSize.width > box.left && top < box.bottom && top + gripSize.height > box.top) {
+      const afterBadge = box.right + 4;
+      if (afterBadge + gripSize.width <= frame.x + frame.width - 8) left = afterBadge;
+      else top = box.bottom + 2;
+    }
   }
+  if (isPointOccluded(left + gripSize.width / 2, top + gripSize.height / 2, frame)) {
+    grip.style.display = "none";
+    return;
+  }
+  grip.style.display = "flex";
   Object.assign(grip.style, { left: `${left}px`, top: `${top}px` });
 }
 

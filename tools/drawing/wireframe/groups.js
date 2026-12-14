@@ -52,10 +52,21 @@ export function copiesOf(frames) {
 }
 
 // The smallest component that `rect` is fully inside, if any. A free text holds nothing.
+const contains = (outer, inner) => outer.x <= inner.x && outer.y <= inner.y
+  && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
+
 export function outerOf(rect) {
-  const holds = (outer) => rect.x >= outer.x && rect.y >= outer.y && rect.x + rect.width <= outer.x + outer.width && rect.y + rect.height <= outer.y + outer.height;
-  const outers = components().filter((element) => element.customData.tildeWireframe !== "text" && holds(element));
+  const outers = components().filter((element) => element.customData.tildeWireframe !== "text" && contains(element, rect));
   return outers.sort((a, b) => a.width * a.height - b.width * b.height)[0];
+}
+
+// The parent of `frames` when grouped: the component that encloses all others (largest by area if
+// several match), or else the largest component by area.
+export function groupParent(frames) {
+  if (!frames.length) return null;
+  const enclosing = frames.filter((outer) => frames.every((inner) => inner.id === outer.id || contains(outer, inner)));
+  const candidates = enclosing.length ? enclosing : frames;
+  return candidates.reduce((best, frame) => (frame.width * frame.height > best.width * best.height ? frame : best));
 }
 
 // Group has something to do: one of `frames` is not a child of `parent` yet.
@@ -75,7 +86,7 @@ export function groupUnder(parent, frames) {
   setParent(children, key);
 }
 
-// In a group, for its label's mark: a child, or a parent with a child. Also one that Done took.
+// In a group, for its group badge: a child, or a parent with a child. Also one that Done took.
 export function isInGroup(frame) {
   const { key, parent } = frame.customData;
   return Boolean(parent) || Boolean(key && live().some((element) => element.customData?.parent === key));

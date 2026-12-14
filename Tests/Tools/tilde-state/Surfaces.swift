@@ -47,7 +47,6 @@ enum Surfaces {
 
         case .settings:
             let model = try await settings(state.settings!)
-            model.wireframes.set(state.wireframes ?? false)
             return try await hosted(SettingsView(model: model), size: size)
 
         case .setup:
@@ -229,7 +228,6 @@ enum Surfaces {
     }
 
     private static func apply(_ state: UIState, drafts: [Draft], to controller: AnnotationController) {
-        controller.wireframes.set(state.wireframes ?? false)
         let notice: PauseNotice? = switch state.pauseNotice {
         case .escape: .escape
         case .otherApp: .otherApp

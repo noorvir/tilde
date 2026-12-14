@@ -82,38 +82,49 @@ extension AnnotationController {
         makeOverlayKey()
     }
 
-    /// A press on the floating HUD. On an inactive HUD it first makes the session active, with
-    /// the mode still paused: the button under the press then acts as on an active HUD, in
-    /// the same click.
+    /// A press on the floating HUD. Avoids activating the app or moving key focus synchronously
+    /// during `mouseDown` so SwiftUI buttons on this non-activating panel fire on the first click.
+    /// On an inactive HUD, flips inactive state synchronously so the button under the press acts
+    /// as on an active HUD, and defers focus changes until release.
     func hudPressed() {
-        guard isInactive else {
+        wasInactiveAtHUDPress = isInactive
+        if isInactive {
+            dispatch(.activate, with: [.comeForward: {}])
+        }
+        countAtHUDPress = dispatchCount
+    }
+
+    /// The press ended. After any button action on the HUD runs on release, restores active
+    /// keyboard focus to Tilde (so clicking another app later reliably resigns key/active and
+    /// turns the HUD inactive), or resumes an inactive session on empty HUD background.
+    func hudReleased() {
+        guard let count = countAtHUDPress else {
+            return
+        }
+        let wasInactive = wasInactiveAtHUDPress
+        countAtHUDPress = nil
+        wasInactiveAtHUDPress = false
+        DispatchQueue.main.async { [self] in
+            if wasInactive, dispatchCount == count, flow.session?.resumesOnStart == true {
+                dispatch(.startShortcut)
+                return
+            }
+            guard holdsKeyboard, isOpen, !isInactive, !isRecordMode else {
+                return
+            }
+            let needsFocus = dispatchCount == count || NSApp?.isActive != true || NSApp?.keyWindow == nil
+            guard needsFocus else {
+                return
+            }
             // In a session limited to Tilde's browser, the browser's window has the keys, as
             // after a click on its toolbar: the overlay does not take them from it. The canvas
             // and an open comment take them as usual.
-            if hud.isInBrowser, !isDrawing, !isRecordMode, !commentBox.isOpen, previewCard.id == nil, let window = browser.window {
+            if hud.isInBrowser, !isDrawing, !commentBox.isOpen, previewCard.id == nil, let window = browser.window {
                 NSApp.activate(ignoringOtherApps: true)
                 window.makeKeyAndOrderFront(nil)
                 return
             }
             takeKeyboard()
-            return
-        }
-        dispatch(.activate)
-        countAtHUDPress = dispatchCount
-    }
-
-    /// The press ended. One that made the session active and was on no button resumes the
-    /// mode that went inactive, as the start shortcut does. A turn later: a button acts
-    /// while the release is handled.
-    func hudReleased() {
-        guard let count = countAtHUDPress else {
-            return
-        }
-        countAtHUDPress = nil
-        DispatchQueue.main.async { [self] in
-            if dispatchCount == count, flow.session?.resumesOnStart == true {
-                dispatch(.startShortcut)
-            }
         }
     }
 

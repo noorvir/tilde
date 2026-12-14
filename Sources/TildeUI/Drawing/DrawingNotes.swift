@@ -39,11 +39,6 @@ final class DrawingNotes: ObservableObject {
         panel.setTool(tool)
     }
 
-    /// Updates the stored tool preference without focusing or showing the canvas.
-    func resetTool(_ tool: String) {
-        self.tool = tool
-    }
-
     /// Draw and Wireframe stay through a pause: what was drawn stays on screen, and the mouse
     /// goes through the canvas.
     func setPaused(_ isPaused: Bool) {

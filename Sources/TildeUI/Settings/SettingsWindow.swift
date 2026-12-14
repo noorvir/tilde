@@ -129,7 +129,6 @@ final class SettingsModel: ObservableObject {
     /// The shortcut that waits for a key press.
     @Published var recordingShortcut: ShortcutStore.Action?
     let setup: AgentSetup
-    let wireframes: WireframeSwitch
     let shortcuts: ShortcutStore
     let browser: BrowserController
     let history: HistoryModel
@@ -146,13 +145,12 @@ final class SettingsModel: ObservableObject {
     let permissions: () -> (screenRecording: Bool, accessibility: Bool)
 
     init(
-        setup: AgentSetup, wireframes: WireframeSwitch, shortcuts: ShortcutStore, browser: BrowserController, history: HistoryModel, server: ServerState, updates: Updates, version: String,
+        setup: AgentSetup, shortcuts: ShortcutStore, browser: BrowserController, history: HistoryModel, server: ServerState, updates: Updates, version: String,
         onResult: @escaping (InstallResult) -> Void = { _ in }, onResetHUD: @escaping () -> Void = {}, onOpenSetup: @escaping () -> Void = {},
         cookieBrowsers: @escaping () -> [CookieBrowser] = CookieBrowser.installed,
         permissions: @escaping () -> (screenRecording: Bool, accessibility: Bool) = { (ScreenCapture.isAllowed, AXIsProcessTrusted()) }
     ) {
         self.setup = setup
-        self.wireframes = wireframes
         self.shortcuts = shortcuts
         self.browser = browser
         self.history = history
@@ -220,7 +218,7 @@ struct SettingsView: View {
                 }
             }
         case .shortcuts:
-            ShortcutSettings(shortcuts: model.shortcuts, wireframes: model.wireframes, recording: $model.recordingShortcut)
+            ShortcutSettings(shortcuts: model.shortcuts, recording: $model.recordingShortcut)
         case .history:
             HistorySettings(history: model.history)
         case .changelog:

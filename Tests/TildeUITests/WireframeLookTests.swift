@@ -3,8 +3,7 @@ import AppKit
 import Testing
 
 /// The construction look of wireframe components on the drawing canvas's page: dashed edges and
-/// corner ticks, fill and fade, the label tag, kind colours, and the shapes that Tilde blurs the
-/// screen under.
+/// corner ticks, fill and fade, kind colours, and the shapes that Tilde blurs the screen under.
 @MainActor
 @Suite(.tags(.webKit), .webKitRuns)
 struct WireframeLookTests {
@@ -28,11 +27,6 @@ struct WireframeLookTests {
     /// The shapes in the page's last message to blur under.
     private func under() throws -> String? {
         page.messages.last { $0.hasPrefix("under:") }.map { String($0.dropFirst("under:".count)) }
-    }
-
-    /// The texts of the look, joined with commas.
-    private func texts() async throws -> String? {
-        try await page.run("[...document.querySelectorAll('#tilde-look text')].map((text) => text.textContent).join()") as? String
     }
 
     /// Wireframe components render in the default construction style: dashed borders and corner ticks.
@@ -66,22 +60,6 @@ struct WireframeLookTests {
 
         try await page.draw("clear()")
         #expect(try under() == "[]")
-    }
-
-    /// The label is a tag on the component's top left edge, or inside it at the top of the
-    /// screen; a click on the tag types it in place, on the tag.
-    @Test func theLabelIsATagAtTheTopLeft() async throws {
-        try await page.draw("setTool('wireframe', 'card')")
-        try await restore("[{type: 'card', rect: [200, 150, 240, 120], label: 'Plan'}, {type: 'list', rect: [500, 5, 100, 200], label: 'Tags'}]")
-        #expect(try await texts() == "Plan,Tags")
-        #expect(try await count(##"rect[x="200"][y="124"][width="38"][height="22"]"##) == 1)
-        #expect(try await count(##"rect[x="500"][y="9"]"##) == 1)
-
-        try await page.click(CGPoint(x: 210, y: 135))
-        #expect(try await page.shows("#tilde-label"))
-        #expect(try await page.run("[getComputedStyle(document.getElementById('tilde-label')).left, getComputedStyle(document.getElementById('tilde-label')).top].join()") as? String == "200px,124px")
-        // While it is typed, the tag shows only in the field.
-        #expect(try await count("text") == 1)
     }
 
     /// While a component is drawn, it shows in the look of its tool, as it will be.
@@ -123,64 +101,6 @@ struct WireframeLookTests {
         #expect(try await count(##"rect[height="6"]"##) == 0)
     }
 
-    /// Every component has a tag, also with no label: then it says "Add label" in faded text.
-    /// The pointer over the component or its tag only darkens it: its size stays.
-    @Test func anEmptyTagSaysAddLabelAndKeepsItsSize() async throws {
-        try await page.draw("setTool('wireframe', 'card')")
-        try await restore("[{type: 'card', rect: [200, 150, 240, 120]}]")
-        let emptyTag = ##"rect[x="200"][y="124"][width="73"][height="22"][fill="#2F7BF6"]"##
-        #expect(try await count(emptyTag) == 1)
-        #expect(try await texts() == "Add label")
-
-        try await page.hover(CGPoint(x: 320, y: 210))
-        #expect(try await count(##"rect[x="200"][y="124"][width="73"][height="22"][fill="#1D5BD8"]"##) == 1)
-        #expect(try await texts() == "Add label")
-        try await page.hover(CGPoint(x: 260, y: 135))
-        #expect(try await texts() == "Add label")
-
-        try await page.hover(CGPoint(x: 800, y: 600))
-        try await Task.sleep(for: .milliseconds(260))
-        #expect(try await count(emptyTag) == 1)
-    }
-
-    /// Done takes the components for the agent's pictures: an empty tag goes, a label stays.
-    @Test func doneLeavesNoEmptyTagInThePictures() async throws {
-        try await page.draw("setTool('wireframe', 'card')")
-        try await restore("[{type: 'card', rect: [200, 150, 240, 120]}, {type: 'card', rect: [600, 150, 240, 120], label: 'Plan'}]")
-        #expect(try await count(##"rect[height="22"]"##) == 2)
-
-        _ = try await page.takeShapes()
-        #expect(try await count(##"rect[height="22"]"##) == 1)
-        #expect(try await texts() == "Plan")
-    }
-
-    /// A click on a tag types the label in place, on the tag, which grows with the text. Return
-    /// or a click elsewhere keeps it; Esc keeps the label as it was.
-    @Test func aClickOnTheTagEditsTheLabel() async throws {
-        try await page.draw("setTool('wireframe', 'card')")
-        try await restore("[{type: 'card', rect: [200, 150, 240, 120]}]")
-        try await page.click(CGPoint(x: 210, y: 135))
-        #expect(try await page.shows("#tilde-label"))
-        let place = "[getComputedStyle(document.getElementById('tilde-label')).left, getComputedStyle(document.getElementById('tilde-label')).top].join()"
-        #expect(try await page.run(place) as? String == "200px,124px")
-        try await page.typeLabel("Pricing plans")
-        #expect(try await page.run("document.getElementById('tilde-label').style.width") as? String == "101px")
-        try await page.press("Enter")
-        #expect(try await page.shapes().map(\.label) == ["Pricing plans"])
-        #expect(try await page.shapes().map(\.rect) == [[200, 150, 240, 120]])
-
-        try await page.click(CGPoint(x: 210, y: 135))
-        try await page.typeLabel("Plans")
-        try await page.press("Escape")
-        #expect(try await page.shapes().map(\.label) == ["Pricing plans"])
-
-        try await page.click(CGPoint(x: 210, y: 135))
-        try await page.typeLabel("Plans")
-        try await page.click(CGPoint(x: 800, y: 600))
-        #expect(try await page.shapes().map(\.label) == ["Plans"])
-        #expect(try await texts() == "Plans")
-    }
-
     /// The Wireframe tool draws with no colour of Excalidraw's own; Draw tools after it draw in
     /// Draw's colour again.
     @Test func drawKeepsItsColourAfterWireframeTool() async throws {
@@ -192,31 +112,23 @@ struct WireframeLookTests {
         #expect(shapes.map { $0["color"]?.stringValue } == ["#FF3B30"])
     }
 
-    /// Each group of kinds has its colour on its border, lines, fill, tag, and the label field:
+    /// Each group of kinds has its colour on its border, lines, and fill:
     /// blue for a card, teal for a table and a list, orange for a button and a dropdown.
+    /// Components render with no label tag.
     @Test func coloursFollowTheKind() async throws {
         let all = "borders: ['top', 'right', 'bottom', 'left']"
         try await restore(
             "[{type: 'card', rect: [10, 30, 100, 60], \(all)}, {type: 'table', rect: [150, 30, 100, 60], \(all)}, {type: 'list', rect: [300, 30, 100, 60], \(all)}, "
-                + "{type: 'button', rect: [450, 30, 100, 40], label: 'Buy', \(all)}, {type: 'dropdown', rect: [600, 30, 120, 30], \(all)}]"
+                + "{type: 'button', rect: [450, 30, 100, 40], \(all)}, {type: 'dropdown', rect: [600, 30, 120, 30], \(all)}]"
         )
         func borders(_ colour: String) async throws -> Int {
             try await count(##"rect[fill="none"][stroke="\##(colour)"]"##)
         }
-        func tags(_ colour: String) async throws -> Int {
-            try await count(##"rect[height="22"][fill="\##(colour)"]"##)
-        }
         #expect(try await borders("#2F7BF6") == 1)
         #expect(try await borders("#0E9384") == 2)
         #expect(try await borders("#E0660F") == 2)
-        #expect(try await tags("#0E9384") == 2)
-        #expect(try await tags("#E0660F") == 2)
         #expect(try await count(##"line[stroke="#0E9384"]"##) == 3)
-
-        try await page.draw("setTool('wireframe', 'card')")
-        try await page.click(CGPoint(x: 470, y: 14))
-        #expect(try await page.shows("#tilde-label"))
-        #expect(try await page.run("getComputedStyle(document.getElementById('tilde-label')).backgroundColor") as? String == "rgb(224, 102, 15)")
+        #expect(try await count("text") == 0)
     }
 
     /// A part inside another component has a white gap round its border; one on its own has none,

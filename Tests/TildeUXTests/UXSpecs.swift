@@ -922,7 +922,7 @@ struct UXSpecs {
     @Test func doubleControlSwitchesTheSessionBetweenActiveAndInactive() async throws {
         let window = try ChangingWindow()
         defer { window.close() }
-        try await withApp(defaults: ["wireframes": "true"]) { app in
+        try await withApp { app in
             try window.show("typing")
             for _ in 0..<60 where try await app.focus().app != window.pid {
                 try await Task.sleep(for: .milliseconds(100))
@@ -1104,7 +1104,7 @@ struct UXSpecs {
     @Test func aWireframeOnAWindowReachesTheAgentWithItsTwoPictures() async throws {
         let window = try ChangingWindow()
         defer { window.close() }
-        try await withApp(defaults: ["wireframes": "true"]) { app in
+        try await withApp { app in
             let agent = try await MCPAgent(port: app.port, name: "Codex")
             let reply = try await agent.call("start_annotation", ["wait_seconds": 0])
             let session = try #require(reply.text.components(separatedBy: "session_id: ").last?.prefix(while: { $0 != "." && $0 != " " && $0 != "\n" }))
@@ -1206,11 +1206,11 @@ struct UXSpecs {
             #expect(try await !app.seen().contains { $0.name == "add" })
             step("comment")
 
-            // Edit Wireframe restores the card where it was; moved and Done, it replaces the note.
+            // Edit Drawing restores the card where it was; moved and Done, it replaces the note.
             try await app.press("Show notes")
             try await app.press("No comment")
             try await app.waitToSee("1 of 1")
-            try await app.press("Edit Wireframe")
+            try await app.press("Edit Drawing")
             try await app.waitToSee("Done, ⌘↩")
             let mark = after.mark
             // Cover the card's top and bottom dashed borders (construction style has a light interior fill).
@@ -1320,12 +1320,12 @@ struct UXSpecs {
             try await app.menu("Settings")
             try await app.accessibilityPress("Configuration")
             let settings = try await app.waitToSee("Tilde Settings", role: "AXWindow").frame
-            // Its page scrolls to the beta switches.
-            var toggle = try await app.waitToSee("Wireframes", role: "AXCheckBox").frame
+            // Its page scrolls to the beta switch.
+            var toggle = try await app.waitToSee("Remote machines", role: "AXCheckBox").frame
             for _ in 0..<8 where !settings.insetBy(dx: 0, dy: 20).contains(toggle) {
                 try await app.scroll(at: CGPoint(x: settings.maxX - 200, y: settings.midY), by: -10)
                 try await Task.sleep(for: .milliseconds(500))
-                toggle = try await app.waitToSee("Wireframes", role: "AXCheckBox").frame
+                toggle = try await app.waitToSee("Remote machines", role: "AXCheckBox").frame
             }
             let screen = try #require(NSScreen.screens.first).frame
             try #require(screen.contains(toggle) && settings.contains(toggle), "The switch is at \(toggle), Settings at \(settings)")
@@ -1354,14 +1354,14 @@ struct UXSpecs {
             try await app.hover(over: CGPoint(x: center.x - 30, y: center.y))
             try await app.click(at: center)
             try await Task.sleep(for: .milliseconds(500))
-            if try readDefault("wireframes") != "1" {
+            if try readDefault("remoteMachines") != "1" {
                 try await app.click(at: center)
             }
             let end = Date().addingTimeInterval(3)
-            while try readDefault("wireframes") != "1", Date() < end {
+            while try readDefault("remoteMachines") != "1", Date() < end {
                 try await Task.sleep(for: .milliseconds(100))
             }
-            #expect(try readDefault("wireframes") == "1")
+            #expect(try readDefault("remoteMachines") == "1")
             #expect(try await !app.seen().contains { $0.name == "add" })
             try await app.waitToSee("Annotating")
             step("switch on")
@@ -1404,7 +1404,7 @@ struct UXSpecs {
         defer { window.close() }
         let frame = ChangingWindow.frame
         let drawn = CGRect(x: frame.minX + 80, y: frame.minY + 120, width: 200, height: 100)
-        try await withApp(defaults: ["wireframes": "true"]) { app in
+        try await withApp { app in
             try await drawRectangle(app, in: drawn)
             try await app.key(.escape)
             var part = try await sides(app, near: drawn)
@@ -1456,8 +1456,8 @@ struct UXSpecs {
             try await app.click(at: CGPoint(x: card.maxX + 120, y: card.maxY + 60))
             step("pointer left at the right")
 
-            // A row through the part's label tag, which is solid from the part's left side.
-            let row = card.minY - 10
+            // A row through the part's top-left corner tick, solid at its left side and below the corner handle.
+            let row = card.minY + 8
             let start = try #require(try await app.screen().firstX(onRow: row, from: card.minX - 100, to: card.maxX, where: Picture.isWireframe))
             let width = card.width + 300
             async let recorded = app.recordRow(at: row, from: card.minX - 100, width: width, seconds: 2)
@@ -1484,7 +1484,7 @@ struct UXSpecs {
         let window = try ChangingWindow()
         defer { window.close() }
         let frame = ChangingWindow.frame
-        try await withApp(defaults: ["wireframes": "true"]) { app in
+        try await withApp { app in
             try await drawRectangle(app, in: CGRect(x: frame.minX + 60, y: frame.minY + 60, width: 200, height: 100))
             try await app.key(.escape)
             let card = try await sides(app, near: CGRect(x: frame.minX + 60, y: frame.minY + 60, width: 200, height: 100))
@@ -1566,7 +1566,7 @@ struct UXSpecs {
 
     /// The sides of the part near `rect` as the screen shows them: for each side, the line
     /// within 12 points of that side of `rect` with the most wireframe pixels, along a part of
-    /// it clear of the corners, the tag, the grip and the chip.
+    /// it clear of the corners, the grip and the chip.
     private func sides(_ app: TildeApp, near rect: CGRect, sourceLocation: SourceLocation = #_sourceLocation) async throws -> CGRect {
         let offsets = stride(from: -12.0, through: 12.0, by: 0.5)
         let end = Date().addingTimeInterval(4)
@@ -1582,7 +1582,7 @@ struct UXSpecs {
                 return best.0
             }
             let column = { (x: Double) in CGRect(x: x, y: rect.minY + rect.height * 0.3, width: 0.5, height: rect.height * 0.4) }
-            // Right of the top grip and left of the chip: the label's tag stands at the left.
+            // Right of the top grip and left of the chip.
             let row = { (y: Double) in CGRect(x: rect.minX + rect.width * 0.6, y: y, width: rect.width * 0.15, height: 0.5) }
             if let left = line(rect.minX, column), let right = line(rect.maxX, column), let top = line(rect.minY, row), let bottom = line(rect.maxY, row) {
                 return CGRect(x: left, y: top, width: right - left, height: bottom - top)

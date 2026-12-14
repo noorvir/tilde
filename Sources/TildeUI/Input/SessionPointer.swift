@@ -179,7 +179,7 @@ extension AnnotationController {
         if isOverLabel {
             hover = nil
         }
-        if !isOverLabel, drawing.isWireframeTool || (drawing.isToolDown && drawing.panel.hasWireframes) {
+        if !isOverLabel, drawing.isWireframeTool || drawing.panel.hasWireframes {
             drawing.panel.setOverLabel(false)
             wireframe.pointerMoved(to: point)
             return

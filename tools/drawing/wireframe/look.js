@@ -1,10 +1,10 @@
 // The look of wireframe components: an SVG over the canvas in the construction style (dashed
 // lines, corner ticks, by-kind colours, light fill and faded/blurred screen underneath).
 // Each has square corners, a plain inner block in place of its content, the lines that make
-// its kind, a label tag at its top left (with a group mark when grouped), and optional centred text.
+// its kind, and optional centred text.
 
 import { api, live, post, taken } from "../scene.js";
-import { clamp, newData, rowsOf } from "./components.js";
+import { clamp, newData, orderedComponents, rowsOf } from "./components.js";
 import { isInGroup } from "./groups.js";
 import { wireframeTool } from "./mode.js";
 
@@ -33,9 +33,10 @@ function node(name, attributes = {}) {
 
 export const lookLayer = node("svg", { id: "tilde-look", "aria-hidden": "true" });
 lookLayer.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:3;overflow:visible;display:none";
+const defs = node("defs");
 const unders = node("g");
 const tops = node("g");
-lookLayer.append(unders, tops);
+lookLayer.append(defs, unders, tops);
 
 // Suppresses redundant repaints while Draw's Text tool momentarily hides container shapes.
 let suspended = false;
@@ -43,48 +44,71 @@ export function setLookSuspended(value) {
   suspended = value;
 }
 
-export const tagHeight = 22;
+export const badgeSize = 22;
 
 export function tagTop({ y }) {
-  return y >= tagHeight + 4 ? y - tagHeight - 4 : y + 4;
-}
-
-export function tagWidth(text) {
-  return text.length * 7 + 10;
-}
-
-const groupMark = { size: 9, room: 12 };
-const placeholder = "Add label";
-
-let activeGroup = null;
-
-export function setActiveTag(group) {
-  if (group === activeGroup) return;
-  activeGroup = group;
-  drawLook();
-}
-
-function tagText(frame, isGrouped = isInGroup(frame)) {
-  const label = frame.customData.label;
-  const isActive = frame.groupIds[0] === activeGroup;
-  if (label) return { text: label, isPlaceholder: false, isActive, isGrouped, isShown: true };
-  return { text: placeholder, isPlaceholder: true, isActive, isGrouped, isShown: !taken.has(frame.id) };
-}
-
-const widthOf = (tag) => tagWidth(tag.text) + (tag.isGrouped ? groupMark.room : 0);
-
-export function shownTagWidth(frame) {
-  return widthOf(tagText(frame));
-}
-
-export function tagAt(x, y) {
-  return live().filter((element) => isComponent(element) && !taken.has(element.id) && element.customData.typing !== "label").reverse().find((frame) => {
-    const top = tagTop(frame);
-    return x >= frame.x && x <= frame.x + shownTagWidth(frame) && y >= top && y <= top + tagHeight;
-  });
+  return y >= badgeSize + 4 ? y - badgeSize - 4 : y + 4;
 }
 
 const isComponent = (element) => element.customData?.tildeWireframe && element.customData.tildeWireframe !== "text";
+
+export function shownTagWidth(frame) {
+  return isComponent(frame) && isInGroup(frame) ? badgeSize : 0;
+}
+
+const OCCLUSION_PAD = 30;
+
+function overlapsRect(a, b) {
+  return a.x - OCCLUSION_PAD < b.x + b.width
+    && a.x + a.width + OCCLUSION_PAD > b.x
+    && a.y - OCCLUSION_PAD < b.y + b.height
+    && a.y + a.height + OCCLUSION_PAD > b.y;
+}
+
+// Non-text wireframe components stacked above `frame` that overlap its bounds.
+export function occludersAbove(frame) {
+  if (!api || !frame) return [];
+  const ordered = orderedComponents(live().filter((element) => Boolean(element.customData?.tildeWireframe)));
+  const index = ordered.findIndex((element) => element.id === frame.id);
+  if (index < 0) return [];
+  const result = [];
+  for (let i = index + 1; i < ordered.length; i++) {
+    const other = ordered[i];
+    const kind = other.customData?.tildeWireframe;
+    if (kind === "text") continue;
+    if (overlapsRect(frame, other)) result.push({ rect: other, isEllipse: kind === "ellipse" });
+  }
+  return result;
+}
+
+export function isPointOccluded(x, y, frame) {
+  for (const { rect, isEllipse } of occludersAbove(frame)) {
+    if (isEllipse) {
+      const rx = rect.width / 2;
+      const ry = rect.height / 2;
+      if (rx <= 0 || ry <= 0) continue;
+      const dx = (x - (rect.x + rx)) / rx;
+      const dy = (y - (rect.y + ry)) / ry;
+      if (dx * dx + dy * dy <= 1) return true;
+    } else if (x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function buildMask(id, bounds, occluders) {
+  const mask = node("mask", { id, maskUnits: "userSpaceOnUse", x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+  mask.appendChild(node("rect", { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, fill: "white" }));
+  for (const { rect, isEllipse } of occluders) {
+    if (isEllipse) {
+      mask.appendChild(node("ellipse", { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2, rx: rect.width / 2, ry: rect.height / 2, fill: "black" }));
+    } else {
+      mask.appendChild(node("rect", { x: rect.x, y: rect.y, width: rect.width, height: rect.height, fill: "black" }));
+    }
+  }
+  return mask;
+}
 
 const textFont = { size: 13, family: "-apple-system,system-ui,sans-serif" };
 const measure = document.createElement("canvas").getContext("2d");
@@ -140,23 +164,17 @@ export function drawLook() {
     const parent = liveElements[i].customData?.parent;
     if (parent) parentKeys.add(parent);
   }
-  const components = [];
-  for (let i = 0; i < liveElements.length; i++) {
-    const element = liveElements[i];
-    const kind = element.customData?.tildeWireframe;
-    if (!kind) continue;
+  const wireframeElementsList = orderedComponents(liveElements.filter((element) => Boolean(element.customData?.tildeWireframe)));
+  const components = wireframeElementsList.map((element) => {
+    const kind = element.customData.tildeWireframe;
     const { key, parent } = element.customData;
     const isGrouped = Boolean(parent) || Boolean(key && parentKeys.has(key));
-    components.push({
-      id: element.id, version: element.version, kind, rect: element, data: element.customData,
-      tag: tagText(element, isGrouped),
-    });
-  }
+    return { id: element.id, version: element.version, kind, rect: element, data: element.customData, isGrouped };
+  });
   const drawing = api.getAppState().newElement;
   if (wireframeTool && drawing?.type === "rectangle" && !drawing.customData) {
     components.push({
-      id: drawing.id, version: drawing.version, kind: wireframeTool, rect: drawing, data: newData(wireframeTool),
-      tag: { text: placeholder, isPlaceholder: true, isActive: false, isGrouped: false, isShown: true },
+      id: drawing.id, version: drawing.version, kind: wireframeTool, rect: drawing, data: newData(wireframeTool), isGrouped: false,
     });
   }
 
@@ -164,9 +182,8 @@ export function drawLook() {
   const next = components.map((component) => {
     const old = shownById.get(component.id);
     const isNested = components.some((other) => other.kind !== "text" && contains(other.rect, component.rect));
-    const tagKey = `${component.tag.text} ${component.tag.isActive} ${component.tag.isGrouped} ${component.tag.isShown}`;
-    if (old?.version === component.version && old.tagKey === tagKey && old.isNested === isNested) return old;
-    return { id: component.id, version: component.version, tagKey, isNested, ...componentNodes(component, isNested) };
+    if (old?.version === component.version && old.isGrouped === component.isGrouped && old.isNested === isNested) return old;
+    return { id: component.id, version: component.version, isGrouped: component.isGrouped, isNested, ...componentNodes(component, isNested) };
   });
   const isSameOrder = next.length === shown.length && next.every((entry, index) => entry.id === shown[index].id);
   if (isSameOrder) {
@@ -180,29 +197,75 @@ export function drawLook() {
     tops.replaceChildren(...next.map((entry) => entry.top));
   }
   shown = next;
-  sizeLookLayer(components);
+  const bounds = sizeLookLayer(components);
+  applyOcclusionMasks(components, next, bounds);
   postUnder(components);
 }
 
+let lastMaskKey = "";
+
+function applyOcclusionMasks(components, entries, bounds) {
+  if (!bounds) {
+    if (lastMaskKey) {
+      lastMaskKey = "";
+      defs.replaceChildren();
+    }
+    return;
+  }
+  const masks = [];
+  const maskSpecs = [];
+  for (let i = 0; i < components.length; i++) {
+    const component = components[i];
+    const occluders = [];
+    for (let j = i + 1; j < components.length; j++) {
+      const other = components[j];
+      if (other.kind === "text") continue;
+      if (overlapsRect(component.rect, other.rect)) {
+        occluders.push({ rect: other.rect, isEllipse: other.kind === "ellipse" });
+      }
+    }
+    const entry = entries[i];
+    if (occluders.length) {
+      const id = `tilde-occ-${i}`;
+      const spec = `${id}:${occluders.map(({ rect, isEllipse }) => `${rect.x},${rect.y},${rect.width},${rect.height},${isEllipse ? 1 : 0}`).join(";")}`;
+      maskSpecs.push(spec);
+      masks.push({ id, occluders });
+      const attr = `url(#${id})`;
+      if (entry.under.getAttribute("mask") !== attr) entry.under.setAttribute("mask", attr);
+      if (entry.top.getAttribute("mask") !== attr) entry.top.setAttribute("mask", attr);
+    } else {
+      if (entry.under.hasAttribute("mask")) entry.under.removeAttribute("mask");
+      if (entry.top.hasAttribute("mask")) entry.top.removeAttribute("mask");
+    }
+  }
+  const key = `${bounds.x},${bounds.y},${bounds.width},${bounds.height}|${maskSpecs.join("|")}`;
+  if (key === lastMaskKey) return;
+  lastMaskKey = key;
+  defs.replaceChildren(...masks.map(({ id, occluders }) => buildMask(id, bounds, occluders)));
+}
+
 let lastLookBounds = "";
+let currentLookBounds = null;
 
 function sizeLookLayer(components) {
   if (!components.length) {
     if (lastLookBounds !== "none") {
       lastLookBounds = "none";
+      currentLookBounds = null;
       lookLayer.style.display = "none";
     }
-    return;
+    return null;
   }
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (let i = 0; i < components.length; i++) {
-    const { kind, rect, data, tag } = components[i];
+    const { kind, rect, data, isGrouped } = components[i];
     let x0 = rect.x;
-    let y0 = kind === "text" ? rect.y : Math.min(rect.y, tagTop(rect));
+    let y0 = rect.y;
     let x1 = rect.x + rect.width;
     let y1 = rect.y + rect.height;
-    if (kind !== "text" && tag.isShown) {
-      x1 = Math.max(x1, rect.x + widthOf(tag));
+    if (kind !== "text" && isGrouped) {
+      y0 = Math.min(y0, tagTop(rect));
+      x1 = Math.max(x1, rect.x + badgeSize);
     }
     if (data.text) {
       if (kind === "text") {
@@ -226,14 +289,17 @@ function sizeLookLayer(components) {
   const bw = Math.max(1, Math.ceil(maxX + pad) - bx);
   const bh = Math.max(1, Math.ceil(maxY + pad) - by);
   const key = `${bx},${by},${bw},${bh}`;
-  if (key === lastLookBounds) return;
-  lastLookBounds = key;
-  lookLayer.style.display = "";
-  lookLayer.style.left = `${bx}px`;
-  lookLayer.style.top = `${by}px`;
-  lookLayer.style.width = `${bw}px`;
-  lookLayer.style.height = `${bh}px`;
-  lookLayer.setAttribute("viewBox", `${bx} ${by} ${bw} ${bh}`);
+  if (key !== lastLookBounds) {
+    lastLookBounds = key;
+    currentLookBounds = { x: bx, y: by, width: bw, height: bh };
+    lookLayer.style.display = "";
+    lookLayer.style.left = `${bx}px`;
+    lookLayer.style.top = `${by}px`;
+    lookLayer.style.width = `${bw}px`;
+    lookLayer.style.height = `${bh}px`;
+    lookLayer.setAttribute("viewBox", `${bx} ${by} ${bw} ${bh}`);
+  }
+  return currentLookBounds;
 }
 
 function contains(outer, inner) {
@@ -254,7 +320,7 @@ function postUnder(components) {
   post(`under:${text}`);
 }
 
-function componentNodes({ kind, rect: { x, y, width, height }, data, tag }, isNested) {
+function componentNodes({ kind, rect: { x, y, width, height }, data, isGrouped }, isNested) {
   const { main, dark } = paletteOf(kind);
   const under = node("g");
   const top = node("g");
@@ -312,19 +378,14 @@ function componentNodes({ kind, rect: { x, y, width, height }, data, tag }, isNe
     const centre = textCentre({ x, y, width, height, customData: data });
     top.append(textNode({ ...centre, anchor: "middle", colour: dark }, data.text));
   }
-
-  if (data.typing !== "label" && tag.isShown) {
-    const labelTop = tagTop({ y });
-    const color = tag.isPlaceholder ? "rgba(255,255,255,.7)" : "#FFFFFF";
-    add("rect", { x, y: labelTop, width: widthOf(tag), height: tagHeight, rx: 6, ry: 6, fill: tag.isActive ? dark : main });
-    if (tag.text) {
-      const text = add("text", { x: x + 6, y: labelTop + 15, "font-size": 11, fill: color, "font-family": "ui-monospace,Menlo,monospace" });
-      text.textContent = tag.text;
-    }
-    if (tag.isGrouped) {
-      const left = x + tagWidth(tag.text) - 2;
-      add("path", { "data-group-mark": "", d: `M${left + 0.5} ${labelTop + 7}h6v6h-6zM${left + 3.5} ${labelTop + 10}h6v6h-6z`, fill: "none", stroke: color, "stroke-width": 1 });
-    }
+  if (isGrouped) {
+    const topY = tagTop({ y });
+    add("rect", { x, y: topY, width: badgeSize, height: badgeSize, rx: 6, ry: 6, fill: main });
+    add("path", {
+      "data-group-mark": "",
+      d: `M${x + 6.5} ${topY + 6.5}h6v6h-6zM${x + 9.5} ${topY + 9.5}h6v6h-6z`,
+      fill: "none", stroke: "#FFFFFF", "stroke-width": 1.1,
+    });
   }
   return { under, top };
 }

@@ -77,7 +77,7 @@ struct SessionFlowTests {
         case .discardRecording: return open.clipInProgress
         case .discardComment: return open.panel == .comment && state.facts.commentHasText
         case .clearAll: return state.facts.notes > 0
-        case .cancelSession: return state.facts.notes > 0 || open.holdsClip
+        case .cancelSession: return state.facts.notes > 0 || open.holdsClip || (open.isDrawing && (state.facts.hasWireframes || state.facts.shapes > 0))
         case .restore: return true
         case .deleteNote: return state.facts.notes > 0 && open.panel == .preview
         case .discardShapes: return open.isDrawing && state.facts.shapes > 1 && !state.facts.hasWireframes

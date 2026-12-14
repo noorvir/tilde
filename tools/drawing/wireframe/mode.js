@@ -3,8 +3,8 @@
 // kind); switching to another Draw tool keeps all wireframe components on screen.
 
 import { convertToExcalidrawElements, restoreElements } from "@excalidraw/excalidraw";
-import { isSelectMode, moveCursor } from "../cursor.js";
-import { api, taken, live, isTextField, post } from "../scene.js";
+import { isSelectMode, setMoveCursor } from "../cursor.js";
+import { api, taken, live, changeElements, isTextField, post } from "../scene.js";
 import { selection, setKindIcons, deleteComponent, selectGroup, showHandles, hideHandles } from "./chip.js";
 import { kindNames, kindKeys, wireframeElements, frameOf, changedKind, rebuild } from "./components.js";
 import { clearHistory, record, undoWireframe, redoWireframe } from "./history.js";
@@ -32,7 +32,7 @@ export function setWireframeTool(kind) {
     if (labelled) endLabel(true);
     selectGroup(null);
     hideHandles();
-    moveCursor.textContent = "";
+    setMoveCursor("");
   }
 }
 
@@ -45,9 +45,9 @@ export function hasWireframes() {
 }
 
 // Wireframe handles and selection are interactive while the Wireframe tool is chosen or while
-// no tool is chosen and wireframe components are on the canvas.
+// any wireframe component is on the canvas.
 export function isWireframeEditing() {
-  return Boolean(wireframeTool) || (isSelectMode && hasWireframes());
+  return Boolean(wireframeTool) || hasWireframes();
 }
 
 export function resetWireframeSession() {
@@ -59,19 +59,30 @@ export function resetWireframeSession() {
   hideHandles();
   hideGuides();
   setWireframeWindow(null);
-  moveCursor.textContent = "";
+  setMoveCursor("");
   clearHistory();
 }
 
 export function setComponentComment(group, text) {
-  const frame = frameOf(group);
-  if (!frame) return;
   const comment = (text ?? "").trim() || undefined;
-  if (comment !== frame.customData.comment) {
-    record();
-    rebuild(group, frame, { ...frame.customData, comment });
+  const frame = frameOf(group);
+  if (frame) {
+    if (comment !== frame.customData.comment) {
+      record();
+      rebuild(group, frame, { ...frame.customData, comment });
+    }
+    showHandles();
+    return;
   }
-  showHandles();
+  const element = live().find((candidate) => candidate.id === group && !taken.has(candidate.id) && !candidate.customData?.tildeWireframe);
+  if (!element) return;
+  if (comment !== element.customData?.comment) {
+    record();
+    const nextCustomData = { ...(element.customData ?? {}) };
+    if (comment) nextCustomData.comment = comment;
+    else delete nextCustomData.comment;
+    changeElements([element.id], () => ({ customData: Object.keys(nextCustomData).length ? nextCustomData : undefined }));
+  }
 }
 
 // Restores a saved wireframe or mixed drawing note back onto the canvas for editing.
@@ -81,7 +92,7 @@ export function restoreWireframe({ shapes, origin: [left, top] }) {
     if (isWireframeShape) {
       const [x, y, width, height] = shape.rect;
       const data = Object.fromEntries(
-        ["label", "text", "comment", "borders", "rows", "columns", "filled", "radius", "key", "parent"]
+        ["text", "comment", "borders", "rows", "columns", "filled", "radius", "key", "parent"]
           .filter((key) => shape[key] !== undefined)
           .map((key) => [key, shape[key]])
       );
@@ -89,37 +100,38 @@ export function restoreWireframe({ shapes, origin: [left, top] }) {
       return wireframeElements(kind, { x: x + left, y: y + top, width, height }, data);
     }
     const color = shape.color ?? "#2F76FF";
+    const withComment = (built) => (shape.comment ? built.map((element) => ({ ...element, customData: { ...(element.customData ?? {}), comment: shape.comment } })) : built);
     if (shape.type === "arrow" && shape.from && shape.to) {
       const [x1, y1] = shape.from;
       const [x2, y2] = shape.to;
-      return convertToExcalidrawElements([{
+      return withComment(convertToExcalidrawElements([{
         type: "arrow", x: x1 + left, y: y1 + top,
         points: [[0, 0], [x2 - x1, y2 - y1]],
         strokeColor: color, strokeWidth: 2, roughness: 0,
-      }]);
+      }]));
     }
     if (shape.type === "freehand" && shape.points?.length) {
       const [x0, y0] = shape.points[0];
       const points = shape.points.map(([px, py]) => [px - x0, py - y0]);
-      return restoreElements([{
+      return withComment(restoreElements([{
         type: "freedraw", x: x0 + left, y: y0 + top, points,
         pressures: [], simulatePressure: true,
         strokeColor: color, strokeWidth: 2, roughness: 0,
-      }], null, { refreshDimensions: true });
+      }], null, { refreshDimensions: true }));
     }
     if ((shape.type === "rectangle" || shape.type === "ellipse") && shape.rect) {
       const [x, y, width, height] = shape.rect;
-      return convertToExcalidrawElements([{
+      return withComment(convertToExcalidrawElements([{
         type: shape.type, x: x + left, y: y + top, width, height,
         strokeColor: color, strokeWidth: 2, roughness: 0,
-      }]);
+      }]));
     }
     if (shape.type === "text" && shape.rect && shape.text) {
       const [x, y] = shape.rect;
-      return convertToExcalidrawElements([{
+      return withComment(convertToExcalidrawElements([{
         type: "text", x: x + left, y: y + top, text: shape.text,
         strokeColor: color, fontFamily: 2,
-      }]);
+      }]));
     }
     return [];
   });
@@ -169,7 +181,7 @@ export function keyPressed(event) {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   const kind = shortcutToKind[event.key.toLowerCase()];
   if (!kind) return;
-  const group = target ?? lastDrawnGroup;
+  const group = target ?? (wireframeTool ? lastDrawnGroup : null);
   const frame = group ? frameOf(group) : null;
   if (!frame || frame.customData.tildeWireframe === "text" || taken.has(frame.id)) return;
   event.stopPropagation();

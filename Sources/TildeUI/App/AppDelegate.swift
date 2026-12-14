@@ -118,10 +118,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.global(qos: .utility).async {
             PhoneCapture.allowPhones()
         }
-        // Before the controller reads the switch.
-        WireframeSwitch.migrate(defaults: .standard) {
-            self.controller.archive.all().contains { $0.notes.contains { $0.chip == WireframeMode.chip } }
-        }
         // The note box is for typing: no accent popup, whose input method can hold up a key.
         UserDefaults.standard.register(defaults: ["ApplePressAndHoldEnabled": false])
         let port = UInt16(ProcessInfo.processInfo.environment["TILDE_PORT"] ?? "") ?? 7311
@@ -197,7 +193,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let setupWindow = SetupWindow(model: setupModel, defaults: .standard)
         self.setupWindow = setupWindow
         let model = SettingsModel(
-            setup: setup, wireframes: controller.wireframes, shortcuts: shortcuts, browser: browser, history: history, server: serverState, updates: updates, version: version,
+            setup: setup, shortcuts: shortcuts, browser: browser, history: history, server: serverState, updates: updates, version: version,
             onResult: onResult, onResetHUD: { [controller] in controller.hud.resetPosition() }, onOpenSetup: { setupWindow.show() }
         )
         let settings = SettingsWindow(model: model)

@@ -12,7 +12,7 @@
 
 - **Annotate any element** in any app, with a note attached
 - **Draw** arrows, boxes and free lines on top of the screen
-- **Sketch wireframes** to visually communicate a screen or component (beta)
+- **Sketch wireframes** to visually communicate a screen or component
 - **Record** a display, a window or a connected iPhone
 - Works with **any MCP agent** (Claude Code, Codex, Cursor, Gemini CLI, …)
 - Works with agents on **remote machines** over ssh (beta)
@@ -54,4 +54,4 @@ Tilde copies a small proxy to a machine that you can reach over ssh, and connect
 
 ## Beta features
 
-Wireframes and remote machines are in beta and off by default. Turn them on in **Settings → Configuration → Beta features**.
+Remote machines are in beta and off by default. Turn them on in **Settings → Configuration → Beta features**.

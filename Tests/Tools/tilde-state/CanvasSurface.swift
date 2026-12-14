@@ -12,21 +12,21 @@ enum CanvasSurface {
 
     /// Two cards, a dropdown, a table, a list and a button, over `MockApp`.
     private static let shapes: [JSONObject] = [
-        ["type": "card", "rect": [18, 118, 216, 66], "label": "Plan card", "borders": allBorders],
-        ["type": "card", "rect": [244, 118, 216, 66], "label": "Plan card", "borders": allBorders],
-        ["type": "dropdown", "rect": [480, 132, 160, 30], "label": "Region", "borders": allBorders],
-        ["type": "table", "rect": [20, 204, 420, 186], "label": "GPU table", "borders": allBorders, "rows": 3, "columns": 3],
-        ["type": "list", "rect": [456, 204, 84, 186], "label": "Tags", "borders": allBorders, "rows": 4],
-        ["type": "button", "rect": [556, 300, 84, 32], "label": "Launch", "borders": allBorders],
+        ["type": "card", "rect": [18, 118, 216, 66], "borders": allBorders],
+        ["type": "card", "rect": [244, 118, 216, 66], "borders": allBorders],
+        ["type": "dropdown", "rect": [480, 132, 160, 30], "borders": allBorders],
+        ["type": "table", "rect": [20, 204, 420, 186], "borders": allBorders, "rows": 3, "columns": 3],
+        ["type": "list", "rect": [456, 204, 84, 186], "borders": allBorders, "rows": 4],
+        ["type": "button", "rect": [556, 300, 84, 32], "borders": allBorders],
     ]
     private static let allBorders: JSONValue = ["top", "right", "bottom", "left"]
 
     /// The same components as parts of a section, with a button in the first card: each part
     /// has a white gap round its border.
     private static let nestedShapes: [JSONObject] = [
-        ["type": "section", "rect": [8, 104, 652, 296], "label": "Pricing", "borders": allBorders],
+        ["type": "section", "rect": [8, 104, 652, 296], "borders": allBorders],
     ] + shapes + [
-        ["type": "button", "rect": [130, 150, 92, 26], "label": "Choose", "borders": allBorders],
+        ["type": "button", "rect": [130, 150, 92, 26], "borders": allBorders],
     ]
 
     /// The same components with texts, a table's in its header, and a free text below the

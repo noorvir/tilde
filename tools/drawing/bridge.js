@@ -2,9 +2,9 @@
 // must know of.
 
 import { isSelectMode, setOverLabel } from "./cursor.js";
-import { clickArrow, cancelClickArrow, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, shapeAt, drawSelection } from "./draw-mode.js";
+import { clickArrow, cancelClickArrow, clearDrawHover, isDrawChipAt, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, shapeAt, isOnSelectedDrawShape, isNoToolDragging, drawSelection } from "./draw-mode.js";
 import { api, taken, post, live, changeElements, describe, withGroups, isTextField } from "./scene.js";
-import { selection, selectGroup, showHandles } from "./wireframe/chip.js";
+import { selection, showHandles } from "./wireframe/chip.js";
 import { frameOf } from "./wireframe/components.js";
 import { clearHistory, undoWireframe, redoWireframe } from "./wireframe/history.js";
 import { drawLook } from "./wireframe/look.js";
@@ -42,11 +42,11 @@ function takeNewShapes() {
   if (!elements.length) return "";
   elements.forEach((element) => taken.add(element.id));
   // No outline in the note's pictures.
-  api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+  clearDrawHover(true);
+  api.updateScene({ appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
   drawSelection();
   api.history.clear();
   clearHistory();
-  // Their empty tags go before the pictures are taken.
   drawLook();
   groupChanged();
   return JSON.stringify(elements.map(describe));
@@ -76,7 +76,7 @@ function setSnapTargetsHere(targets) {
 // or Draw shapes.
 function takesPointer(x, y) {
   if (!isSelectMode) return true;
-  return wireframeTakesPointer(x, y) || Boolean(shapeAt(x, y));
+  return wireframeTakesPointer(x, y) || isNoToolDragging() || isDrawChipAt(x, y) || Boolean(shapeAt(x, y)) || isOnSelectedDrawShape(x, y);
 }
 
 // The pointer went through the canvas to a window behind, such as one of Tilde's own.
@@ -138,19 +138,15 @@ export function swallowToolKey(event) {
   }
 }
 
-// Esc reaches Tilde only when the page has nothing of its own to step back from.
+// Esc reaches Tilde unless the style menu or an in-progress click-arrow is open.
 export function escapePressed(event) {
   if (event.key !== "Escape") return;
   if (isTextField(event.target)) return;
   event.preventDefault();
-  if (selection.menu || selection.selected) {
+  if (selection.menu) {
     event.stopPropagation();
-    if (selection.menu) {
-      selection.menu = null;
-      showHandles();
-    } else {
-      selectGroup(null);
-    }
+    selection.menu = null;
+    showHandles();
     return;
   }
   if (clickArrow) {

@@ -12,7 +12,7 @@
 //   wireframe/pointer.js     drawing, moving, resizing and copying with the pointer
 //   wireframe/chip.js        a component's handles: the chip, its style menu, the corners and the grip
 //   wireframe/groups.js      components that move together
-//   wireframe/labels.js      a label or a text typed in place
+//   wireframe/labels.js      component text and free text typed in place
 //   wireframe/snap.js        the lines to snap to, and the guides
 //   wireframe/history.js     undo and redo
 //   wireframe/window.js      the window that the components are on
@@ -27,9 +27,9 @@ import { post, setAPI } from "./scene.js";
 import { contextMenu, contextMenuKey, contextMenuPointer, contextMenuRequested, contextMenuStyle } from "./context-menu.js";
 import { escapePressed, focusChanged, swallowToolKey } from "./bridge.js";
 import { cursorRing, labelCursor, moveCursor } from "./cursor.js";
-import { blockPressWithNoTool, commitTextHistory, deleteKey, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
+import { blockPressWithNoTool, commitTextHistory, deleteKey, drawChip, drawChipPointer, drawChipStyle, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
 import { chip, chipStyle, corners, grip, handleOutline, otherOutlines, selectionOutline, typeMenu } from "./wireframe/chip.js";
-import { labelField, labelStyle } from "./wireframe/labels.js";
+import { labelField } from "./wireframe/labels.js";
 import { drawLook, lookLayer } from "./wireframe/look.js";
 import { keyPressed, postChange } from "./wireframe/mode.js";
 import { controlClick, snapPointer } from "./wireframe/pointer.js";
@@ -39,8 +39,8 @@ import { windowOutline } from "./wireframe/window.js";
 document.addEventListener("DOMContentLoaded", () => {
   document.head.appendChild(labelCursor);
   document.body.append(
-    lookLayer, labelField, labelStyle, chipStyle, handleOutline, selectionOutline, otherOutlines, chip, grip, ...corners, typeMenu, moveCursor, windowOutline,
-    guideX, guideY, guideLabel, snapRing, cursorRing, selectionLayer, contextMenu, contextMenuStyle,
+    lookLayer, labelField, chipStyle, handleOutline, selectionOutline, otherOutlines, chip, grip, ...corners, typeMenu, moveCursor, windowOutline,
+    guideX, guideY, guideLabel, snapRing, cursorRing, selectionLayer, drawChip, drawChipStyle, contextMenu, contextMenuStyle,
   );
 });
 
@@ -53,6 +53,8 @@ window.addEventListener("contextmenu", contextMenuRequested);
 document.addEventListener("keydown", contextMenuKey, true);
 // Before every other listener sees the release.
 window.addEventListener("pointerup", moveToRelease, true);
+// Draw shape hover pill takes its clicks before wireframe and Excalidraw listeners.
+for (const type of pointerEvents) window.addEventListener(type, drawChipPointer, true);
 // Wireframe editing takes the pointer before Draw's select-mode handler and Excalidraw.
 for (const type of pointerEvents) window.addEventListener(type, snapPointer, true);
 for (const type of pointerEvents) window.addEventListener(type, blockPressWithNoTool, true);

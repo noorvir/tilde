@@ -14,7 +14,6 @@ struct HUDView: View {
     @ObservedObject private var hud: HUDPlacement
     @ObservedObject private var notices: Notices
     @ObservedObject private var drawing: DrawingNotes
-    @ObservedObject private var wireframes: WireframeSwitch
     @ObservedObject private var browserOffer: BrowserOffer
     @ObservedObject private var savedVideos: SavedVideos
     /// What Record records, which the controller reads for the source's name.
@@ -33,7 +32,6 @@ struct HUDView: View {
         hud = controller.hud
         notices = controller.notices
         drawing = controller.drawing
-        wireframes = controller.wireframes
         browserOffer = controller.browserOffer
         savedVideos = controller.savedVideos
         scope = controller.scope
@@ -223,7 +221,7 @@ struct HUDView: View {
     @ViewBuilder
     private var drawingTools: some View {
         let size = HUDAccessory.size
-        ForEach(Self.drawingTools.filter { $0.tool != "wireframe" || wireframes.isOn }, id: \.tool) { entry in
+        ForEach(Self.drawingTools, id: \.tool) { entry in
             let isOn = drawing.tool == entry.tool && !drawing.isToolDown
             HUDButton(image: Image(systemName: entry.symbol), isOn: isOn, keys: keys(ShortcutStore.Action.allCases.first { $0.drawingTool == entry.tool }), help: entry.help) {
                 controller.setDrawingTool(entry.tool)

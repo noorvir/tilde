@@ -181,7 +181,6 @@ struct PreviewView: View {
     /// The notes, and the flow for whether they can change.
     @ObservedObject var controller: AnnotationController
     @ObservedObject private var previewCard: PreviewCard
-    @ObservedObject private var wireframes: WireframeSwitch
     @ObservedObject private var savedVideos: SavedVideos
     /// Called when a drag of the header moves.
     let onDrag: () -> Void
@@ -195,7 +194,6 @@ struct PreviewView: View {
     ) {
         self.controller = controller
         previewCard = controller.previewCard
-        wireframes = controller.wireframes
         savedVideos = controller.savedVideos
         self.onDrag = onDrag
         self.onResize = onResize
@@ -277,8 +275,8 @@ struct PreviewView: View {
                 previewCard.step(1, in: controller.drafts)
             }
             Spacer()
-            if wireframes.isOn, controller.drafts.first(where: { $0.id == id })?.isWireframe == true {
-                CardButton(symbol: "pencil", title: "Edit Wireframe", help: "Edit the wireframe on the screen") {
+            if controller.drafts.first(where: { $0.id == id })?.isEditableDrawing == true {
+                CardButton(symbol: "pencil", title: "Edit Drawing", help: "Edit the drawing on the screen") {
                     controller.editWireframe(id)
                 }
                 .disabled(!controller.canEditNotes)

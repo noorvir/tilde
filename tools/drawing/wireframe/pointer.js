@@ -1,22 +1,22 @@
 // What the pointer does in wireframe mode: a drag draws a component, also in another, or with
 // no tool moves one; the chip and the top grip move one too, a corner handle resizes one from
 // that corner, and ⌥ and a drag copies one with its children, or the whole selection that it
-// is in. A click selects one, a double-click edits its text,
-// and a click on its tag edits its label. A drag on the text of the selected component, with
-// any tool, moves the text off it as a free text, which moves as a component does. The Text
+// is in. A click selects one and a double-click edits its text. A drag on the text of the
+// selected component, with any tool, moves the text off it as a free text, which moves as a
+// component does. The Text
 // tool's click types a component's text, or a free text where there is no component. A
 // component drawn fully inside another is its child: it moves with it, and alone. ⌘ or ⌃ and
 // a click adds a component to the selection, or takes it out.
 
-import { moveCursor, cursorRing, isSelectMode } from "../cursor.js";
-import { editing, isPressed } from "../draw-mode.js";
+import { setMoveCursor, cursorRing, isSelectMode } from "../cursor.js";
+import { clearDrawSelection, editing, exitDrawHoverSync, hideDrawChip, isDrawHit, isHoveringDraw, isPressed, refreshDrawChip } from "../draw-mode.js";
 import { api, post, postPointer, live } from "../scene.js";
 import { typeMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles } from "./chip.js";
 import { kindNames, newData, changedKind, changedData, wireframeElements, frameOf, componentAt, rebuild } from "./components.js";
 import { copiesOf, descendantsOf, newKey, outerOf, setKey } from "./groups.js";
 import { record } from "./history.js";
-import { labelField, labelled, editLabel, editText, endLabel, isDoubleClick } from "./labels.js";
-import { tagAt, textAt, textBox, textHeight } from "./look.js";
+import { labelField, labelled, editText, endLabel, isDoubleClick } from "./labels.js";
+import { textAt, textBox, textHeight } from "./look.js";
 import { isWireframeEditing, setLastDrawnGroup, wireframeTool } from "./mode.js";
 import { snapLines, nearest, nearestOf, hideGuides, showGuides } from "./snap.js";
 
@@ -25,9 +25,8 @@ import { snapLines, nearest, nearestOf, hideGuides, showGuides } from "./snap.js
 let wireframePress = null;
 // The move or resize under way.
 export let adjusting = null;
-// The pointer is over a component that moves, or over a tag: a press there draws nothing.
+// The pointer is over a component that moves: a press there draws nothing.
 export let isOverComponent = false;
-let lastMoveCursor = "";
 let hoverHideTimer = null;
 
 function cancelHoverHide() {
@@ -44,13 +43,13 @@ const isSecondary = (event) => event.button === 2 && !event.ctrlKey;
 
 // ⌃ and a click on a component adds it to the selection, as ⌘ does: no context menu opens.
 export function controlClick(event) {
-  if (!isWireframeEditing() || !event.ctrlKey || !componentAt(event.clientX, event.clientY)) return;
+  if (!isWireframeEditing() || editing || !event.ctrlKey || !componentAt(event.clientX, event.clientY)) return;
   event.stopImmediatePropagation();
   event.preventDefault();
 }
 
 export function pointerCameBack(x, y) {
-  if (!isWireframeEditing() || adjusting) return;
+  if (editing || (!isWireframeEditing() && !isSelectMode) || adjusting) return;
   const target = document.elementFromPoint(x, y) ?? document.body;
   target.dispatchEvent(new PointerEvent("pointermove", {
     bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true,
@@ -63,11 +62,11 @@ export function stopAdjusting() {
   adjusting = null;
 }
 
-// With no tool, whether a press at this point is for the page: on a component, its label tag
-// or its handles, or anywhere while a label or a comment is typed or a component moves. Tilde
-// lets every other press through to the app behind.
+// With no tool, whether a press at this point is for the page: on a component or its handles,
+// or anywhere while text is typed or a component moves. Tilde lets every other press through
+// to the app behind.
 export function takesPointer(x, y) {
-  return Boolean(labelled || adjusting || componentAt(x, y) || tagAt(x, y) || isHandle(document.elementFromPoint(x, y)));
+  return Boolean(labelled || adjusting || componentAt(x, y) || isHandle(document.elementFromPoint(x, y)));
 }
 
 // The pointer went through to the app behind, which gets its moves meanwhile: as over empty
@@ -87,6 +86,7 @@ export function pointerWentThrough(isPress) {
       if (!selection.menu) {
         selection.hovered = null;
         showHandles();
+        refreshDrawChip();
       }
     }, 220);
   } else if (!selection.menu && !hoverHideTimer) {
@@ -134,6 +134,8 @@ function finishWireframeShape(press) {
 
 // `corner` of a resize: "nw", "ne", "sw" or "se", the one that the pointer moves.
 function startAdjusting(event, frame, mode, from, corner = null) {
+  hideDrawChip();
+  clearDrawSelection();
   selection.hovered = frame.groupIds[0];
   const menuBefore = selection.menu;
   selection.menu = null;
@@ -171,10 +173,10 @@ export function openComponentComment(group) {
   if (!frame) return;
   selection.menu = null;
   showHandles();
-  const label = frame.customData.label || kindNames[frame.customData.tildeWireframe] || "Wireframe";
+  const chipLabel = kindNames[frame.customData.tildeWireframe] || "Wireframe";
   post(`componentComment:${JSON.stringify({
     group,
-    chip: label,
+    chip: chipLabel,
     comment: frame.customData.comment ?? "",
     rect: [frame.x, frame.y, frame.width, frame.height],
   })}`);
@@ -284,14 +286,22 @@ function editWireframe(event) {
     endLabel(true);
   }
   if (!isHandle(event.target)) {
-    // A click on a component's tag types its label.
-    const tagged = tagAt(event.clientX, event.clientY);
-    if (event.type === "pointerdown" && tagged) {
-      event.stopImmediatePropagation();
-      event.preventDefault();
-      selectGroup(tagged.groupIds[0]);
-      editLabel(tagged);
-      return true;
+    if (event.type === "pointerdown" && isDrawHit(event.clientX, event.clientY, event.target, false)) {
+      cancelHoverHide();
+      if (!selection.menu) selection.hovered = null;
+      selectGroup(null);
+      hideHandles();
+      return false;
+    }
+    if (event.type === "pointermove" && !isPressed && isDrawHit(event.clientX, event.clientY, event.target, true)) {
+      cancelHoverHide();
+      if (selection.hovered && !selection.menu) {
+        selection.hovered = null;
+        showHandles();
+      }
+      isOverComponent = false;
+      setMoveCursor("");
+      return false;
     }
     // A press on the selected component's text, with any tool, may move the text off it; ⌥
     // still copies the component.
@@ -317,13 +327,13 @@ function editWireframe(event) {
     if (event.type === "pointermove" && !isPressed) {
       const prevHovered = selection.hovered;
       const prevMenu = selection.menu;
-      // Over a tag is over its component.
-      const group = (componentAt(event.clientX, event.clientY) ?? tagged)?.groupIds[0] ?? null;
+      const group = componentAt(event.clientX, event.clientY)?.groupIds[0] ?? null;
       if (selection.menu) {
         // Keep the open style menu anchored while the pointer moves across the gap to it.
         cancelHoverHide();
       } else if (group) {
         cancelHoverHide();
+        hideDrawChip();
         selection.hovered = group;
       } else if (selection.hovered && !hoverHideTimer) {
         // Short grace window so moving diagonally from the component to the chip keeps it visible.
@@ -332,21 +342,22 @@ function editWireframe(event) {
           if (!selection.menu) {
             selection.hovered = null;
             showHandles();
+            refreshDrawChip();
           }
         }, 220);
       }
       const isMovable = (Boolean(movableAt(event)) || Boolean(texted)) && !labelled;
-      isOverComponent = isMovable || (Boolean(tagged) && !labelled);
-      let cursor = isSelectMode ? "default" : "";
+      isOverComponent = isMovable;
+      let cursor = isSelectMode && !isHoveringDraw() ? "default" : "";
       if (isMovable) cursor = event.altKey ? "copy" : "move";
-      if (tagged && !labelled) cursor = "text";
-      const nextCursorRule = cursor ? `canvas { cursor: ${cursor} !important; }` : "";
-      if (lastMoveCursor !== nextCursorRule) { lastMoveCursor = nextCursorRule; moveCursor.textContent = nextCursorRule; }
+      setMoveCursor(cursor);
       if (selection.hovered !== prevHovered || selection.menu !== prevMenu) showHandles();
     }
     return false;
   }
   cancelHoverHide();
+  hideDrawChip();
+  if (isHoveringDraw()) exitDrawHoverSync();
   event.stopImmediatePropagation();
   event.preventDefault();
   cursorRing.style.display = "none";
@@ -416,7 +427,7 @@ export function snapAgain() {
 
 export function snapPointer(event) {
   if (retargeted.has(event)) return;
-  const active = isWireframeEditing();
+  const active = isWireframeEditing() && !editing;
   if (!active && !adjusting && !labelled) return;
   if (active) {
     lastPointer = {
@@ -445,7 +456,12 @@ export function snapPointer(event) {
     return;
   }
   if (!wireframeTool) return;
+  if (isDrawHit(event.clientX, event.clientY, event.target, event.type !== "pointerdown")) {
+    hideGuides();
+    return;
+  }
   if (event.type === "pointerdown") {
+    if (isHoveringDraw()) exitDrawHoverSync();
     wireframePress = { ids: new Set(api.getSceneElementsIncludingDeleted().map((element) => element.id)), x: event.clientX, y: event.clientY, time: event.timeStamp, tool: wireframeTool, adds: addsToSelection(event) };
   }
   const tool = api?.getAppState().activeTool.type;

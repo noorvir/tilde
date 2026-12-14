@@ -68,7 +68,7 @@ struct GeneralSettings: View {
 
             UpdateSettings(updates: model.updates, version: model.version)
 
-            BetaSettings(nodes: model.setup.nodes, wireframes: model.wireframes)
+            BetaSettings(nodes: model.setup.nodes)
         }
     }
 
@@ -97,16 +97,11 @@ struct GeneralSettings: View {
 /// Features that are off until the user turns them on; each shows at once.
 private struct BetaSettings: View {
     @ObservedObject var nodes: NodeSetup
-    @ObservedObject var wireframes: WireframeSwitch
 
     var body: some View {
         SettingsSection("Beta features") {
             SettingsRow(title: "Remote machines", subtitle: "Agents on a linked machine can open Tilde on this screen") {
                 SettingsToggle("Remote machines", isOn: Binding { nodes.isEnabled } set: { nodes.setEnabled($0) })
-            }
-            SettingsDivider()
-            SettingsRow(title: "Wireframes", subtitle: "Sketch wireframe components in Draw mode") {
-                SettingsToggle("Wireframes", isOn: Binding { wireframes.isOn } set: { wireframes.set($0) })
             }
         }
     }

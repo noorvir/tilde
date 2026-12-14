@@ -6,11 +6,16 @@ import { showHandles } from "./chip.js";
 import { labelled, endLabel } from "./labels.js";
 
 export const wireframeHistory = { undo: [], redo: [] };
+let afterRestore = null;
+
+export function onHistoryRestore(callback) {
+  afterRestore = callback;
+}
 
 function activeElements(scene) {
   return scene
     .filter((element) => !element.isDeleted && !taken.has(element.id))
-    .map((element) => ({ ...element }));
+    .map((element) => ({ ...element, locked: false }));
 }
 
 function applyOffset(entry) {
@@ -47,7 +52,8 @@ function restoreScene(from, to) {
   to.push({ elements: activeElements(current), dx: 0, dy: 0 });
   // Keep shapes already taken by an earlier note untouched so undo never resurrects or drops them.
   const kept = current.filter((element) => !element.isDeleted && taken.has(element.id));
-  api.updateScene({ elements: [...kept, ...applyOffset(entry)], appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+  api.updateScene({ elements: [...kept, ...applyOffset(entry)], appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
+  afterRestore?.();
   showHandles();
 }
 

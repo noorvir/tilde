@@ -6,7 +6,7 @@ import { deleteSelected, hasGroup } from "./draw-mode.js";
 import { api, post } from "./scene.js";
 import { deleteComponent, selectedFrames, showHandles, trashIcon } from "./wireframe/chip.js";
 import { componentAt } from "./wireframe/components.js";
-import { canGroup, canUngroup, groupUnder, ungroup } from "./wireframe/groups.js";
+import { canGroup, canUngroup, groupParent, groupUnder, ungroup } from "./wireframe/groups.js";
 import { record } from "./wireframe/history.js";
 import { openComponentComment } from "./wireframe/pointer.js";
 
@@ -74,12 +74,14 @@ function canComment() {
   return Boolean(componentHere()) || hasGroup;
 }
 
-// The selected components, when the menu opened on one of them and Group has something to do:
-// that one becomes the parent of the others.
+// The selected components and chosen parent (enclosing component, or largest by area), when the
+// menu opened on one of them and Group has something to do.
 function groupable() {
   const here = componentHere();
   const frames = selectedFrames();
-  return here && frames.some((frame) => frame.id === here.id) && canGroup(here, frames) ? frames : null;
+  if (!here || !frames.some((frame) => frame.id === here.id)) return null;
+  const parent = groupParent(frames);
+  return parent && canGroup(parent, frames) ? { parent, frames } : null;
 }
 
 // Group for a selection of several components, and Ungroup for a parent or a child.
@@ -150,9 +152,9 @@ function run(name) {
   }
   close();
   if (name === "group" || name === "ungroup") {
-    const frames = groupable();
+    const grouped = groupable();
     const component = componentHere();
-    if (name === "group" && frames) groupUnder(component, frames);
+    if (name === "group" && grouped) groupUnder(grouped.parent, grouped.frames);
     if (name === "ungroup" && component) ungroup(component);
     showHandles();
     return;

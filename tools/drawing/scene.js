@@ -54,9 +54,11 @@ export function describe(element) {
   if (element.customData?.tildeWireframe) {
     shape.type = element.customData.tildeWireframe;
     delete shape.color;
-    for (const key of ["label", "text", "comment", "borders", "rows", "columns", "filled", "radius", "key", "parent"]) {
+    for (const key of ["text", "comment", "borders", "rows", "columns", "filled", "radius", "key", "parent"]) {
       if (element.customData[key] !== undefined) shape[key] = element.customData[key];
     }
+  } else if (element.customData?.comment !== undefined) {
+    shape.comment = element.customData.comment;
   }
   if (element.type === "text") shape.text = element.text;
   if (element.type === "arrow") {
