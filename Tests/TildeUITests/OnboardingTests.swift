@@ -470,4 +470,53 @@ struct OnboardingTests {
         }
         #expect(onboarding.model.flow.phase == .idle)
     }
+
+    /// Taking the 0.3.16 tour always opens the source dropdown (even when the user previously
+    /// used the window picker), places the coach mark to the right of "Select screen area"
+    /// below the recording bar, and finishes cleanly when "Select screen area" is chosen.
+    @Test func screenAreaTourOpensDropdownAndPlacesCoachMarkToTheRight() async throws {
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.16", defaults: defaults)
+        let onboarding = controller.onboarding
+        let content = NSSize(width: 700, height: 600)
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 944)
+        let hudFrame = NSRect(x: 406, y: screen.maxY - content.height, width: content.width, height: content.height)
+        let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: HUDView(controller: controller))
+        onboarding.showTours(beside: window)
+
+        // Simulate a user who previously opened the full window picker.
+        show(.open(SessionFlow.Open()))
+        controller.dispatch(.toggleRecordingMode)
+        controller.dispatch(.pickSource)
+        controller.dispatch(.openPicker)
+        controller.dispatch(.toggleRecordingMode)
+        show(.open(root))
+        try await until { onboarding.anchors.frames["hud"] != nil }
+        #expect(controller.flow.choosesInPicker)
+        #expect(onboarding.showsOffer)
+
+        onboarding.takeTour()
+        try await until {
+            controller.isPickingOnScreen
+                && onboarding.machine.phase == .coachMark(step: 1, anchor: "screenArea")
+                && onboarding.anchors.frames["screenArea"] != nil
+        }
+        #expect(!controller.isSourcePickerOpen)
+
+        let row = try #require(onboarding.anchors.frames["screenArea"])
+        let rowOnScreen = HUDPanel.screenRect(ofContent: row, inWindow: hudFrame)
+        let recordStart = try #require(onboarding.anchors.frames["recordStart"])
+        let recordBarBottom = HUDPanel.screenRect(ofContent: recordStart, inWindow: hudFrame).minY
+        let placed = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen, verifiedVisible: true))
+        #expect(placed.placement.arrow.edge == .leading)
+        #expect(placed.placement.frame.minX > rowOnScreen.maxX)
+        #expect(placed.placement.frame.maxY <= recordBarBottom)
+        #expect(abs((placed.placement.frame.maxY - placed.placement.arrow.x) - rowOnScreen.midY) < 0.01)
+
+        controller.dispatch(.selectArea)
+        try await until { onboarding.model.flow.phase == .idle }
+        #expect(controller.isPickingArea)
+    }
 }

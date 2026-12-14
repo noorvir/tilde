@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import os
 import SwiftUI
 import TildeCore
 import TildeOnboarding
@@ -230,6 +231,9 @@ final class HUDOnboarding {
         )
     }
 
+    private static let log = Logger(subsystem: "dev.tilde.app", category: "onboarding")
+    private var lastLoggedPlacement: String?
+
     /// Runs the tour state machine against the current session and executes its effects.
     private func reconcile() {
         guard !isReconciling else {
@@ -244,7 +248,8 @@ final class HUDOnboarding {
                 break
             }
             var stateChanged = false
-            if effects.contains(.dispatchSession(.pickSource)) {
+            let openedSourceForTour = effects.contains(.dispatchSession(.pickSource))
+            if openedSourceForTour {
                 tourCleanup = effects.contains(.dispatchSession(.toggleRecordingMode)) ? .exitRecordMode : .closePicker
             }
             for effect in effects {
@@ -253,6 +258,7 @@ final class HUDOnboarding {
                     if event == .skip || event == .interrupt {
                         tourCleanup = .none
                     }
+                    Self.log.notice("tour effect onboarding \(String(describing: event), privacy: .public)")
                     model.send(event)
                     stateChanged = true
                 case .dispatchSession(let event):
@@ -267,6 +273,14 @@ final class HUDOnboarding {
                 case .cancelEndTimer:
                     endTimer.cancel()
                 }
+            }
+            // The screen-area tour always opens the compact source dropdown rather than the full window picker.
+            if openedSourceForTour,
+               model.flow.step?.step.anchor == Anchor.screenArea.rawValue,
+               let controller, controller.isSourcePickerOpen, controller.accepts(.escape)
+            {
+                controller.dispatch(.escape)
+                stateChanged = true
             }
             if !stateChanged {
                 break
@@ -352,9 +366,18 @@ final class HUDOnboarding {
 
     private func placeTour(beside hud: NSWindow) {
         let stackHeight = lowerEdge
-        guard case .coachMark(let stepNumber, _) = machine.phase, let screen = controller?.hud.screen,
+        guard case .coachMark(let stepNumber, let anchorName) = machine.phase, let screen = controller?.hud.screen,
               let coachMark = coachMark(hudFrame: hud.frame, bounds: screen.visibleFrame, verifiedVisible: true)
         else {
+            if case .coachMark(let stepNumber, let anchorName) = machine.phase {
+                let reason = "waiting step=\(stepNumber) anchor=\(anchorName) screen=\(controller?.hud.screen != nil) hudAnchor=\(anchors.frames[Anchor.hud.rawValue] != nil) targetAnchor=\(anchors.frames[anchorName] != nil)"
+                if lastLoggedPlacement != reason {
+                    lastLoggedPlacement = reason
+                    Self.log.notice("tour \(reason, privacy: .public)")
+                }
+            } else {
+                lastLoggedPlacement = nil
+            }
             shrinkTimer.cancel()
             placedStackHeight = stackHeight
             placedStep = nil
@@ -405,7 +428,12 @@ final class HUDOnboarding {
                 pulse = made
                 return made
             }()
-            pulsePanel.show(at: point)
+            pulsePanel.show(at: point, above: hud)
+        }
+        let shownLog = "shown step=\(stepNumber) anchor=\(anchorName) card=\(NSStringFromRect(coachMark.placement.frame)) pulse=\(targetPulse.map(NSStringFromPoint) ?? "none")"
+        if lastLoggedPlacement != shownLog {
+            lastLoggedPlacement = shownLog
+            Self.log.notice("tour \(shownLog, privacy: .public)")
         }
     }
 
@@ -481,7 +509,21 @@ final class HUDOnboarding {
         let gap: CGFloat = axis == .horizontal
             ? (controller?.isPickingOnScreen == true ? MenuCard<EmptyView>.padding + 4 : 18)
             : 4
-        let placement = CoachMarkPlacement(size: size, pointingAt: target, in: bounds, axis: axis, gap: gap)
+        var placementBounds = bounds
+        // Keep the side coach mark aligned with the dropdown top so it stays clear of the recording bar above it.
+        if axis == .horizontal, controller?.isPickingOnScreen == true {
+            let dropdownTop = target.maxY + target.height + HUDAccessory.size.scaled(2) + MenuCard<EmptyView>.padding
+            let margin: CGFloat = 8
+            if dropdownTop - size.height >= bounds.minY + margin {
+                placementBounds = CGRect(
+                    x: bounds.minX,
+                    y: bounds.minY,
+                    width: bounds.width,
+                    height: min(bounds.height, (dropdownTop + margin) - bounds.minY)
+                )
+            }
+        }
+        let placement = CoachMarkPlacement(size: size, pointingAt: target, in: placementBounds, axis: axis, gap: gap)
         let shadow = Self.shadowRoom
         let isBelowHUD = placement.arrow.edge == .top
         let frame = NSRect(
@@ -880,11 +922,15 @@ private final class PulsePanel: NSPanel {
         contentView = NSHostingView(rootView: SonarDot(color: .green, size: Self.dot).frame(width: Self.side, height: Self.side))
     }
 
-    func show(at point: NSPoint) {
+    func show(at point: NSPoint, above reference: NSWindow? = nil) {
         let frame = NSRect(x: point.x - Self.side / 2, y: point.y - Self.side / 2, width: Self.side, height: Self.side)
         if frame != self.frame {
             setFrame(frame, display: true)
         }
-        orderFrontRegardless()
+        if let reference, reference.isVisible, reference.windowNumber > 0 {
+            order(.above, relativeTo: reference.windowNumber)
+        } else {
+            orderFrontRegardless()
+        }
     }
 }
