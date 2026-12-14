@@ -103,6 +103,7 @@ final class DrawingPanel {
     /// No tool: nothing draws until `setTool`.
     func setNoTool() {
         active?.run("setNoTool()")
+        active?.focus()
     }
 
     func setTool(_ tool: String) {

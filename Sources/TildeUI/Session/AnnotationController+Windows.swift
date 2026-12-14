@@ -94,9 +94,9 @@ extension AnnotationController {
         countAtHUDPress = dispatchCount
     }
 
-    /// The press ended. After any button action on the HUD runs on release, restores keyboard
-    /// focus to Tilde if no button already took care of it, or resumes an inactive session when
-    /// the press was on empty HUD background.
+    /// The press ended. After any button action on the HUD runs on release, restores active
+    /// keyboard focus to Tilde (so clicking another app later reliably resigns key/active and
+    /// turns the HUD inactive), or resumes an inactive session on empty HUD background.
     func hudReleased() {
         guard let count = countAtHUDPress else {
             return
@@ -105,23 +105,21 @@ extension AnnotationController {
         countAtHUDPress = nil
         wasInactiveAtHUDPress = false
         DispatchQueue.main.async { [self] in
-            if wasInactive {
-                if dispatchCount == count, flow.session?.resumesOnStart == true {
-                    dispatch(.startShortcut)
-                    return
-                }
-                if NSApp?.keyWindow == nil {
-                    takeKeyboard()
-                }
+            if wasInactive, dispatchCount == count, flow.session?.resumesOnStart == true {
+                dispatch(.startShortcut)
                 return
             }
-            guard dispatchCount == count else {
+            guard holdsKeyboard, isOpen, !isInactive, !isRecordMode else {
+                return
+            }
+            let needsFocus = dispatchCount == count || NSApp?.isActive != true || NSApp?.keyWindow == nil
+            guard needsFocus else {
                 return
             }
             // In a session limited to Tilde's browser, the browser's window has the keys, as
             // after a click on its toolbar: the overlay does not take them from it. The canvas
             // and an open comment take them as usual.
-            if hud.isInBrowser, !isDrawing, !isRecordMode, !commentBox.isOpen, previewCard.id == nil, let window = browser.window {
+            if hud.isInBrowser, !isDrawing, !commentBox.isOpen, previewCard.id == nil, let window = browser.window {
                 NSApp.activate(ignoringOtherApps: true)
                 window.makeKeyAndOrderFront(nil)
                 return

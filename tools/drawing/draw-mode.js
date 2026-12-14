@@ -4,7 +4,7 @@
 import { cursorRing, isSelectMode, setSelectMode } from "./cursor.js";
 import { api, taken, post, postPointer, live, changeElements, isTextField } from "./scene.js";
 import { isHandle } from "./wireframe/chip.js";
-import { kindNames } from "./wireframe/components.js";
+import { componentAt, kindNames } from "./wireframe/components.js";
 import { record } from "./wireframe/history.js";
 import { setLookSuspended } from "./wireframe/look.js";
 import { setWireframeTool, wireframeTool } from "./wireframe/mode.js";
@@ -22,6 +22,10 @@ let sceneBeforePress = null;
 let sceneBeforeText = null;
 // An arrow started by a click, whose end follows the pointer until the next click.
 export let clickArrow = null;
+// A press/drag on a Draw shape while no tool is active (Excalidraw's selection tool).
+let noToolDragging = false;
+export const isNoToolDragging = () => noToolDragging;
+
 // A release whose new element Tilde has not yet finished.
 let isSettling = false;
 
@@ -42,6 +46,11 @@ export function useTool(type) {
 export function setTool(type, kind) {
   cancelClickArrow();
   setSelectMode(false);
+  noToolDragging = false;
+  if (!editing) {
+    const toUnlock = live().filter((element) => element.locked).map((element) => element.id);
+    if (toUnlock.length) changeElements(toUnlock, () => ({ locked: false }));
+  }
   if (type === "wireframe") {
     const wireframeKind = kind && kindNames[kind] ? kind : "card";
     drawingTool = "wireframe";
@@ -127,11 +136,18 @@ export function setColor(color) {
   api.updateScene({ appState: { currentItemStrokeColor: color }, captureUpdate: "NEVER" });
 }
 
-// No tool: nothing draws until one is chosen.
+// No tool: nothing draws until one is chosen; Draw shapes stay editable via Excalidraw's
+// selection tool while wireframe components and taken shapes stay locked out of it.
 export function setNoTool() {
   cancelClickArrow();
   setSelectMode(true);
   setWireframeTool(null);
+  noToolDragging = false;
+  if (!editing) {
+    const toLock = live().filter((element) => (element.customData?.tildeWireframe || taken.has(element.id)) && !element.locked).map((element) => element.id);
+    if (toLock.length) changeElements(toLock, () => ({ locked: true }));
+    api.setActiveTool({ type: "selection" });
+  }
 }
 
 // Delete and Backspace in Draw: the selected shapes, with their text, as one change that Undo
@@ -162,16 +178,29 @@ export function deselect() {
   api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
 }
 
-// With no tool nothing draws: a press on a Draw shape selects it, and ⇧ adds it to the selection.
+// With no tool nothing draws: presses on Draw shapes (or their handles) go to Excalidraw's
+// selection tool so they can be selected, moved and resized; presses on empty space are blocked
+// from starting a marquee box and clear Draw's selection.
 export function blockPressWithNoTool(event) {
-  if (!isSelectMode) return;
+  if (!isSelectMode || editing) return;
+  if (noToolDragging) {
+    if (event.type === "pointerup") noToolDragging = false;
+    return;
+  }
+  if (event.type === "pointermove") return;
+  if (event.type === "pointerdown") {
+    const hitsDraw = Boolean(shapeAt(event.clientX, event.clientY) || isOnSelectedDrawShape(event.clientX, event.clientY));
+    if (hitsDraw && !componentAt(event.clientX, event.clientY)) {
+      noToolDragging = true;
+      return;
+    }
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    api.updateScene({ appState: { selectedElementIds: {} }, captureUpdate: "NEVER" });
+    return;
+  }
   event.stopImmediatePropagation();
   event.preventDefault();
-  if (event.type !== "pointerdown") return;
-  const shape = shapeAt(event.clientX, event.clientY);
-  const selectedElementIds = event.shiftKey ? { ...api.getAppState().selectedElementIds } : {};
-  if (shape) selectedElementIds[shape.id] = true;
-  api.updateScene({ appState: { selectedElementIds }, captureUpdate: "NEVER" });
 }
 
 export let isPressed = false;
@@ -271,7 +300,7 @@ function outlineOf(element) {
 }
 
 export function drawSelection() {
-  const selected = !api || editing ? {} : api.getAppState().selectedElementIds;
+  const selected = !api || editing || isSelectMode ? {} : api.getAppState().selectedElementIds;
   const boxes = live().filter((element) => selected[element.id] && !element.customData?.tildeWireframe).map(outlineOf);
   const key = JSON.stringify(boxes);
   if (key === shownOutlines) return;
@@ -292,6 +321,12 @@ function isOnEditedShape(x, y) {
 // The Draw shape not taken yet under a point, the top one, for a click with no tool.
 export function shapeAt(x, y) {
   return live().filter((element) => !taken.has(element.id) && !element.customData?.tildeWireframe && isOnShape(element, x, y, 8)).pop();
+}
+
+// Whether a point hits a currently selected Draw shape or its resize/rotation handles.
+export function isOnSelectedDrawShape(x, y) {
+  const selected = api?.getAppState().selectedElementIds ?? {};
+  return live().some((element) => selected[element.id] && !taken.has(element.id) && !element.customData?.tildeWireframe && isOnShape(element, x, y, 24));
 }
 
 // Excalidraw puts the text of a click inside the shape under it; a label starts at the click
@@ -470,6 +505,6 @@ function settleRelease(event) {
     }
     // A press beside the handles clears the selection; the shape stays in edit mode.
     if (editing && !api.getAppState().selectedElementIds[[...editing][0]]) selectEdited();
-    post("edited");
+    if (editing) post("edited");
   }
 }
