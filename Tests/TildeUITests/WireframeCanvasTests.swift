@@ -1622,7 +1622,19 @@ struct WireframeCanvasTests {
         try await page.click(CGPoint(x: 200, y: 230))
         let before = try #require(try await page.rawShapes().first?["rect"]?.doubles)
 
-        try await page.press("ArrowRight", shift: true)
+        // Dispatch ArrowRight on `.excalidraw` (matching a focused canvas) so both Tilde's
+        // capture listener (`nudgeKey`) and Excalidraw's keydown handler receive it.
+        try await page.run("""
+            (() => {
+              const container = document.querySelector('.excalidraw');
+              container.focus();
+              container.dispatchEvent(new KeyboardEvent('keydown', {
+                key: 'ArrowRight', code: 'ArrowRight', shiftKey: true, bubbles: true, cancelable: true, composed: true
+              }));
+              return 0;
+            })()
+        """)
+        try await page.settle()
         let nudged = try #require(try await page.rawShapes().first?["rect"]?.doubles)
         #expect(nudged[0] > before[0])
 
