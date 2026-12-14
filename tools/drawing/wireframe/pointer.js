@@ -9,7 +9,7 @@
 // a click adds a component to the selection, or takes it out.
 
 import { setMoveCursor, cursorRing, isSelectMode } from "../cursor.js";
-import { editing, isHoveringDraw, isPressed } from "../draw-mode.js";
+import { clearDrawSelection, editing, exitDrawHoverSync, isDrawHit, isHoveringDraw, isPressed } from "../draw-mode.js";
 import { api, post, postPointer, live } from "../scene.js";
 import { typeMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles } from "./chip.js";
 import { kindNames, newData, changedKind, changedData, wireframeElements, frameOf, componentAt, rebuild } from "./components.js";
@@ -43,13 +43,13 @@ const isSecondary = (event) => event.button === 2 && !event.ctrlKey;
 
 // ⌃ and a click on a component adds it to the selection, as ⌘ does: no context menu opens.
 export function controlClick(event) {
-  if (!isWireframeEditing() || !event.ctrlKey || !componentAt(event.clientX, event.clientY)) return;
+  if (!isWireframeEditing() || editing || !event.ctrlKey || !componentAt(event.clientX, event.clientY)) return;
   event.stopImmediatePropagation();
   event.preventDefault();
 }
 
 export function pointerCameBack(x, y) {
-  if ((!isWireframeEditing() && !isSelectMode) || adjusting) return;
+  if (editing || (!isWireframeEditing() && !isSelectMode) || adjusting) return;
   const target = document.elementFromPoint(x, y) ?? document.body;
   target.dispatchEvent(new PointerEvent("pointermove", {
     bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true,
@@ -133,6 +133,7 @@ function finishWireframeShape(press) {
 
 // `corner` of a resize: "nw", "ne", "sw" or "se", the one that the pointer moves.
 function startAdjusting(event, frame, mode, from, corner = null) {
+  clearDrawSelection();
   selection.hovered = frame.groupIds[0];
   const menuBefore = selection.menu;
   selection.menu = null;
@@ -283,6 +284,23 @@ function editWireframe(event) {
     endLabel(true);
   }
   if (!isHandle(event.target)) {
+    if (event.type === "pointerdown" && isDrawHit(event.clientX, event.clientY, event.target, false)) {
+      cancelHoverHide();
+      if (!selection.menu) selection.hovered = null;
+      selectGroup(null);
+      hideHandles();
+      return false;
+    }
+    if (event.type === "pointermove" && !isPressed && isDrawHit(event.clientX, event.clientY, event.target, true)) {
+      cancelHoverHide();
+      if (selection.hovered && !selection.menu) {
+        selection.hovered = null;
+        showHandles();
+      }
+      isOverComponent = false;
+      setMoveCursor("");
+      return false;
+    }
     // A press on the selected component's text, with any tool, may move the text off it; ⌥
     // still copies the component.
     const textOwner = textAt(event.clientX, event.clientY);
@@ -334,6 +352,7 @@ function editWireframe(event) {
     return false;
   }
   cancelHoverHide();
+  if (isHoveringDraw()) exitDrawHoverSync();
   event.stopImmediatePropagation();
   event.preventDefault();
   cursorRing.style.display = "none";
@@ -403,7 +422,7 @@ export function snapAgain() {
 
 export function snapPointer(event) {
   if (retargeted.has(event)) return;
-  const active = isWireframeEditing();
+  const active = isWireframeEditing() && !editing;
   if (!active && !adjusting && !labelled) return;
   if (active) {
     lastPointer = {
@@ -432,7 +451,12 @@ export function snapPointer(event) {
     return;
   }
   if (!wireframeTool) return;
+  if (isDrawHit(event.clientX, event.clientY, event.target, event.type !== "pointerdown")) {
+    hideGuides();
+    return;
+  }
   if (event.type === "pointerdown") {
+    if (isHoveringDraw()) exitDrawHoverSync();
     wireframePress = { ids: new Set(api.getSceneElementsIncludingDeleted().map((element) => element.id)), x: event.clientX, y: event.clientY, time: event.timeStamp, tool: wireframeTool, adds: addsToSelection(event) };
   }
   const tool = api?.getAppState().activeTool.type;

@@ -45,9 +45,9 @@ export function hasWireframes() {
 }
 
 // Wireframe handles and selection are interactive while the Wireframe tool is chosen or while
-// no tool is chosen and wireframe components are on the canvas.
+// any wireframe component is on the canvas.
 export function isWireframeEditing() {
-  return Boolean(wireframeTool) || (isSelectMode && hasWireframes());
+  return Boolean(wireframeTool) || hasWireframes();
 }
 
 export function resetWireframeSession() {
@@ -169,7 +169,7 @@ export function keyPressed(event) {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   const kind = shortcutToKind[event.key.toLowerCase()];
   if (!kind) return;
-  const group = target ?? lastDrawnGroup;
+  const group = target ?? (wireframeTool ? lastDrawnGroup : null);
   const frame = group ? frameOf(group) : null;
   if (!frame || frame.customData.tildeWireframe === "text" || taken.has(frame.id)) return;
   event.stopPropagation();

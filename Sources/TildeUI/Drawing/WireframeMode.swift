@@ -247,7 +247,7 @@ final class WireframeMode {
         return DrawingPanel.json(payload)
     }
 
-    /// A wireframe note's saved shapes and origin, for restoring back onto the canvas.
+    /// A drawing note's saved shapes and origin, for restoring back onto the canvas.
     struct Saved {
         let shapes: [JSONObject]
         let origin: CGPoint
@@ -256,14 +256,14 @@ final class WireframeMode {
         init?(_ draft: Draft) {
             guard case .drawing(let json) = draft.annotation.target,
                   let report = try? JSONDecoder().decode(DrawingShapes.ReportPayload.self, from: Data(json.utf8)),
-                  report.wireframe != nil,
-                  report.origin.count == 2
+                  report.origin.count == 2,
+                  !report.shapes.isEmpty
             else {
                 return nil
             }
             shapes = report.shapes
             origin = CGPoint(x: report.origin[0], y: report.origin[1])
-            isOnWindow = report.originIs == "window"
+            isOnWindow = report.originIs == "window" || (report.originIs == nil && draft.sourceWindow != nil)
         }
     }
 
@@ -287,6 +287,10 @@ extension Draft {
         chip == WireframeMode.chip
     }
 
+    var isEditableDrawing: Bool {
+        WireframeMode.Saved(self) != nil
+    }
+
     /// The note with its wireframe drawn again: the new components and their pictures, and
     /// the comment it had.
     func redrawn(as note: NewNote) -> Draft {
@@ -300,9 +304,9 @@ extension Draft {
             fingerprint = Task { await NoteFingerprint.capture(window: CGWindowID(window.number), area: frame) }
         }
         return Draft(
-            annotation: annotation, marker: note.marker, chip: note.chip, capture: Task { captures }, anchor: anchor,
+            annotation: annotation, marker: note.marker, chip: note.chip, capture: Task { captures }, anchor: note.anchor ?? anchor,
             sourceWindow: note.window?.number ?? sourceWindow, fingerprint: fingerprint, page: page, sourcePID: note.window?.pid ?? sourcePID,
-            pictureArea: pictureArea
+            pictureArea: note.pictureArea ?? pictureArea
         )
     }
 }

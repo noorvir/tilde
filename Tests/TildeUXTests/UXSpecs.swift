@@ -1206,11 +1206,11 @@ struct UXSpecs {
             #expect(try await !app.seen().contains { $0.name == "add" })
             step("comment")
 
-            // Edit Wireframe restores the card where it was; moved and Done, it replaces the note.
+            // Edit Drawing restores the card where it was; moved and Done, it replaces the note.
             try await app.press("Show notes")
             try await app.press("No comment")
             try await app.waitToSee("1 of 1")
-            try await app.press("Edit Wireframe")
+            try await app.press("Edit Drawing")
             try await app.waitToSee("Done, ⌘↩")
             let mark = after.mark
             // Cover the card's top and bottom dashed borders (construction style has a light interior fill).

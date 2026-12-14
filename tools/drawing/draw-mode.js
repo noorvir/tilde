@@ -4,7 +4,7 @@
 import { flushSync } from "react-dom";
 import { cursorRing, isSelectMode, setMoveCursor, setSelectMode } from "./cursor.js";
 import { api, taken, post, postPointer, live, changeElements, isTextField } from "./scene.js";
-import { isHandle } from "./wireframe/chip.js";
+import { isHandle, selectGroup } from "./wireframe/chip.js";
 import { componentAt, kindNames } from "./wireframe/components.js";
 import { onHistoryRestore, record } from "./wireframe/history.js";
 import { setLookSuspended } from "./wireframe/look.js";
@@ -65,6 +65,10 @@ function runSync(sync, fn) {
   else fn();
 }
 
+function restoreActiveDrawTool() {
+  api.setActiveTool({ type: wireframeTool ? "rectangle" : drawingTool, locked: true });
+}
+
 function enterDrawHover(element, sync = false) {
   const needsToolSwitch = !isSelectMode && !hoverEditingDraw;
   const needsSelection = hoveredDrawId !== element.id || !api.getAppState().selectedElementIds[element.id];
@@ -96,8 +100,8 @@ function exitDrawHover(sync = false, clearCommitted = false) {
   if (isSelectMode && !isOverComponent) setMoveCursor("default");
   const nextLinear = isSelectMode ? linearEditorFor(nextSelected) : null;
   runSync(sync, () => {
-    if (wasHoverEditing && !editing && !isSelectMode && !wireframeTool) {
-      api.setActiveTool({ type: drawingTool, locked: true });
+    if (wasHoverEditing && !editing && !isSelectMode) {
+      restoreActiveDrawTool();
     }
     api.updateScene({ appState: { selectedElementIds: nextSelected, selectedLinearElement: nextLinear }, captureUpdate: "NEVER" });
   });
@@ -107,8 +111,28 @@ export function clearDrawHover(clearCommitted = false) {
   exitDrawHover(false, clearCommitted);
 }
 
+export function exitDrawHoverSync() {
+  exitDrawHover(true, false);
+}
+
+export function clearDrawSelection() {
+  committedSelectedIds = {};
+  if (hoveredDrawId || hoverEditingDraw) {
+    exitDrawHover(true, true);
+    return;
+  }
+  if (api && Object.keys(api.getAppState().selectedElementIds).length) {
+    api.updateScene({ appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
+  }
+}
+
+export function isDrawHit(x, y, target = null, allowGlide = false) {
+  if (!api || editing || clickArrow || api.getAppState().editingTextElement) return false;
+  return Boolean(hitDrawAt(x, y, target, allowGlide));
+}
+
 function syncDrawHover(x, y, target = null) {
-  if (!api || editing || wireframeTool || clickArrow || isPressed || api.getAppState().editingTextElement) return;
+  if (!api || editing || clickArrow || isPressed || api.getAppState().editingTextElement) return;
   const hit = hitDrawAt(x, y, target, true);
   if (hit) {
     if (hoveredDrawId !== hit.id || (!isSelectMode && !hoverEditingDraw)) enterDrawHover(hit);
@@ -125,8 +149,8 @@ onHistoryRestore(() => {
   if (isSelectMode) {
     lockNonDrawElements();
     if (!isOverComponent) setMoveCursor("default");
-  } else if (wasHoverEditing && !editing && !wireframeTool) {
-    api.setActiveTool({ type: drawingTool, locked: true });
+  } else if (wasHoverEditing && !editing) {
+    restoreActiveDrawTool();
   }
 });
 
@@ -532,7 +556,7 @@ function untakenDrawShapes() {
 }
 
 function hitDrawAt(x, y, target = null, allowGlide = false) {
-  if (isSelectMode && (Boolean(componentAt(x, y)) || isHandle(target))) return null;
+  if (isHandle(target)) return null;
   const shapes = untakenDrawShapes();
   const bodyHit = shapes.filter((element) => isOnShapeBody(element, x, y, 8)).pop();
   if (bodyHit) return bodyHit;
@@ -641,11 +665,12 @@ export function pointerPressed(event) {
     return;
   }
   const appState = api?.getAppState();
-  if (!editing && !wireframeTool && !isSelectMode && !clickArrow && !appState?.editingTextElement && event.button === 0) {
+  if (!editing && !isSelectMode && !clickArrow && !appState?.editingTextElement && event.button === 0) {
     const hit = hitDrawAt(event.clientX, event.clientY, event.target, false);
-    if (hit && (!hoverEditingDraw || hoveredDrawId !== hit.id)) {
-      enterDrawHover(hit, true);
-    } else if (!hit && hoverEditingDraw) {
+    if (hit) {
+      selectGroup(null);
+      if (!hoverEditingDraw || hoveredDrawId !== hit.id) enterDrawHover(hit, true);
+    } else if (hoverEditingDraw) {
       exitDrawHover(true);
     }
   }
@@ -694,7 +719,7 @@ export function moveToRelease(event) {
 // and the tool stays for the next one.
 export function pointerReleased(event) {
   isPressed = false;
-  if (wireframeTool) {
+  if (wireframeTool && !hoverEditingDraw) {
     wireframeReleased();
     return;
   }
@@ -736,6 +761,7 @@ function settleRelease(event) {
       record(sceneBeforePress);
       sceneBeforePress = null;
     }
+    selectGroup(null);
     // The new shape is selected, so Delete removes it, and immediately editable under the pointer.
     committedSelectedIds = Object.fromEntries(created.map((element) => [element.id, true]));
     api.updateScene({ appState: { selectedElementIds: committedSelectedIds }, captureUpdate: "NEVER" });
@@ -761,6 +787,7 @@ function settleRelease(event) {
     committedSelectedIds = Object.fromEntries(
       live().filter((e) => selected[e.id] && !taken.has(e.id) && !e.customData?.tildeWireframe).map((e) => [e.id, true])
     );
+    if (Object.keys(committedSelectedIds).length) selectGroup(null);
     syncDrawHover(event.clientX, event.clientY, event.target);
   }
 }

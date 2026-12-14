@@ -256,7 +256,11 @@ extension AnnotationController {
             dispatch(.resume)
         }
         if isDrawing {
-            setDrawingTool("wireframe")
+            if DrawingShapes.containsWireframe(saved.shapes) {
+                setDrawingTool("wireframe")
+            } else if drawing.isWireframeTool || drawing.isToolDown {
+                setDrawingTool("arrow")
+            }
             wireframe.show(saved, of: draft)
         }
     }

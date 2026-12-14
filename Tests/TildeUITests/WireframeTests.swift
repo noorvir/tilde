@@ -312,10 +312,16 @@ struct WireframeTests {
             #expect(!other.isWireframe)
             #expect(WireframeMode.Saved(other) == nil)
         }
-        // A drawing of Draw mode is no wireframe.
-        let drawing = Target.drawing(shapes: DrawingShapes.encode(Fixtures.wireframeShapes, origin: .zero, element: nil))
+        // A plain Draw note also restores its shapes for editing.
+        let arrow: JSONObject = ["type": .string("arrow"), "from": .array([.double(10), .double(20)]), "to": .array([.double(100), .double(80)]), "color": .string("#2F76FF")]
+        let drawing = Target.drawing(shapes: DrawingShapes.encode([arrow], origin: CGPoint(x: 50, y: 60), element: nil))
         let annotation = Annotation(comment: "", target: drawing, frame: .zero, image: nil, contextImage: nil)
-        #expect(WireframeMode.Saved(Draft(annotation: annotation, marker: .zero, chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) })) == nil)
+        let plainDraft = Draft(annotation: annotation, marker: .zero, chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) })
+        #expect(plainDraft.isEditableDrawing)
+        let plainSaved = try #require(WireframeMode.Saved(plainDraft))
+        #expect(plainSaved.origin == CGPoint(x: 50, y: 60))
+        #expect(!plainSaved.isOnWindow)
+        #expect(plainSaved.shapes.first?["type"]?.stringValue == "arrow")
     }
 
     /// A wireframe drawn again keeps its note: the same id, comment and chip, with the new
