@@ -301,11 +301,12 @@ struct WireframeCanvasTests {
     /// treats the settling Excalidraw rectangle as a non-wireframe Draw shape.
     @Test func firstWireframeComponentPostsHasWireframesBeforeGroup() async throws {
         try await start(tool: "card")
-        page.messages.removeAll()
+        let before = page.messages.count
         try await page.drag(from: corner, to: CGPoint(x: corner.x + 240, y: corner.y + 120))
-        let wfIndex = try #require(page.messages.firstIndex(of: "hasWireframes"))
-        let groupIndex = try #require(page.messages.firstIndex(of: "group"))
-        #expect(wfIndex < groupIndex, "expected hasWireframes before group, got \(page.messages)")
+        let emitted = Array(page.messages.dropFirst(before))
+        let wfIndex = try #require(emitted.firstIndex(of: "hasWireframes"))
+        let groupIndex = try #require(emitted.firstIndex(of: "group"))
+        #expect(wfIndex < groupIndex, "expected hasWireframes before group, got \(emitted)")
     }
 
     /// A note's free text and a component's text show again from its report.
