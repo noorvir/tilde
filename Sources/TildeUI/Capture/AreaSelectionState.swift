@@ -32,8 +32,8 @@ struct AreaSelectionState: Equatable, Sendable {
         }
     }
 
-    private static let cornerHitRadius: CGFloat = 10
-    private static let edgeHitBand: CGFloat = 6
+    private static let cornerHitRadius: CGFloat = 12
+    private static let edgeHitBand: CGFloat = 10
 
     var selection: ScreenArea?
     var draftRect: DraftRect?
@@ -97,6 +97,15 @@ struct AreaSelectionState: Equatable, Sendable {
             return .interior
         }
         return .outside
+    }
+
+    /// Begins moving the active selection from an external drag handle (such as the floating pill).
+    mutating func beginMoving(at point: CGPoint, display: DisplayBounds) {
+        guard let selection, selection.displayID == display.displayID else {
+            return
+        }
+        let clampedPoint = Self.clamp(point, to: display.frame)
+        drag = .moving(displayID: display.displayID, startPoint: clampedPoint, initialRect: selection.rect)
     }
 
     mutating func mouseDown(at point: CGPoint, display: DisplayBounds) {

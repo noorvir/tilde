@@ -101,15 +101,18 @@ public struct SonarDot: View {
     }
 
     public var body: some View {
+        let maxDiameter = (size + size / 4) * Self.reach
         Circle()
             .fill(color)
             .frame(width: size, height: size)
-            .background {
+            .overlay {
                 if !reduceMotion {
                     Circle()
                         .stroke(color, lineWidth: size / 4)
-                        .scaleEffect(isPulsing ? Self.reach : 1)
+                        .frame(width: size, height: size)
+                        .scaleEffect(isPulsing ? Self.reach : 1, anchor: .center)
                         .opacity(isPulsing ? 0 : 0.9)
+                        .frame(width: maxDiameter, height: maxDiameter)
                         .animation(.easeOut(duration: 1.6).repeatForever(autoreverses: false), value: isPulsing)
                 }
             }

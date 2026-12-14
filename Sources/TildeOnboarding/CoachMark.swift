@@ -75,6 +75,12 @@ public struct CoachMark: View {
     }
 
     public var body: some View {
+        let arrowPaddingEdge: Edge.Set = switch arrow.edge {
+        case .top: .top
+        case .bottom: .bottom
+        case .leading: .leading
+        case .trailing: .trailing
+        }
         let content = VStack(alignment: .leading, spacing: 5) {
             line(step.title, said: filled.title)
                 .font(.system(size: 13, weight: .semibold))
@@ -109,7 +115,7 @@ public struct CoachMark: View {
         .padding(.bottom, 10)
         .frame(width: Self.width, alignment: .leading)
         // The arrow's room, inside the shape.
-        .padding(arrow.edge == .top ? .top : .bottom, CoachMarkShape.arrowHeight)
+        .padding(arrowPaddingEdge, CoachMarkShape.arrowHeight)
 
         chrome.card(CoachMarkShape(arrow: arrow), AnyView(content))
             .accessibilityElement(children: .contain)
@@ -117,15 +123,16 @@ public struct CoachMark: View {
     }
 }
 
-/// A rounded card with an arrow out of its top or bottom edge, as one outline.
+/// A rounded card with an arrow out of one of its edges, as one outline.
 public struct CoachMarkShape: InsettableShape {
     public struct Arrow: Equatable, Sendable {
         public enum Edge: Sendable {
-            case top, bottom
+            case top, bottom, leading, trailing
         }
 
         public var edge: Edge
-        /// The tip's distance from the shape's leading edge.
+        /// The tip's distance along the arrow's edge: from the leading edge for `.top`/`.bottom`,
+        /// or from the top edge for `.leading`/`.trailing`.
         public var x: CGFloat
 
         public init(edge: Edge, x: CGFloat) {
@@ -154,32 +161,60 @@ public struct CoachMarkShape: InsettableShape {
     }
 
     public func path(in rect: CGRect) -> Path {
-        // Drawn with the arrow at the top, then turned over for one at the bottom.
         let outer = rect.insetBy(dx: inset, dy: inset)
         let radius = max(Self.cornerRadius - inset, 0)
         // An outline parallel to the arrow's sides, `inset` inside them.
         let side = (Self.arrowHalfWidth * Self.arrowHalfWidth + Self.arrowHeight * Self.arrowHeight).squareRoot()
-        let tipY = rect.minY + inset * side / Self.arrowHalfWidth
-        let top = rect.minY + Self.arrowHeight + inset
-        let halfWidth = (top - tipY) * Self.arrowHalfWidth / Self.arrowHeight
-        let tipX = rect.minX + arrow.x
 
-        var path = Path()
-        path.move(to: CGPoint(x: outer.minX + radius, y: top))
-        path.addLine(to: CGPoint(x: tipX - halfWidth, y: top))
-        path.addLine(to: CGPoint(x: tipX, y: tipY))
-        path.addLine(to: CGPoint(x: tipX + halfWidth, y: top))
-        path.addArc(tangent1End: CGPoint(x: outer.maxX, y: top), tangent2End: CGPoint(x: outer.maxX, y: outer.maxY), radius: radius)
-        path.addArc(tangent1End: CGPoint(x: outer.maxX, y: outer.maxY), tangent2End: CGPoint(x: outer.minX, y: outer.maxY), radius: radius)
-        path.addArc(tangent1End: CGPoint(x: outer.minX, y: outer.maxY), tangent2End: CGPoint(x: outer.minX, y: top), radius: radius)
-        path.addArc(tangent1End: CGPoint(x: outer.minX, y: top), tangent2End: CGPoint(x: outer.maxX, y: top), radius: radius)
-        path.closeSubpath()
+        switch arrow.edge {
+        case .top, .bottom:
+            // Drawn with the arrow at the top, then turned over for one at the bottom.
+            let tipY = rect.minY + inset * side / Self.arrowHalfWidth
+            let top = rect.minY + Self.arrowHeight + inset
+            let halfWidth = (top - tipY) * Self.arrowHalfWidth / Self.arrowHeight
+            let tipX = rect.minX + arrow.x
 
-        guard arrow.edge == .bottom else {
-            return path
+            var path = Path()
+            path.move(to: CGPoint(x: outer.minX + radius, y: top))
+            path.addLine(to: CGPoint(x: tipX - halfWidth, y: top))
+            path.addLine(to: CGPoint(x: tipX, y: tipY))
+            path.addLine(to: CGPoint(x: tipX + halfWidth, y: top))
+            path.addArc(tangent1End: CGPoint(x: outer.maxX, y: top), tangent2End: CGPoint(x: outer.maxX, y: outer.maxY), radius: radius)
+            path.addArc(tangent1End: CGPoint(x: outer.maxX, y: outer.maxY), tangent2End: CGPoint(x: outer.minX, y: outer.maxY), radius: radius)
+            path.addArc(tangent1End: CGPoint(x: outer.minX, y: outer.maxY), tangent2End: CGPoint(x: outer.minX, y: top), radius: radius)
+            path.addArc(tangent1End: CGPoint(x: outer.minX, y: top), tangent2End: CGPoint(x: outer.maxX, y: top), radius: radius)
+            path.closeSubpath()
+
+            guard arrow.edge == .bottom else {
+                return path
+            }
+            let turnedOver = CGAffineTransform(translationX: 0, y: rect.minY + rect.maxY).scaledBy(x: 1, y: -1)
+            return path.applying(turnedOver)
+
+        case .leading, .trailing:
+            // Drawn with the arrow on the leading (left) edge, then mirrored for trailing (right).
+            let tipX = rect.minX + inset * side / Self.arrowHalfWidth
+            let leading = rect.minX + Self.arrowHeight + inset
+            let halfWidth = (leading - tipX) * Self.arrowHalfWidth / Self.arrowHeight
+            let tipY = rect.minY + arrow.x
+
+            var path = Path()
+            path.move(to: CGPoint(x: leading + radius, y: outer.minY))
+            path.addArc(tangent1End: CGPoint(x: outer.maxX, y: outer.minY), tangent2End: CGPoint(x: outer.maxX, y: outer.maxY), radius: radius)
+            path.addArc(tangent1End: CGPoint(x: outer.maxX, y: outer.maxY), tangent2End: CGPoint(x: leading, y: outer.maxY), radius: radius)
+            path.addArc(tangent1End: CGPoint(x: leading, y: outer.maxY), tangent2End: CGPoint(x: leading, y: outer.minY), radius: radius)
+            path.addLine(to: CGPoint(x: leading, y: tipY + halfWidth))
+            path.addLine(to: CGPoint(x: tipX, y: tipY))
+            path.addLine(to: CGPoint(x: leading, y: tipY - halfWidth))
+            path.addArc(tangent1End: CGPoint(x: leading, y: outer.minY), tangent2End: CGPoint(x: outer.maxX, y: outer.minY), radius: radius)
+            path.closeSubpath()
+
+            guard arrow.edge == .trailing else {
+                return path
+            }
+            let mirrored = CGAffineTransform(translationX: rect.minX + rect.maxX, y: 0).scaledBy(x: -1, y: 1)
+            return path.applying(mirrored)
         }
-        let turnedOver = CGAffineTransform(translationX: 0, y: rect.minY + rect.maxY).scaledBy(x: 1, y: -1)
-        return path.applying(turnedOver)
     }
 }
 

@@ -15,7 +15,8 @@ final class AreaSelectionController {
 
     enum Presentation: Equatable {
         /// Always-adjustable interactive mode (both when picking an area and when Record-ready on
-        /// an `.area` source): dimmed cutout, 8 resize handles, W×H badge, Record / Cancel pill.
+        /// an `.area` source): dimmed cutout, 8 resize handles, W×H badge, draggable Record / Cancel pill.
+        /// Once a selection exists, clicks inside and outside pass through to apps behind.
         case adjustable(ScreenArea?)
         /// Click-through dimmed cutout while recording/paused with Pause/Resume + Stop pill.
         case recording(ScreenArea, ClipPhase)
@@ -100,9 +101,7 @@ final class AreaSelectionController {
 
         let interactive = next.isInteractive
         for panel in panels {
-            panel.ignoresMouseEvents = !interactive
-            panel.acceptsMouseMovedEvents = interactive
-            panel.selectionView.updateTrackingAreas()
+            panel.setInteractive(interactive)
         }
 
         refreshPanels()
@@ -154,14 +153,34 @@ final class AreaSelectionController {
         buildPanels()
         let interactive = presentation.isInteractive
         for panel in panels {
-            panel.ignoresMouseEvents = !interactive
-            panel.acceptsMouseMovedEvents = interactive
-            panel.selectionView.updateTrackingAreas()
+            panel.setInteractive(interactive)
         }
         refreshPanels()
         if interactive {
             makeKey()
         }
+    }
+
+    /// Whether `AreaSelectionPanel` on `displayID` takes pointer events at `point` (Quartz global
+    /// points): always during an active drag or before an area exists, and only on resize handles
+    /// once a selection exists so clicks inside and outside pass straight through to apps behind.
+    fileprivate func takesPointer(at point: CGPoint, on displayID: CGDirectDisplayID) -> Bool {
+        guard presentation.isInteractive else {
+            return false
+        }
+        if let drag = state.drag {
+            return drag.displayID == displayID
+        }
+        guard let selection = state.selection else {
+            return true
+        }
+        guard selection.displayID == displayID else {
+            return false
+        }
+        if case .handle = state.hitTest(at: point, on: displayID) {
+            return true
+        }
+        return false
     }
 
     fileprivate func mouseDown(at point: CGPoint, on display: DisplayBounds) {
@@ -185,6 +204,36 @@ final class AreaSelectionController {
             return
         }
         state.mouseUp(display: display)
+        refreshPanels()
+        if let selection = state.selection {
+            onAreaChanged(selection)
+        }
+    }
+
+    fileprivate func pillMoveChanged(to point: CGPoint) {
+        guard presentation.isInteractive,
+              let selection = state.selection,
+              let display = panels.first(where: { $0.display.displayID == selection.displayID })?.display
+        else {
+            return
+        }
+        if state.drag == nil {
+            state.beginMoving(at: point, display: display)
+            NSCursor.closedHand.set()
+        }
+        state.mouseDragged(to: point, display: display)
+        refreshPanels()
+    }
+
+    fileprivate func pillMoveEnded() {
+        guard presentation.isInteractive,
+              case .moving(let displayID, _, _) = state.drag,
+              let display = panels.first(where: { $0.display.displayID == displayID })?.display
+        else {
+            return
+        }
+        state.mouseUp(display: display)
+        NSCursor.arrow.set()
         refreshPanels()
         if let selection = state.selection {
             onAreaChanged(selection)
@@ -222,13 +271,41 @@ final class AreaSelectionController {
             panel.orderFrontRegardless()
         }
         if actionBarPanel == nil {
-            actionBarPanel = AreaActionBarPanel()
+            let panel = AreaActionBarPanel()
+            panel.callbacks.onRecord = { [weak self] in
+                guard let self else { return }
+                switch self.presentation {
+                case .adjustable: self.record()
+                case .recording: self.onTogglePause()
+                }
+            }
+            panel.callbacks.onSecondary = { [weak self] in
+                guard let self else { return }
+                switch self.presentation {
+                case .adjustable: self.cancel()
+                case .recording: self.onStop()
+                }
+            }
+            panel.callbacks.onDragChanged = { [weak self] in
+                self?.pillMoveChanged(to: NSEvent.mouseLocation.flipped)
+            }
+            panel.callbacks.onDragEnded = { [weak self] in
+                self?.pillMoveEnded()
+            }
+            panel.callbacks.isDragging = { [weak self] in
+                if case .moving = self?.state.drag {
+                    return true
+                }
+                return false
+            }
+            actionBarPanel = panel
         }
     }
 
     private func refreshPanels() {
         syncActionBarPanel()
         for panel in panels {
+            panel.syncPassThrough()
             panel.selectionView.needsDisplay = true
         }
     }
@@ -242,7 +319,11 @@ final class AreaSelectionController {
         let barMode: AreaActionBar.Mode
         switch presentation {
         case .adjustable:
-            activeSelection = state.canConfirm ? state.selection : nil
+            if case .moving = state.drag {
+                activeSelection = state.selection
+            } else {
+                activeSelection = state.canConfirm ? state.selection : nil
+            }
             barMode = .adjustable
         case .recording(let area, let phase):
             activeSelection = state.selection ?? area
@@ -262,23 +343,7 @@ final class AreaSelectionController {
             return
         }
 
-        let size = actionBarPanel.update(
-            mode: barMode,
-            onRecord: { [weak self] in
-                guard let self else { return }
-                switch self.presentation {
-                case .adjustable: self.record()
-                case .recording: self.onTogglePause()
-                }
-            },
-            onSecondary: { [weak self] in
-                guard let self else { return }
-                switch self.presentation {
-                case .adjustable: self.cancel()
-                case .recording: self.onStop()
-                }
-            }
-        )
+        let size = actionBarPanel.setMode(barMode)
         let pad = AreaActionBar.shadowInset
         let pillWidth = size.width - 2 * pad
         let pillHeight = size.height - 2 * pad
@@ -310,10 +375,13 @@ final class AreaSelectionController {
     }
 }
 
-/// Full-screen non-activating panel for the dimmed cutout. Click-through while recording.
+/// Full-screen non-activating panel for the dimmed cutout. Uses `PointerPassThrough` so once an
+/// area is selected, clicks inside and outside pass through to apps behind while resize handles
+/// stay interactive; during recording the entire panel is click-through.
 private final class AreaSelectionPanel: FloatingPanel, AnnotationSurface {
     let display: DisplayBounds
     let selectionView: AreaSelectionView
+    private let passThrough = PointerPassThrough()
 
     init(frame: CGRect, display: DisplayBounds, controller: AreaSelectionController) {
         self.display = display
@@ -325,6 +393,39 @@ private final class AreaSelectionPanel: FloatingPanel, AnnotationSurface {
         setFrame(frame, display: false)
         contentView = selectionView
         makeFirstResponder(selectionView)
+
+        passThrough.window = self
+        passThrough.takesPointerSync = { [weak controller, displayID = display.displayID] point in
+            controller?.takesPointer(at: point, on: displayID) == true
+        }
+        passThrough.onCameBack = { [weak self] point in
+            self?.selectionView.updateCursor(at: point)
+        }
+        passThrough.onWentThrough = { [weak controller] _ in
+            if controller?.state.drag == nil {
+                NSCursor.arrow.set()
+            }
+        }
+    }
+
+    func setInteractive(_ interactive: Bool) {
+        acceptsMouseMovedEvents = interactive
+        passThrough.isActive = interactive
+        selectionView.updateTrackingAreas()
+    }
+
+    func syncPassThrough() {
+        passThrough.update()
+    }
+
+    override func orderOut(_ sender: Any?) {
+        passThrough.isActive = false
+        super.orderOut(sender)
+    }
+
+    override func close() {
+        passThrough.isActive = false
+        super.close()
     }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
@@ -332,17 +433,30 @@ private final class AreaSelectionPanel: FloatingPanel, AnnotationSurface {
     }
 }
 
+/// Stable callback holder so `AreaActionBar` never replaces its root view mid-drag.
+@MainActor
+private final class AreaActionBarCallbacks {
+    var onRecord: () -> Void = {}
+    var onSecondary: () -> Void = {}
+    var onDragChanged: () -> Void = {}
+    var onDragEnded: () -> Void = {}
+    var isDragging: () -> Bool = { false }
+}
+
 /// Separate floating panel for the compact area action pill so it remains clickable even while
-/// the full-screen dimmed cutout panels are click-through during recording. Uses `PointerPassThrough`
-/// so transparent shadow padding never blocks clicks or resize handles behind it.
+/// the full-screen dimmed cutout panels pass clicks through. Uses `PointerPassThrough` so
+/// transparent shadow padding never blocks clicks or resize handles behind it.
 private final class AreaActionBarPanel: FloatingPanel, TildeChromeWindow {
     static let level = NSWindow.Level(rawValue: OverlayWindow.overlayLevel.rawValue + 1)
 
+    let callbacks = AreaActionBarCallbacks()
     private let hosting: AreaActionBarHostingView
     private let passThrough = PointerPassThrough()
+    private var currentMode: AreaActionBar.Mode?
+    private var cachedSize: CGSize = .zero
 
     init() {
-        hosting = AreaActionBarHostingView(rootView: AreaActionBar(mode: .adjustable, onRecord: {}, onSecondary: {}))
+        hosting = AreaActionBarHostingView(rootView: AreaActionBar(mode: .adjustable, callbacks: callbacks))
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         configureBorderlessChrome(level: Self.level, collectionBehavior: NSPanel.chromeCollectionBehavior)
         acceptsMouseMovedEvents = true
@@ -350,7 +464,8 @@ private final class AreaActionBarPanel: FloatingPanel, TildeChromeWindow {
         contentView = hosting
         passThrough.window = self
         passThrough.takesPointerSync = { [weak self] point in
-            self?.containsChrome(point.flipped) == true
+            guard let self else { return false }
+            return self.callbacks.isDragging() || self.containsChrome(point.flipped)
         }
     }
 
@@ -371,10 +486,14 @@ private final class AreaActionBarPanel: FloatingPanel, TildeChromeWindow {
         super.close()
     }
 
-    func update(mode: AreaActionBar.Mode, onRecord: @escaping () -> Void, onSecondary: @escaping () -> Void) -> CGSize {
-        hosting.rootView = AreaActionBar(mode: mode, onRecord: onRecord, onSecondary: onSecondary)
-        hosting.layoutSubtreeIfNeeded()
-        return hosting.fittingSize
+    func setMode(_ mode: AreaActionBar.Mode) -> CGSize {
+        if currentMode != mode || cachedSize == .zero {
+            currentMode = mode
+            hosting.rootView = AreaActionBar(mode: mode, callbacks: callbacks)
+            hosting.layoutSubtreeIfNeeded()
+            cachedSize = hosting.fittingSize
+        }
+        return cachedSize
     }
 
     func syncPassThrough() {
@@ -463,7 +582,9 @@ private final class AreaSelectionView: NSView {
         guard controller.presentation.isInteractive else {
             return
         }
-        window?.makeKey()
+        if controller.state.selection == nil {
+            window?.makeKey()
+        }
         updateCursor(at: screenPoint(event))
     }
 
@@ -522,7 +643,7 @@ private final class AreaSelectionView: NSView {
         }
     }
 
-    private func updateCursor(at point: CGPoint) {
+    fileprivate func updateCursor(at point: CGPoint) {
         let desired: NSCursor
         if controller.isOverPanel(point) {
             desired = .arrow
@@ -532,11 +653,12 @@ private final class AreaSelectionView: NSView {
             case .moving: desired = .closedHand
             case .resizing(_, let handle, _): desired = cursor(for: handle)
             }
+        } else if controller.state.selection == nil {
+            desired = .crosshair
         } else {
             switch controller.state.hitTest(at: point, on: display.displayID) {
             case .handle(let handle): desired = cursor(for: handle)
-            case .interior: desired = .openHand
-            case .outside: desired = .crosshair
+            case .interior, .outside: desired = .arrow
             }
         }
         if NSCursor.current != desired {
@@ -752,8 +874,8 @@ private final class AreaSelectionView: NSView {
     }
 }
 
-/// Compact floating pill above a selected area: Record + Cancel when adjustable, and Pause/Resume
-/// + Stop while recording.
+/// Compact floating pill above a selected area: draggable move grip + Record + Cancel when
+/// adjustable, and Pause/Resume + Stop while recording.
 private struct AreaActionBar: View {
     enum Mode: Equatable {
         case adjustable
@@ -766,14 +888,14 @@ private struct AreaActionBar: View {
     static let shadowInset: CGFloat = 12
 
     let mode: Mode
-    let onRecord: () -> Void
-    let onSecondary: () -> Void
+    let callbacks: AreaActionBarCallbacks
 
     var body: some View {
         let size = HUDAccessory.size
         HStack(spacing: size.scaled(6)) {
             switch mode {
             case .adjustable:
+                AreaMoveGrip()
                 AreaPillButton(
                     symbol: "record.circle",
                     symbolTint: .red,
@@ -781,9 +903,9 @@ private struct AreaActionBar: View {
                     reserveTitles: ["Record"],
                     isHighlighted: true,
                     help: "Record selected area",
-                    action: onRecord
+                    action: { callbacks.onRecord() }
                 )
-                PillTextButton(title: "Cancel", key: "esc", isDestructive: false, action: onSecondary)
+                PillTextButton(title: "Cancel", key: "esc", isDestructive: false, action: { callbacks.onSecondary() })
                     .help("Cancel area selection")
                     .accessibilityHint("Cancel area selection")
 
@@ -797,7 +919,7 @@ private struct AreaActionBar: View {
                     reserveTitles: ["Pause", "Resume"],
                     isHighlighted: false,
                     help: isPaused ? "Resume recording" : "Pause recording",
-                    action: onRecord
+                    action: { callbacks.onRecord() }
                 )
                 .disabled(isBusy)
 
@@ -808,15 +930,58 @@ private struct AreaActionBar: View {
                     reserveTitles: ["Stop"],
                     isHighlighted: true,
                     help: "Stop recording",
-                    action: onSecondary
+                    action: { callbacks.onSecondary() }
                 )
                 .disabled(isBusy)
             }
         }
         .pillInsets(size)
         .pill()
+        .gesture(
+            DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { _ in
+                    if mode == .adjustable {
+                        callbacks.onDragChanged()
+                    }
+                }
+                .onEnded { _ in
+                    if mode == .adjustable {
+                        callbacks.onDragEnded()
+                    }
+                }
+        )
         .padding(Self.shadowInset)
         .environment(\.colorScheme, .dark)
+    }
+}
+
+/// Six-dot move grip at the leading end of the adjustable area pill.
+private struct AreaMoveGrip: View {
+    @State private var isHovered = false
+
+    var body: some View {
+        VStack(spacing: 2.5) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: 2.5) {
+                    Circle().frame(width: 2.5, height: 2.5)
+                    Circle().frame(width: 2.5, height: 2.5)
+                }
+            }
+        }
+        .foregroundStyle(.white.opacity(isHovered ? 0.85 : 0.45))
+        .padding(.horizontal, 4)
+        .frame(height: 24)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isHovered = hovering
+            if hovering {
+                NSCursor.openHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
+        .help("Drag to move area")
+        .accessibilityLabel("Move area")
     }
 }
 

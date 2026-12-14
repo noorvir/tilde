@@ -129,6 +129,7 @@ final class HUDOnboarding {
         let count: Int
         let values: [String: String]
         let keys: Set<String>
+        let axis: CoachMarkPlacement.Axis
     }
     private var cachedSize: (key: SizeKey, size: CGSize)?
 
@@ -467,15 +468,20 @@ final class HUDOnboarding {
             }
         }
 
-        let key = SizeKey(step: shown, number: number, count: count, values: values, keys: keys)
+        let axis: CoachMarkPlacement.Axis = shown.anchor == Anchor.screenArea.rawValue ? .horizontal : .vertical
+        let key = SizeKey(step: shown, number: number, count: count, values: values, keys: keys, axis: axis)
         let size: CGSize
         if let cached = cachedSize, cached.key == key {
             size = cached.size
         } else {
-            size = NSHostingView(rootView: view(CoachMarkShape.Arrow(edge: .top, x: 0))).fittingSize
+            let probeEdge: CoachMarkShape.Arrow.Edge = axis == .horizontal ? .leading : .top
+            size = NSHostingView(rootView: view(CoachMarkShape.Arrow(edge: probeEdge, x: 0))).fittingSize
             cachedSize = (key, size)
         }
-        let placement = CoachMarkPlacement(size: size, pointingAt: target, in: bounds)
+        let gap: CGFloat = axis == .horizontal
+            ? (controller?.isPickingOnScreen == true ? MenuCard<EmptyView>.padding + 4 : 18)
+            : 4
+        let placement = CoachMarkPlacement(size: size, pointingAt: target, in: bounds, axis: axis, gap: gap)
         let shadow = Self.shadowRoom
         let isBelowHUD = placement.arrow.edge == .top
         let frame = NSRect(
@@ -504,8 +510,11 @@ final class HUDOnboarding {
         guard let pill = anchors.frames[Anchor.hud.rawValue] else {
             return nil
         }
-        if step.anchor == Anchor.screenArea.rawValue, anchors.frames[step.anchor] == nil {
-            return nil
+        if step.anchor == Anchor.screenArea.rawValue {
+            guard let control = anchors.frames[step.anchor] else {
+                return nil
+            }
+            return HUDPanel.screenRect(ofContent: control, inWindow: hudFrame)
         }
         let stack = anchors.frames[Self.stackAnchor] ?? pill
         let control = anchors.frames[step.anchor] ?? pill
@@ -856,13 +865,19 @@ private final class TourPanel: NSPanel, TildeChromeWindow {
 /// Click-through green ring pulsing over the active tour step's click target.
 private final class PulsePanel: NSPanel {
     private static let dot: CGFloat = 10
-    private static let side = (dot * SonarDot.reach).rounded(.up) + 4
+    /// Room for the expanded ring plus its scaled stroke width (`(dot + dot/4) * reach`), with margin.
+    private static let side = ((dot + dot / 4) * SonarDot.reach).rounded(.up) + 8
 
     init() {
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        super.init(
+            contentRect: NSRect(x: 0, y: 0, width: Self.side, height: Self.side),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
         configureBorderlessChrome(level: .screenSaver)
         ignoresMouseEvents = true
-        contentView = NSHostingView(rootView: SonarDot(color: .green, size: Self.dot).frame(maxWidth: .infinity, maxHeight: .infinity))
+        contentView = NSHostingView(rootView: SonarDot(color: .green, size: Self.dot).frame(width: Self.side, height: Self.side))
     }
 
     func show(at point: NSPoint) {
