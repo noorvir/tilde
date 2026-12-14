@@ -89,6 +89,19 @@ extension AnnotationController {
         }
     }
 
+    /// Builds a crash-recovery record for untaken Draw/wireframe shapes without taking screenshots.
+    func recoveryBackup(for drawn: DrawingPanel.Drawing, id: UUID) -> SessionRecord.Note {
+        if DrawingShapes.containsWireframe(drawn.shapes) {
+            return wireframe.draftRecord(of: drawn, id: id)
+        }
+        let center = CGPoint(x: drawn.bounds.midX, y: drawn.bounds.midY)
+        let screen = NSScreen.screens.first { $0.frame.flipped.contains(center) }?.frame.flipped ?? drawn.bounds
+        return SessionRecord.Note(
+            id: id, comment: "", target: .drawing(shapes: DrawingShapes.encode(drawn.shapes, origin: screen.origin, element: nil)),
+            frame: drawn.bounds, marker: CGPoint(x: drawn.bounds.maxX, y: drawn.bounds.minY), chip: "Drawing", anchor: nil, isUnfinished: true
+        )
+    }
+
     /// Each change to the canvas saves untaken shapes half a second after changes stop, so that a
     /// crash keeps them as an unfinished note in the saved session.
     func drawChanged() {
@@ -102,17 +115,7 @@ extension AnnotationController {
                     return
                 }
                 let id = liveDrawGroup?.id ?? wireframe.shownNote ?? UUID()
-                liveDrawGroup = drawn.map { drawn in
-                    if DrawingShapes.containsWireframe(drawn.shapes) {
-                        return self.wireframe.draftRecord(of: drawn, id: id)
-                    }
-                    let center = CGPoint(x: drawn.bounds.midX, y: drawn.bounds.midY)
-                    let screen = NSScreen.screens.first { $0.frame.flipped.contains(center) }?.frame.flipped ?? drawn.bounds
-                    return SessionRecord.Note(
-                        id: id, comment: "", target: .drawing(shapes: DrawingShapes.encode(drawn.shapes, origin: screen.origin, element: nil)),
-                        frame: drawn.bounds, marker: CGPoint(x: drawn.bounds.maxX, y: drawn.bounds.minY), chip: "Drawing", anchor: nil, isUnfinished: true
-                    )
-                }
+                liveDrawGroup = drawn.map { self.recoveryBackup(for: $0, id: id) }
                 saver.save()
             }
         }
@@ -137,7 +140,8 @@ extension AnnotationController {
         of taken: DrawingPanel.Drawing,
         replacing replaces: Draft.ID? = nil,
         on targetWindow: ElementPicker.WindowInfo? = nil,
-        expectedEpoch: Int? = nil
+        expectedEpoch: Int? = nil,
+        onBeforeCommit: () -> Void = {}
     ) async {
         let sessionID = session?.id
         let epoch = expectedEpoch ?? draftsEpoch
@@ -151,6 +155,7 @@ extension AnnotationController {
                 drawing.panel.remove(note.drawingIDs)
                 return
             }
+            onBeforeCommit()
             keepWireframe(note, replacing: replaces)
             return
         }
@@ -158,6 +163,7 @@ extension AnnotationController {
             drawing.panel.remove(taken.ids)
             return
         }
+        onBeforeCommit()
         if let replaces {
             keepWireframe(note, replacing: replaces)
             return
@@ -168,26 +174,18 @@ extension AnnotationController {
     }
 
     /// Draw's canvas is on one screen. The pointer on another screen takes the canvas there, so
-    /// that a drag draws on it; shapes with no comment yet stay behind as a note. A wireframe
-    /// stays on the window it is on.
+    /// that a drag draws on it; shapes with no comment yet stay behind as a note. A wireframe or
+    /// restored drawing being edited stays on its screen.
     func moveDrawToPointersScreen() {
         let pointer = NSEvent.mouseLocation
-        guard isDrawing, !drawing.panel.hasWireframes, pauses.isEmpty, !commentBox.isOpen, movingDraw == nil,
+        guard isDrawing, !drawing.panel.hasWireframes, wireframe.shownNote == nil, !drawing.panel.hasPendingRestore,
+              pauses.isEmpty, !commentBox.isOpen, movingDraw == nil,
               let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }),
               let from = drawing.panel.activeScreenFrame, from != screen.frame else {
             return
         }
         let sessionID = session?.id
         let epoch = draftsEpoch
-        let hasShapes = drawing.panel.hasGroup || drawing.panel.hasWireframes
-        let replaces = wireframe.shownNote
-        let hadLoadedReplaces = wireframe.hasLoadedShownNote && !drawing.panel.hasPendingRestore
-        wireframe.shownNote = nil
-        wireframe.hasLoadedShownNote = false
-        drawing.panel.cancelPendingRestore()
-        if !hasShapes, let replaces, hadLoadedReplaces, drafts.contains(where: { $0.id == replaces }) {
-            removeDraft(replaces)
-        }
         drawSaveTime.cancel()
         let outgoingBackup = liveDrawGroup
         liveDrawGroup = nil
@@ -205,12 +203,19 @@ extension AnnotationController {
                 }
             }
             let left = drawing.panel.hasGroup ? await drawing.panel.takeNewShapes() : nil
-            if session?.id == sessionID, isDrawing, !drawing.panel.hasWireframes, pauses.isEmpty, !commentBox.isOpen {
+            if session?.id == sessionID, isDrawing, !drawing.panel.hasWireframes, wireframe.shownNote == nil, pauses.isEmpty, !commentBox.isOpen {
                 drawing.start()
             }
             if let left, !left.ids.isEmpty {
                 if session?.id == sessionID, draftsEpoch == epoch {
-                    await keepDrawingDraft(of: left, replacing: replaces, expectedEpoch: epoch)
+                    if movingDrawToken == token {
+                        movingDrawBackup = recoveryBackup(for: left, id: outgoingBackup?.id ?? UUID())
+                    }
+                    await keepDrawingDraft(of: left, replacing: nil, expectedEpoch: epoch) { [self] in
+                        if movingDrawToken == token {
+                            movingDrawBackup = nil
+                        }
+                    }
                 } else {
                     drawing.panel.remove(left.ids)
                 }

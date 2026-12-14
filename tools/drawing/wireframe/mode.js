@@ -131,9 +131,11 @@ export function restoreWireframe({ shapes, origin: [left, top] }) {
     }
     if ((shape.type === "rectangle" || shape.type === "ellipse" || shape.type === "diamond") && shape.rect) {
       const [x, y, width, height] = shape.rect;
+      const roundness = shape.type === "rectangle" ? { type: 3 } : undefined;
       return withComment(convertToExcalidrawElements([{
         type: shape.type, x: x + left, y: y + top, width, height,
         strokeColor: color, strokeWidth: 2, roughness: 0,
+        ...(roundness ? { roundness } : {}),
       }]));
     }
     if (shape.type === "text" && shape.rect && shape.text) {

@@ -62,7 +62,8 @@ function restoreScene(from, to) {
   // Keep shapes already taken by an earlier note untouched so undo never resurrects or drops them,
   // while still allowing Undo/Redo for shapes actively being edited beside an open comment box.
   const kept = current.filter((element) => !element.isDeleted && taken.has(element.id) && !isEditableTaken(element.id));
-  api.updateScene({ elements: [...kept, ...applyOffset(entry)], appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
+  const restored = applyOffset(entry).filter((element) => !taken.has(element.id) || isEditableTaken(element.id));
+  api.updateScene({ elements: [...kept, ...restored], appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "NEVER" });
   afterRestore?.();
   showHandles();
 }

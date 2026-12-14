@@ -585,4 +585,30 @@ struct ScreenAreaTests {
         let isClosed = !controller.areaSelection.isOpen
         #expect(isClosed)
     }
+
+    @MainActor
+    @Test func disconnectAndReconnectDisplayRestoresSavedAreaInRecordReady() async throws {
+        let controller = try await Fixtures.controller()
+        var currentDisplays = [primary, secondary]
+        controller.activeDisplays = { currentDisplays }
+        controller.lastDisplays = currentDisplays
+        let saved = ScreenArea(displayID: secondary.displayID, rect: CGRect(x: 2000, y: 0, width: 400, height: 300))
+        ScreenArea.save(saved, to: controller.defaults, displays: currentDisplays)
+        controller.defaults.set(true, forKey: ScreenArea.usesSavedKey)
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .open(SessionFlow.Open(activity: .recording(.ready))))
+        controller.scope.set(.area(saved))
+        defer { controller.areaSelection.close() }
+
+        // Disconnect secondary display: source clears to nil while saved preference remains.
+        currentDisplays = [primary]
+        controller.screensChanged()
+        let afterDisconnect = controller.scope.source
+        #expect(afterDisconnect == nil)
+
+        // Reconnect secondary display: Record-ready reloads the saved area automatically.
+        currentDisplays = [primary, secondary]
+        controller.screensChanged()
+        let afterReconnect = controller.scope.source
+        #expect(afterReconnect == .area(saved))
+    }
 }

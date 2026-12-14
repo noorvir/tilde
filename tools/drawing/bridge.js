@@ -37,6 +37,8 @@ function newShapes() {
 
 // The shapes drawn since the last call, in points from the top left of the canvas.
 function takeNewShapes() {
+  const editor = document.querySelector(".excalidraw-wysiwyg");
+  if (editor) editor.blur();
   finishEdits();
   setLastDrawnGroup(null);
   const elements = live().filter((element) => !taken.has(element.id));

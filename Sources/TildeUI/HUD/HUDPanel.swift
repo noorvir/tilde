@@ -143,7 +143,7 @@ final class HUDPanel {
     /// moves the HUD home until choosing ends, then back to the drop.
     private func pillMoved(ended: Bool) {
         screenChanged()
-        guard controller.isPickingWindow, let screen else {
+        guard controller.isPickingWindow, !controller.isPickingArea, let screen else {
             return
         }
         if ended {

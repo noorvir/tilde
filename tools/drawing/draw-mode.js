@@ -560,13 +560,22 @@ let lastNudgeAt = 0;
 export function nudgeKey(event) {
   if (!api || isTextField(event.target) || !arrowKeys.has(event.key)) return;
   const selected = api.getAppState().selectedElementIds ?? {};
-  const hasDrawSelection = live().some((element) => selected[element.id] && !taken.has(element.id) && !element.customData?.tildeWireframe);
+  const hasDrawSelection = live().some((element) => (
+    selected[element.id]
+    && (!taken.has(element.id) || editing?.has(element.id))
+    && !element.customData?.tildeWireframe
+  ));
   if (!hasDrawSelection) return;
   const now = Date.now();
   if (!event.repeat && now - lastNudgeAt > 500) {
     record();
   }
   lastNudgeAt = now;
+  if (editing) {
+    setTimeout(() => {
+      if (editing) post("edited");
+    }, 0);
+  }
 }
 
 export function deleteKey(event) {
@@ -592,6 +601,11 @@ export function deselect() {
 // With no tool nothing draws: presses on Draw shapes (or their handles) go to Excalidraw's
 // selection tool so they can be selected, moved and resized; presses on empty space are blocked
 // from starting a marquee box and clear Draw's selection.
+export function clearPointerPress() {
+  isPressed = false;
+  noToolDragging = false;
+}
+
 export function blockPressWithNoTool(event) {
   if (!isSelectMode || editing || isTextField(event.target)) return;
   if (noToolDragging) {
@@ -602,7 +616,7 @@ export function blockPressWithNoTool(event) {
   if (event.type === "pointerdown") {
     const hit = hitDrawAt(event.clientX, event.clientY, event.target, false);
     if (hit) {
-      noToolDragging = true;
+      if (event.button === 0) noToolDragging = true;
       if (event.shiftKey) {
         const committed = liveCommittedSelectedIds();
         hoveredDrawId = null;
@@ -843,15 +857,11 @@ function hitDrawAt(x, y, target = null, forHover = false) {
   const handleHit = shapes.filter((element) => committedSelectedIds[element.id] && isOnShapeHandles(element, x, y)).pop();
   if (handleHit) return handleHit;
 
-  if (!forHover) return null;
+  if (!forHover || wf) return null;
 
-  // Hover anywhere inside a Draw shape's bounding box (+8px padding). When a wireframe sits at
-  // the same point, let the wireframe win over hollow rectangle/ellipse interiors.
-  return shapes.filter((element) => {
-    if (!isInShapeBox(element, x, y, 8)) return false;
-    if (!wf) return true;
-    return element.type !== "rectangle" && element.type !== "ellipse";
-  }).pop() ?? null;
+  // Hover anywhere inside a Draw shape's bounding box (+8px padding) when no wireframe sits under
+  // the pointer. Direct stroke/border/text hits and handle hits already won above `wf`.
+  return shapes.filter((element) => isInShapeBox(element, x, y, 8)).pop() ?? null;
 }
 
 // The Draw shape not taken yet under a point (full bounding box + 8px padding), for pointer
@@ -956,7 +966,7 @@ export function endGroup() {
 
 // A press: beside the shapes that are edited, it is a click away for Tilde.
 export function pointerPressed(event) {
-  isPressed = true;
+  if (event.button === 0) isPressed = true;
   hideDrawChip();
   cursorRing.style.display = "none";
   pressAt = { x: event.clientX, y: event.clientY };

@@ -2,7 +2,7 @@
 // Group and Ungroup, then the Excalidraw actions that Tilde keeps. Excalidraw's own menu opens hidden; an item here clicks
 // its item there, so each action runs as Excalidraw runs it.
 
-import { deleteDrawElement, deleteSelected, drawHitAt, hasGroup, openDrawCommentById } from "./draw-mode.js";
+import { clearPointerPress, deleteDrawElement, deleteSelected, drawHitAt, hasGroup, openDrawCommentById } from "./draw-mode.js";
 import { api, post } from "./scene.js";
 import { deleteComponent, selectedFrames, showHandles, trashIcon } from "./wireframe/chip.js";
 import { componentAt } from "./wireframe/components.js";
@@ -98,6 +98,7 @@ function groupItems() {
 
 // After Excalidraw has opened its menu, Tilde's shows the same actions that it keeps.
 export function contextMenuRequested(event) {
+  clearPointerPress();
   openedAt = { x: event.clientX, y: event.clientY };
   openedDrawId = drawHitAt(openedAt.x, openedAt.y)?.id ?? null;
   requestAnimationFrame(() => {

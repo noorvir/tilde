@@ -1668,6 +1668,93 @@ struct WireframeCanvasTests {
         #expect(page.messages.dropFirst(beforeMessages).contains("edited"))
     }
 
+    /// Taking new shapes while an Excalidraw text editor is open commits the text edit rather than
+    /// returning an empty scene.
+    @Test func takeNewShapesCommitsActiveTextEditorInsteadOfReturningEmpty() async throws {
+        try await restore("[{type: 'text', rect: [220, 200, 100, 28], text: 'Title', color: '#FF3B30', fontSize: 20}]")
+        try await putToolDown()
+
+        let rect = try #require(try await page.rawShapes().first?["rect"]?.doubles)
+        let center = CGPoint(x: rect[0] + rect[2] / 2, y: rect[1] + rect[3] / 2)
+        try await page.click(center)
+        try await page.run("""
+            (() => {
+              const target = document.elementFromPoint(\(center.x), \(center.y));
+              target.dispatchEvent(new MouseEvent('dblclick', {
+                clientX: \(center.x), clientY: \(center.y), bubbles: true, cancelable: true, detail: 2
+              }));
+              return 0;
+            })()
+        """)
+        try await page.settle()
+        #expect(try await page.shows(".excalidraw-wysiwyg"))
+
+        let taken = try await page.takeShapes()
+        #expect(taken.count == 1)
+    }
+
+    /// After submitting or removing a shape edited beside a comment box, Undo never resurrects
+    /// that taken shape as a ghost element.
+    @Test func undoAfterEndingCommentEditDoesNotResurrectTakenGhostShape() async throws {
+        try await page.draw("setTool('rectangle')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 200, y: 180), to: CGPoint(x: 340, y: 280))
+        let taken = try await page.takeShapes()
+        let id = try #require(taken.first?.id)
+
+        try await page.draw("editShapes(['\(id)'])")
+        try await page.drag(from: CGPoint(x: 200, y: 230), to: CGPoint(x: 260, y: 270))
+        try await page.draw("endEditing()")
+        try await page.draw("remove(['\(id)'])")
+
+        try await page.draw("undoCanvas()")
+        let ghostCount = try await page.run("JSON.parse(window.tildeDraw.shapesOf(['\(id)'])).length") as? Int
+        #expect(ghostCount == 0)
+    }
+
+    /// Visible wireframe text protruding outside a narrow component's frame still takes pointer
+    /// events in no-tool mode instead of passing clicks through.
+    @Test func exposedWireframeTextBeyondNarrowComponentTakesPointerInNoToolMode() async throws {
+        try await drawComponent("card", from: CGPoint(x: 100, y: 150), to: CGPoint(x: 140, y: 220))
+        try await page.doubleClick(CGPoint(x: 120, y: 185))
+        try await page.typeLabel("WideLabelOutsideCard")
+        try await page.press("Enter")
+        try await putToolDown()
+
+        // (165, 185) is outside the card's x=100..140 frame but over the protruding text label.
+        #expect(try await page.takesPointer(CGPoint(x: 165, y: 185)))
+    }
+
+    /// Right-clicking a Draw shape in no-tool mode to open the context menu does not leave
+    /// `noToolDragging` stuck true after closing the menu.
+    @Test func rightClickContextMenuDoesNotLeaveNoToolDraggingStuck() async throws {
+        try await page.draw("setTool('rectangle')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 200, y: 180), to: CGPoint(x: 340, y: 280))
+        try await putToolDown()
+
+        _ = try await page.openContextMenu(at: CGPoint(x: 200, y: 230))
+        try await page.press("Escape")
+        #expect(try await !page.takesPointer(CGPoint(x: 50, y: 50)))
+    }
+
+    /// Hovering a wireframe card inside a diagonal Draw arrow's empty bounding-box corner (away
+    /// from the arrow stroke and handles) hovers the card rather than the arrow.
+    @Test func diagonalArrowBboxCornerYieldsHoverToUnderlyingWireframeCard() async throws {
+        try await drawComponent("card", from: CGPoint(x: 340, y: 120), to: CGPoint(x: 480, y: 220))
+        try await page.draw("setTool('arrow')")
+        try await page.draw("setColor('#FF3B30')")
+        // Diagonal arrow from bottom-left (180, 340) to top-right (520, 100); top-left corner
+        // (410, 170) is on the card and far from the diagonal stroke.
+        try await page.drag(from: CGPoint(x: 180, y: 340), to: CGPoint(x: 520, y: 100))
+        try await putToolDown()
+
+        // Hover on the card away from the diagonal arrow line (stroke at x=410 is y ≈ 178; use (360, 140) where stroke y ≈ 213).
+        try await page.hover(CGPoint(x: 360, y: 140))
+        #expect(try await page.shows("#tilde-chip"))
+        #expect(try await !page.shows("#tilde-draw-chip"))
+    }
+
     private func restore(_ shapes: String) async throws {
         try await start(tool: "card")
         try await page.draw("restoreWireframe({shapes: \(shapes), origin: [0, 0]})")

@@ -693,18 +693,28 @@ final class AnnotationController: ObservableObject {
                 let outgoingBackup = liveDrawGroup
                 liveDrawGroup = nil
                 liveDrawToken = UUID()
-                if !hasShapes, let replaces, hadLoadedReplaces, drafts.contains(where: { $0.id == replaces }) {
-                    // User opened an existing drawing via Edit Drawing, deleted all its shapes, and finished.
+                // If Done ran while a restored edit was still loading/in-flight on WKWebView,
+                // discard any shapes that land on the canvas without touching the saved note.
+                if !hasShapes, replaces != nil, !hadLoadedReplaces {
+                    drawing.panel.discardNewShapes()
+                }
+                // For a loaded edit with an active canvas, always flush `takeNewShapes` (which
+                // commits any open Draw text editor) before concluding the canvas is empty.
+                let shouldCheckEmptyLoadedEdit = !hasShapes && replaces != nil && hadLoadedReplaces
+                if shouldCheckEmptyLoadedEdit, !drawing.panel.hasActiveCanvas, let replaces,
+                   drafts.contains(where: { $0.id == replaces })
+                {
                     removeDraft(replaces)
                 }
-                if hasShapes || keepingDraw != nil {
+                let shouldTake = hasShapes || (shouldCheckEmptyLoadedEdit && drawing.panel.hasActiveCanvas)
+                if shouldTake || keepingDraw != nil {
                     if let outgoingBackup {
                         pendingDrawBackup = outgoingBackup
                     }
                     let sessionID = session?.id
                     let epoch = draftsEpoch
                     var takenStream: AsyncStream<DrawingPanel.Drawing?>?
-                    if hasShapes {
+                    if shouldTake {
                         let (stream, continuation) = AsyncStream.makeStream(of: DrawingPanel.Drawing?.self)
                         takenStream = stream
                         // Synchronously take and hold the ending Draw session's shapes so a fast
@@ -723,10 +733,23 @@ final class AnnotationController: ObservableObject {
                             var iterator = takenStream.makeAsyncIterator()
                             if let taken = await iterator.next() ?? nil, !taken.ids.isEmpty {
                                 if session?.id == sessionID, draftsEpoch == epoch {
-                                    await keepDrawingDraft(of: taken, replacing: replaces, on: targetWindow, expectedEpoch: epoch)
+                                    if keepingDrawToken == token {
+                                        pendingDrawBackup = recoveryBackup(for: taken, id: outgoingBackup?.id ?? replaces ?? UUID())
+                                    }
+                                    await keepDrawingDraft(
+                                        of: taken, replacing: replaces, on: targetWindow, expectedEpoch: epoch
+                                    ) { [self] in
+                                        if keepingDrawToken == token {
+                                            pendingDrawBackup = nil
+                                        }
+                                    }
                                 } else {
                                     drawing.panel.remove(taken.ids)
                                 }
+                            } else if let replaces, hadLoadedReplaces, session?.id == sessionID, draftsEpoch == epoch,
+                                      drafts.contains(where: { $0.id == replaces })
+                            {
+                                removeDraft(replaces)
                             }
                         }
                         if keepingDrawToken == token {

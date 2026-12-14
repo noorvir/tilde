@@ -330,6 +330,11 @@ extension AnnotationController {
             } else {
                 scope.set(nil)
             }
+        } else if isRecordMode, recording == .ready, scope.source == nil,
+                  defaults.bool(forKey: ScreenArea.usesSavedKey),
+                  let saved = ScreenArea.load(from: defaults, displays: displays)
+        {
+            scope.set(.area(saved))
         }
         areaSelection.screensChanged(from: previous, to: displays)
         syncAreaOverlay()
