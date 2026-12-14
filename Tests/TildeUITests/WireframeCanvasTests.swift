@@ -1434,7 +1434,7 @@ struct WireframeCanvasTests {
     @Test func occludedWireframeTextIsNotDetachedThroughTopCard() async throws {
         try await drawComponent("card", from: CGPoint(x: 100, y: 100), to: CGPoint(x: 400, y: 300))
         try await page.doubleClick(CGPoint(x: 250, y: 200))
-        try await page.type("Hidden")
+        try await page.typeLabel("Hidden")
         try await page.press("Enter")
 
         try await drawComponent("card", from: CGPoint(x: 150, y: 140), to: CGPoint(x: 350, y: 260))

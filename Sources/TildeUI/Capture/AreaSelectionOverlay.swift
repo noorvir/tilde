@@ -200,7 +200,7 @@ final class AreaSelectionController {
         return false
     }
 
-    fileprivate func mouseDown(at point: CGPoint, on display: DisplayBounds) {
+    func mouseDown(at point: CGPoint, on display: DisplayBounds) {
         guard presentation.isInteractive else {
             return
         }
@@ -208,7 +208,7 @@ final class AreaSelectionController {
         refreshPanels()
     }
 
-    fileprivate func mouseDragged(to point: CGPoint, on display: DisplayBounds) {
+    func mouseDragged(to point: CGPoint, on display: DisplayBounds) {
         guard presentation.isInteractive else {
             return
         }
@@ -216,7 +216,7 @@ final class AreaSelectionController {
         refreshPanels()
     }
 
-    fileprivate func mouseUp(on display: DisplayBounds) {
+    func mouseUp(on display: DisplayBounds) {
         guard presentation.isInteractive else {
             return
         }

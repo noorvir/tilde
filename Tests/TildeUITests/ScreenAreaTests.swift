@@ -1,4 +1,5 @@
 @testable import TildeUI
+import TildeCore
 import CoreGraphics
 import Foundation
 import Testing
@@ -221,7 +222,7 @@ struct ScreenAreaTests {
     @MainActor
     @Test func cancelAreaModeWhileSelectingPreservesCommittedAreaAndClearInReadyClearsIt() async throws {
         let controller = try await Fixtures.controller()
-        let display = try #require(ScreenArea.activeDisplays().first)
+        let display = try #require(DisplayBounds.active.first)
         let committed = ScreenArea(
             displayID: display.displayID,
             rect: CGRect(x: display.frame.minX + 40, y: display.frame.minY + 40, width: 240, height: 180)
@@ -251,7 +252,7 @@ struct ScreenAreaTests {
 
     @MainActor
     @Test func selectingDoesNotOverwriteReplacementDragOnSubsequentSync() throws {
-        let display = try #require(ScreenArea.activeDisplays().first)
+        let display = try #require(DisplayBounds.active.first)
         let initial = ScreenArea(
             displayID: display.displayID,
             rect: CGRect(x: display.frame.minX + 40, y: display.frame.minY + 40, width: 200, height: 140)
@@ -277,7 +278,7 @@ struct ScreenAreaTests {
     @MainActor
     @Test func hasWaitingDraftSaveCoversKeepingDrawAndClearDraftsBumpsEpoch() async throws {
         let controller = try await Fixtures.controller()
-        controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .open(SessionFlow.Open()))
+        controller.setStateForTesting(session: Fixtures.session(), drafts: Fixtures.drafts(1, withImages: false), mode: .open(SessionFlow.Open()))
         let initialEpoch = controller.draftsEpoch
 
         let waiter = Task<Void, Never> {
@@ -287,7 +288,8 @@ struct ScreenAreaTests {
         controller.keepingDraw = waiter
         #expect(controller.hasWaitingDraftSave)
 
-        controller.dispatch(.clearDrafts)
+        controller.dispatch(.ask(.clearAll))
+        controller.dispatch(.confirm)
         #expect(controller.draftsEpoch == initialEpoch + 1)
         #expect(controller.keepingDraw == nil)
     }
