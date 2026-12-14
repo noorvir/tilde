@@ -288,7 +288,7 @@ struct ScreenAreaTests {
         controller.keepingDraw = waiter
         #expect(controller.hasWaitingDraftSave)
 
-        controller.dispatch(.ask(.clearAll))
+        controller.dispatch(.requestClearAll)
         controller.dispatch(.confirm)
         #expect(controller.draftsEpoch == initialEpoch + 1)
         #expect(controller.keepingDraw == nil)
