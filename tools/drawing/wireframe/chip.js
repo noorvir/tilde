@@ -15,13 +15,22 @@ import { rowsOf, allBorders, kindNames, kindOrder, kindKeys, frameOf, clamp } fr
 import { descendantsOf } from "./groups.js";
 import { record } from "./history.js";
 import { labelled } from "./labels.js";
-import { badgeSize, paletteOf, shownTagWidth, tagTop } from "./look.js";
+import { badgeSize, isPointOccluded, occludersAbove, paletteOf, shownTagWidth, tagTop } from "./look.js";
 import { isWireframeEditing, setLastDrawnGroup } from "./mode.js";
 
 const menuStyle = "position:fixed;z-index:10000;display:none;flex-direction:column;padding:4px;border-radius:10px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;user-select:none";
 
-export const handleOutline = document.createElement("div");
-handleOutline.style.cssText = "position:fixed;pointer-events:none;z-index:9997;display:none;border:1px solid #2F76FF";
+function svgNode(name, attributes = {}) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  return element;
+}
+
+export const handleOutline = svgNode("svg", { id: "tilde-outline-layer", "aria-hidden": "true" });
+handleOutline.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:9997;overflow:visible;display:none";
+const outlineDefs = svgNode("defs");
+const outlineGroup = svgNode("g");
+handleOutline.append(outlineDefs, outlineGroup);
 export const chip = document.createElement("div");
 chip.id = "tilde-chip";
 chip.dataset.wireframeHandle = "";
@@ -206,53 +215,117 @@ let lastChipHTML = "";
 let lastChipSize = null;
 let lastTypeMenuHTML = "";
 
-function drawOtherOutlines(isShown) {
-  const selected = isShown ? selectedFrames() : [];
-  const ids = new Set(selected.map((frame) => frame.id));
-  const mates = selected.flatMap(descendantsOf).filter((frame, index, all) => !ids.has(frame.id) && all.indexOf(frame) === index);
-  const place = ({ x, y, width, height }) => `left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
-  const outlines = selected.slice(0, -1).map((frame) => `<div style="${selectionStyle};${place(frame)}"></div>`);
-  const mateOutlines = mates.map((frame) => `<div style="position:fixed;pointer-events:none;z-index:9997;box-sizing:border-box;border:1px solid #2F76FF;${place(frame)}"></div>`);
+function drawOutlines(selected, hovered, isActive) {
+  const activeSelected = isActive ? selected : [];
+  const primaryIds = new Set(activeSelected.map((frame) => frame.id));
+  if (isActive && hovered) primaryIds.add(hovered.id);
+  const mateRoots = [...activeSelected, ...(isActive && hovered ? [hovered] : [])];
+  const mates = mateRoots.flatMap(descendantsOf).filter((frame, index, all) => !primaryIds.has(frame.id) && all.indexOf(frame) === index);
+
+  // Keep lightweight marker divs in #tilde-outlines for multi-selection queries and non-occluded corner squares.
+  const markers = activeSelected.slice(0, -1).map(() => `<div style="display:none"></div>`);
   const handled = selection.hovered ?? selection.selected;
-  const squares = selected.filter((frame) => frame.customData.tildeWireframe !== "text" && frame.groupIds[0] !== handled).flatMap((frame) => cornerNames.map((corner) => {
+  const squares = activeSelected.filter((frame) => frame.customData.tildeWireframe !== "text" && frame.groupIds[0] !== handled).flatMap((frame) => cornerNames.flatMap((corner) => {
     const { x, y } = cornerPoint(frame, corner);
-    return `<span data-selected-corner style="${cornerStyle};pointer-events:none;z-index:9998;left:${x}px;top:${y}px"></span>`;
+    if (isPointOccluded(x, y, frame)) return [];
+    return [`<span data-selected-corner style="${cornerStyle};pointer-events:none;z-index:9998;left:${x}px;top:${y}px"></span>`];
   }));
-  const content = [...outlines, ...mateOutlines, ...squares].join("");
+  const content = [...markers, ...squares].join("");
   if (otherOutlines.innerHTML !== content) otherOutlines.innerHTML = content;
+
+  const items = [];
+  for (const frame of activeSelected) {
+    items.push({ frame, stroke: "#2F76FF", width: 2, dash: null, outset: 1 });
+  }
+  if (isActive && hovered && !activeSelected.some((frame) => frame.id === hovered.id)) {
+    items.push({ frame: hovered, stroke: "#2F76FF", width: 1, dash: null, outset: 0 });
+  }
+  for (const frame of mates) {
+    items.push({ frame, stroke: "rgba(47,118,255,0.7)", width: 1, dash: "4 3", outset: 0 });
+  }
+  if (!items.length) {
+    handleOutline.style.display = "none";
+    if (outlineGroup.childNodes.length) {
+      outlineDefs.replaceChildren();
+      outlineGroup.replaceChildren();
+    }
+    return;
+  }
+  handleOutline.style.display = "block";
+  const w = Math.max(window.innerWidth, 1);
+  const h = Math.max(window.innerHeight, 1);
+  const maskNodes = [];
+  const strokeNodes = [];
+  items.forEach(({ frame, stroke, width, dash, outset }, index) => {
+    const occluders = occludersAbove(frame);
+    let maskAttr;
+    if (occluders.length) {
+      const id = `tilde-omask-${index}`;
+      const mask = svgNode("mask", { id, maskUnits: "userSpaceOnUse", x: -100, y: -100, width: w + 200, height: h + 200 });
+      mask.appendChild(svgNode("rect", { x: -100, y: -100, width: w + 200, height: h + 200, fill: "white" }));
+      for (const { rect, isEllipse } of occluders) {
+        if (isEllipse) {
+          mask.appendChild(svgNode("ellipse", { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2, rx: rect.width / 2, ry: rect.height / 2, fill: "black" }));
+        } else {
+          mask.appendChild(svgNode("rect", { x: rect.x, y: rect.y, width: rect.width, height: rect.height, fill: "black" }));
+        }
+      }
+      maskNodes.push(mask);
+      maskAttr = `url(#${id})`;
+    }
+    const attrs = {
+      x: frame.x - outset, y: frame.y - outset, width: frame.width + outset * 2, height: frame.height + outset * 2,
+      fill: "none", stroke, "stroke-width": width,
+    };
+    if (dash) attrs["stroke-dasharray"] = dash;
+    if (maskAttr) attrs.mask = maskAttr;
+    strokeNodes.push(svgNode("rect", attrs));
+  });
+  outlineDefs.replaceChildren(...maskNodes);
+  outlineGroup.replaceChildren(...strokeNodes);
 }
 
 export function showHandles() {
   const active = isWireframeEditing();
   const selected = selection.selected ? frameOf(selection.selected) : null;
   const isSelectionShown = Boolean(selected && active && !labelled && !editing);
-  selectionOutline.style.display = isSelectionShown ? "block" : "none";
-  if (isSelectionShown) {
-    Object.assign(selectionOutline.style, { left: `${selected.x}px`, top: `${selected.y}px`, width: `${selected.width}px`, height: `${selected.height}px` });
-  }
-  drawOtherOutlines(isSelectionShown);
+  selectionOutline.style.display = "none";
   const group = selection.hovered ?? selection.selected;
   const frame = group ? frameOf(group) : null;
   const isShown = Boolean(frame && active && !labelled && !editing);
+  drawOutlines(isSelectionShown ? selectedFrames() : [], isShown ? frame : null, active && !labelled && !editing);
   // A free text has no size of its own to change, and moves by a drag on it.
   const isFreeText = frame?.customData.tildeWireframe === "text";
-  handleOutline.style.display = isShown ? "block" : "none";
   chip.style.display = isShown ? "flex" : "none";
-  for (const handle of corners) handle.style.display = isShown && !isFreeText ? "block" : "none";
-  grip.style.display = isShown && !isFreeText ? "flex" : "none";
   typeMenu.style.display = isShown && selection.menu === "kinds" ? "flex" : "none";
-  if (!isShown) return;
+  if (!isShown) {
+    for (const handle of corners) handle.style.display = "none";
+    grip.style.display = "none";
+    return;
+  }
   const kind = frame.customData.tildeWireframe;
-  Object.assign(handleOutline.style, { left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.width}px`, height: `${frame.height}px` });
   for (const handle of corners) {
+    if (isFreeText) {
+      handle.style.display = "none";
+      continue;
+    }
     const { x, y } = cornerPoint(frame, handle.dataset.corner);
-    Object.assign(handle.style, { left: `${x}px`, top: `${y}px` });
+    if (isPointOccluded(x, y, frame)) {
+      handle.style.display = "none";
+    } else {
+      handle.style.display = "block";
+      Object.assign(handle.style, { left: `${x}px`, top: `${y}px` });
+    }
   }
   const lead = isFreeText ? `<span style="margin-right:4px">⠿ Text</span>` : `<span data-menu="kinds" title="Style and options" style="margin-right:4px">⠿ ${kindNames[kind]} ▾</span>`;
   const content = `${lead}${chipControls(frame)}${deleteButton}`;
   if (lastChipHTML !== content) { lastChipHTML = content; chip.innerHTML = content; lastChipSize = null; }
   placeChip(frame);
-  placeGrip(frame);
+  if (isFreeText) {
+    grip.style.display = "none";
+  } else {
+    placeGrip(frame);
+  }
 
   if (selection.menu === "kinds") {
     const values = kindOrder.includes(kind) ? kindOrder : [...kindOrder, kind];
@@ -309,6 +382,11 @@ function placeGrip(frame) {
       else top = box.bottom + 2;
     }
   }
+  if (isPointOccluded(left + gripSize.width / 2, top + gripSize.height / 2, frame)) {
+    grip.style.display = "none";
+    return;
+  }
+  grip.style.display = "flex";
   Object.assign(grip.style, { left: `${left}px`, top: `${top}px` });
 }
 

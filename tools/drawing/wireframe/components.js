@@ -83,11 +83,36 @@ export function frameOf(group) {
   return live().find((element) => element.customData?.tildeWireframe && element.groupIds[0] === group);
 }
 
+// Wireframe components sorted in paint order so every child stacks above its parent while
+// preserving drawn order among siblings and ungrouped components.
+export function orderedComponents(elements) {
+  const byKey = new Map();
+  for (const element of elements) {
+    const key = element.customData?.key;
+    if (key) byKey.set(key, element);
+  }
+  const depths = new Map();
+  const depthOf = (element, seen = new Set()) => {
+    if (depths.has(element.id)) return depths.get(element.id);
+    const parentKey = element.customData?.parent;
+    const parent = parentKey && !seen.has(parentKey) ? byKey.get(parentKey) : null;
+    if (!parent) {
+      depths.set(element.id, 0);
+      return 0;
+    }
+    seen.add(parentKey);
+    const depth = 1 + depthOf(parent, seen);
+    depths.set(element.id, depth);
+    return depth;
+  };
+  return [...elements].sort((a, b) => depthOf(a) - depthOf(b));
+}
+
 export function componentAt(x, y) {
-  return live().filter((element) => {
-    const isInside = x >= element.x && x <= element.x + element.width && y >= element.y && y <= element.y + element.height;
-    return element.customData?.tildeWireframe && !taken.has(element.id) && isInside;
-  }).pop();
+  const candidates = orderedComponents(live().filter((element) => element.customData?.tildeWireframe && !taken.has(element.id)));
+  return candidates.filter((element) => (
+    x >= element.x && x <= element.x + element.width && y >= element.y && y <= element.y + element.height
+  )).pop();
 }
 
 // A component made again whole in `rect`, with `data` (kind, text, borders), at the same place
