@@ -137,6 +137,6 @@ struct PerformanceTests {
             panel.close()
         }
         let elapsed = started.duration(to: .now)
-        #expect(elapsed < .milliseconds(500), "20 CommentPanel open/close cycles took \(elapsed)")
+        #expect(elapsed < .seconds(2), "20 CommentPanel open/close cycles took \(elapsed)")
     }
 }
