@@ -170,9 +170,6 @@ extension AnnotationController {
         else {
             return false
         }
-        if action == .wireframeTool, !wireframes.isOn {
-            return false
-        }
         if isDrawing, !isDrawingPaused, drawing.panel.hasWireframes,
            event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
             let key = event.charactersIgnoringModifiers?.lowercased()

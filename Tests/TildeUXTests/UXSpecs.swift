@@ -922,7 +922,7 @@ struct UXSpecs {
     @Test func doubleControlSwitchesTheSessionBetweenActiveAndInactive() async throws {
         let window = try ChangingWindow()
         defer { window.close() }
-        try await withApp(defaults: ["wireframes": "true"]) { app in
+        try await withApp { app in
             try window.show("typing")
             for _ in 0..<60 where try await app.focus().app != window.pid {
                 try await Task.sleep(for: .milliseconds(100))
@@ -1104,7 +1104,7 @@ struct UXSpecs {
     @Test func aWireframeOnAWindowReachesTheAgentWithItsTwoPictures() async throws {
         let window = try ChangingWindow()
         defer { window.close() }
-        try await withApp(defaults: ["wireframes": "true"]) { app in
+        try await withApp { app in
             let agent = try await MCPAgent(port: app.port, name: "Codex")
             let reply = try await agent.call("start_annotation", ["wait_seconds": 0])
             let session = try #require(reply.text.components(separatedBy: "session_id: ").last?.prefix(while: { $0 != "." && $0 != " " && $0 != "\n" }))
@@ -1320,12 +1320,12 @@ struct UXSpecs {
             try await app.menu("Settings")
             try await app.accessibilityPress("Configuration")
             let settings = try await app.waitToSee("Tilde Settings", role: "AXWindow").frame
-            // Its page scrolls to the beta switches.
-            var toggle = try await app.waitToSee("Wireframes", role: "AXCheckBox").frame
+            // Its page scrolls to the beta switch.
+            var toggle = try await app.waitToSee("Remote machines", role: "AXCheckBox").frame
             for _ in 0..<8 where !settings.insetBy(dx: 0, dy: 20).contains(toggle) {
                 try await app.scroll(at: CGPoint(x: settings.maxX - 200, y: settings.midY), by: -10)
                 try await Task.sleep(for: .milliseconds(500))
-                toggle = try await app.waitToSee("Wireframes", role: "AXCheckBox").frame
+                toggle = try await app.waitToSee("Remote machines", role: "AXCheckBox").frame
             }
             let screen = try #require(NSScreen.screens.first).frame
             try #require(screen.contains(toggle) && settings.contains(toggle), "The switch is at \(toggle), Settings at \(settings)")
@@ -1354,14 +1354,14 @@ struct UXSpecs {
             try await app.hover(over: CGPoint(x: center.x - 30, y: center.y))
             try await app.click(at: center)
             try await Task.sleep(for: .milliseconds(500))
-            if try readDefault("wireframes") != "1" {
+            if try readDefault("remoteMachines") != "1" {
                 try await app.click(at: center)
             }
             let end = Date().addingTimeInterval(3)
-            while try readDefault("wireframes") != "1", Date() < end {
+            while try readDefault("remoteMachines") != "1", Date() < end {
                 try await Task.sleep(for: .milliseconds(100))
             }
-            #expect(try readDefault("wireframes") == "1")
+            #expect(try readDefault("remoteMachines") == "1")
             #expect(try await !app.seen().contains { $0.name == "add" })
             try await app.waitToSee("Annotating")
             step("switch on")
@@ -1404,7 +1404,7 @@ struct UXSpecs {
         defer { window.close() }
         let frame = ChangingWindow.frame
         let drawn = CGRect(x: frame.minX + 80, y: frame.minY + 120, width: 200, height: 100)
-        try await withApp(defaults: ["wireframes": "true"]) { app in
+        try await withApp { app in
             try await drawRectangle(app, in: drawn)
             try await app.key(.escape)
             var part = try await sides(app, near: drawn)
@@ -1484,7 +1484,7 @@ struct UXSpecs {
         let window = try ChangingWindow()
         defer { window.close() }
         let frame = ChangingWindow.frame
-        try await withApp(defaults: ["wireframes": "true"]) { app in
+        try await withApp { app in
             try await drawRectangle(app, in: CGRect(x: frame.minX + 60, y: frame.minY + 60, width: 200, height: 100))
             try await app.key(.escape)
             let card = try await sides(app, near: CGRect(x: frame.minX + 60, y: frame.minY + 60, width: 200, height: 100))

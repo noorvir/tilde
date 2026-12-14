@@ -161,7 +161,6 @@ final class AnnotationController: ObservableObject {
     let drawing: DrawingNotes
     /// Wireframe mode, on Draw's canvas: its tool, its window and the note of its components.
     let wireframe: WireframeMode
-    let wireframes: WireframeSwitch
     /// The camera bubble of recording mode.
     let camera: CameraBubble
     /// The backgrounds that saved videos can sit on.
@@ -252,7 +251,6 @@ final class AnnotationController: ObservableObject {
     let defaults: UserDefaults
     let log = Logger(subsystem: "dev.tilde.app", category: "annotate")
     private var subscription: AnyCancellable?
-    private var wireframesSubscription: AnyCancellable?
     /// The app that was in front when an agent's session opened Tilde's browser. The session
     /// ends with the browser closed and this app in front again, so the user is back in the chat.
     var returnApp: NSRunningApplication?
@@ -287,7 +285,6 @@ final class AnnotationController: ObservableObject {
         scope = SessionScope(picker: picker, browser: browser)
         drawing = DrawingNotes(picker: picker)
         wireframe = WireframeMode(canvas: drawing.panel, picker: picker, browser: browser)
-        wireframes = WireframeSwitch(defaults: defaults)
         camera = CameraBubble(defaults: defaults)
         backgrounds = VideoBackgrounds(defaults: defaults)
         tracker = NoteTracker(windows: picker.windows, browser: browser)
@@ -296,18 +293,6 @@ final class AnnotationController: ObservableObject {
         subscription = store.$sessions
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.syncWithStore() }
-        wireframesSubscription = wireframes.$isOn
-            .dropFirst()
-            .sink { [weak self] isOn in
-                guard let self, !isOn, drawing.tool == "wireframe" else {
-                    return
-                }
-                if isDrawing {
-                    setDrawingTool("arrow")
-                } else {
-                    drawing.resetTool("arrow")
-                }
-            }
         browser.controller = self
         joinParts()
         spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(

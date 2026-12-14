@@ -90,17 +90,11 @@ struct WireframeTests {
 
     // MARK: - Tools and shortcuts
 
-    /// W in Draw mode selects the Wireframe tool when the Beta toggle is on, and is ignored
-    /// when it is off. Switching to another Draw tool stays in Draw mode.
-    @Test func wSelectsWireframeToolInDrawWhenBetaIsOn() throws {
-        controller.wireframes.set(false)
+    /// W in Draw mode selects the Wireframe tool, and switching to another Draw tool stays in Draw mode.
+    @Test func wSelectsWireframeToolInDraw() throws {
         open(Open(isDrawing: true))
         controller.setDrawingTool("arrow")
 
-        #expect(!controller.handleKey(try key("w", code: kVK_ANSI_W), in: .canvas))
-        #expect(controller.drawing.tool == "arrow")
-
-        controller.wireframes.set(true)
         #expect(controller.handleKey(try key("w", code: kVK_ANSI_W), in: .canvas))
         #expect(controller.drawing.tool == "wireframe")
         #expect(controller.drawing.isWireframeTool)
@@ -355,7 +349,6 @@ struct WireframeTests {
     /// Edit Wireframe on a wireframe's note enters Draw mode with the Wireframe tool and closes
     /// the preview; on another note it does nothing.
     @Test func editWireframeStartsDrawOnlyForAWireframeNote() {
-        controller.wireframes.set(true)
         let wireframe = Fixtures.wireframe()
         let drafts = Fixtures.drafts(1) + [wireframe]
         controller.setStateForTesting(session: Fixtures.session(), drafts: drafts, mode: .open(Open(panel: .preview)), previewID: wireframe.id)
@@ -386,7 +379,6 @@ struct WireframeTests {
 
     /// Draw's tool redraws only the views that observe `drawing`, not the whole controller.
     @Test func aToolDoesNotRedrawTheControllersViews() {
-        controller.wireframes.set(true)
         open(Open(isDrawing: true))
         var changes = 0
         let subscription = controller.objectWillChange.sink { changes += 1 }

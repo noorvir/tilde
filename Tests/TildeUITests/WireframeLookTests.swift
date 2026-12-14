@@ -163,8 +163,12 @@ struct WireframeLookTests {
         #expect(try await page.shows("#tilde-label"))
         let place = "[getComputedStyle(document.getElementById('tilde-label')).left, getComputedStyle(document.getElementById('tilde-label')).top].join()"
         #expect(try await page.run(place) as? String == "200px,124px")
+        try await page.typeLabel("The")
+        let fitsShort = "(() => { const f = document.getElementById('tilde-label'); return f.scrollLeft === 0 && f.scrollWidth <= f.clientWidth; })()"
+        #expect(try await page.run(fitsShort) as? Bool == true)
         try await page.typeLabel("Pricing plans")
-        #expect(try await page.run("document.getElementById('tilde-label').style.width") as? String == "101px")
+        let fitsLong = "(() => { const f = document.getElementById('tilde-label'); return f.scrollLeft === 0 && f.scrollWidth <= f.clientWidth && parseFloat(f.style.width) >= 101; })()"
+        #expect(try await page.run(fitsLong) as? Bool == true)
         try await page.press("Enter")
         #expect(try await page.shapes().map(\.label) == ["Pricing plans"])
         #expect(try await page.shapes().map(\.rect) == [[200, 150, 240, 120]])

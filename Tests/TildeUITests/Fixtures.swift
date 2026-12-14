@@ -38,7 +38,6 @@ enum Fixtures {
         let defaults = MemoryDefaults()
         defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
         let controller = AnnotationController(store: SessionStore(), browser: BrowserController(), archive: archive(), defaults: defaults)
-        controller.wireframes.set(true)
         controller.sender.inbox = FileManager.default.temporaryDirectory.appendingPathComponent("tilde-inbox-\(UUID().uuidString)")
         controller.sender.pasteboard = NSPasteboard(name: NSPasteboard.Name("tilde-tests-\(UUID().uuidString)"))
         await storeUpdated()
@@ -274,7 +273,7 @@ enum Fixtures {
         page: SettingsWindow.Page, history: HistoryModel? = nil, updates: Updates? = nil
     ) throws -> SettingsModel {
         let model = SettingsModel(
-            setup: try agentSetup(), wireframes: WireframeSwitch(defaults: MemoryDefaults()), shortcuts: ShortcutStore(defaults: MemoryDefaults()), browser: BrowserController(), history: history ?? HistoryModel(archive: archive()),
+            setup: try agentSetup(), shortcuts: ShortcutStore(defaults: MemoryDefaults()), browser: BrowserController(), history: history ?? HistoryModel(archive: archive()),
             server: ServerState(port: 7311), updates: updates ?? Updates(engine: FakeUpdateEngine()), version: "0.1.0 (42)",
             cookieBrowsers: { [] }, permissions: { (true, false) }
         )

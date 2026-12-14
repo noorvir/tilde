@@ -7,17 +7,11 @@ extension AnnotationController {
 
     func showCanvas() {
         hover = nil
-        if drawing.tool == "wireframe", !wireframes.isOn {
-            drawing.setTool("arrow")
-        }
         drawing.start()
         updateOverlayInput()
     }
 
     func setDrawingTool(_ tool: String) {
-        if tool == "wireframe", !wireframes.isOn {
-            return
-        }
         drawing.setTool(tool)
         updateOverlayInput()
         if commentBox.isOpen {
@@ -262,9 +256,7 @@ extension AnnotationController {
             dispatch(.resume)
         }
         if isDrawing {
-            if wireframes.isOn {
-                setDrawingTool("wireframe")
-            }
+            setDrawingTool("wireframe")
             wireframe.show(saved, of: draft)
         }
     }

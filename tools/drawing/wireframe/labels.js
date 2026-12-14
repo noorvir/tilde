@@ -24,12 +24,23 @@ let labelBefore = null;
 // Where the field is: its left edge, or the middle of a text on a component.
 let anchor = null;
 
-// A label's field is as wide as the tag of the same text, a text's as the text.
+const labelMeasure = document.createElement("canvas").getContext("2d");
+labelMeasure.font = fieldStyles.label.font;
+
+function labelTextWidth(text) {
+  return Math.ceil(labelMeasure.measureText(text).width);
+}
+
+// A label's field fits its measured text plus horizontal padding and caret room so the input
+// never scrolls horizontally and clips the first character.
 function sizeLabelField() {
   const text = labelField.value || labelField.placeholder;
-  const width = labelled?.key === "label" ? tagWidth(text) : textWidth(text) + 10;
+  const width = labelled?.key === "label"
+    ? Math.max(tagWidth(text), labelTextWidth(text) + 18)
+    : textWidth(text) + 14;
   labelField.style.width = `${width}px`;
   labelField.style.left = `${anchor.isCentred ? anchor.x - width / 2 : anchor.x}px`;
+  labelField.scrollLeft = 0;
 }
 labelField.addEventListener("input", sizeLabelField);
 
