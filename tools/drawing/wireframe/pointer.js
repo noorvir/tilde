@@ -9,7 +9,7 @@
 // a click adds a component to the selection, or takes it out.
 
 import { setMoveCursor, cursorRing, isSelectMode } from "../cursor.js";
-import { clearDrawSelection, editing, exitDrawHoverSync, hideDrawChip, isDrawHit, isHoveringDraw, isPressed } from "../draw-mode.js";
+import { clearDrawSelection, editing, exitDrawHoverSync, hideDrawChip, isDrawHit, isHoveringDraw, isPressed, refreshDrawChip } from "../draw-mode.js";
 import { api, post, postPointer, live } from "../scene.js";
 import { typeMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles } from "./chip.js";
 import { kindNames, newData, changedKind, changedData, wireframeElements, frameOf, componentAt, rebuild } from "./components.js";
@@ -86,6 +86,7 @@ export function pointerWentThrough(isPress) {
       if (!selection.menu) {
         selection.hovered = null;
         showHandles();
+        refreshDrawChip();
       }
     }, 220);
   } else if (!selection.menu && !hoverHideTimer) {
@@ -341,6 +342,7 @@ function editWireframe(event) {
           if (!selection.menu) {
             selection.hovered = null;
             showHandles();
+            refreshDrawChip();
           }
         }, 220);
       }
