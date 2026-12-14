@@ -877,7 +877,7 @@ final class AnnotationController: ObservableObject {
         guard !tasks.isEmpty else {
             return
         }
-        await withCheckedContinuation { continuation in
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let resumed = OSAllocatedUnfairLock(initialState: false)
             @Sendable func resumeOnce() {
                 let shouldResume = resumed.withLock { already in
