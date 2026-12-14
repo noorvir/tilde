@@ -22,6 +22,7 @@ extension AnnotationController {
     var clipSourceName: String {
         switch clipSource {
         case .screen(let display): screenName(display)
+        case .area(let area): "Area \(Int(area.rect.width.rounded()))×\(Int(area.rect.height.rounded()))"
         case .window(let window): scope.name ?? window.app
         case .phone(let phone): phone.name
         }
@@ -31,9 +32,14 @@ extension AnnotationController {
         guard case .starting(let operation) = recording, let session else {
             return
         }
+        var source = clipSource
+        if case .area(let area) = source, let valid = ScreenArea.resolve(area, in: activeDisplays()), valid != area {
+            scope.set(.area(valid))
+            source = .area(valid)
+        }
         // The clip belongs to the session: it is in its folder, and goes with it.
         clips.start(
-            clipSource, windowName: scope.name, into: archive.newClip(in: session.id), browserWindow: browser.windowNumber, microphone: camera.microphone,
+            source, windowName: scope.name, into: archive.newClip(in: session.id), browserWindow: browser.windowNumber, microphone: camera.microphone,
             recordsCamera: camera.isShowing, operation: operation
         )
     }

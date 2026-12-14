@@ -52,6 +52,10 @@ final class ClipRecorder {
         case .screen(let display):
             name = SourcePickerModel.name(of: display)
             frame = NSScreen.screens.first { $0.displayID == display }?.frame.flipped ?? .zero
+        case .area(let area):
+            let display = SourcePickerModel.name(of: area.displayID)
+            name = "\(display) area (\(Int(area.rect.width.rounded())) × \(Int(area.rect.height.rounded())))"
+            frame = area.rect
         case .phone(let phone):
             name = phone.name
             frame = .zero

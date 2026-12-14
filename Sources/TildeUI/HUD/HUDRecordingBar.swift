@@ -72,6 +72,7 @@ struct HUDRecordingBar: View {
         }
         switch source {
         case .screen: return Image(systemName: "display")
+        case .area: return Image(systemName: "rectangle.dashed")
         case .window: return Image(systemName: "macwindow")
         case .phone: return Image(systemName: "iphone")
         }
@@ -89,14 +90,15 @@ private struct CameraButton: View {
     }
 }
 
-/// While a click on screen chooses the source: a dropdown under the source button with the two
-/// ways to choose. "Select on screen" has the check mark; "Use window picker" opens the source
-/// picker in its place. Esc, the source button and a choice close it.
+/// While a click on screen chooses the source: a dropdown under the source button with the
+/// ways to choose. "Select on screen" has the check mark; "Select screen area" opens the area
+/// selection overlay; "Use window picker" opens the source picker in its place.
 struct HUDSourceDropdown: View {
     /// From the recording bar's leading end to the dropdown, so its rows line up with the
     /// source button above them.
     static let leadingInset = HUDAccessory.size.endInset - MenuCard<EmptyView>.padding
 
+    let onSelectArea: () -> Void
     let onUsePicker: () -> Void
 
     var body: some View {
@@ -104,6 +106,9 @@ struct HUDSourceDropdown: View {
         MenuCard(width: width) {
             // The current way to choose: selected, with nothing to do.
             MenuRow(symbol: "cursorarrow", title: "Select on screen", isOn: true, width: width) {}
+            MenuRow(symbol: "rectangle.dashed", title: "Select screen area", width: width, action: onSelectArea)
+                .tildeTooltip("Drag to record part of a screen")
+                .accessibilityHint("Drag to record part of a screen")
             MenuRow(symbol: "square.grid.2x2", title: "Use window picker", width: width, action: onUsePicker)
                 .tildeTooltip("Show screens and windows")
                 .accessibilityHint("Show screens and windows")

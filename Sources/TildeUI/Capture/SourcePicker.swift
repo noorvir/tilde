@@ -20,6 +20,7 @@ struct HUDAccessoryPicker: View {
     let selectedID: String?
     /// "Select on screen" or "All apps", one level back as Esc.
     let onBack: () -> Void
+    let onSelectArea: () -> Void
     let onChoose: (RecordingSource) -> Void
     /// The size the user gave it with its corner, saved when the drag ends.
     @AppStorage("SourcePickerWidth") private var savedWidth = Double(HUDAccessory.size.scaled(560))
@@ -66,8 +67,17 @@ struct HUDAccessoryPicker: View {
                 .controlSize(.small)
                 .labelsHidden()
                 .fixedSize()
-                Color.clear
-                    .frame(maxWidth: .infinity, maxHeight: 1)
+                Group {
+                    if openApp == nil {
+                        CardButton(symbol: "rectangle.dashed", title: "Select area", help: "Drag to record part of a screen") {
+                            onSelectArea()
+                        }
+                    } else {
+                        Color.clear
+                            .frame(maxHeight: 1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .onChange(of: model.tab) {
                 model.openApp = nil

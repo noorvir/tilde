@@ -369,7 +369,7 @@ struct BehaviourTests {
             characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
         ))
 
-        open(drafts: Fixtures.drafts(1), activity: .picking(isPickerOpen: false))
+        open(drafts: Fixtures.drafts(1), activity: .picking(.onScreen))
         view.keyDown(with: send)
         #expect(controller.isPickingWindow)
 
@@ -410,7 +410,7 @@ struct BehaviourTests {
         #expect(!controller.isPickingWindow)
         #expect(!controller.isRecordMode)
 
-        open(activity: .picking(isPickerOpen: false))
+        open(activity: .picking(.onScreen))
         controller.choose(.phone(phone))
         #expect(controller.scope.source == .phone(phone))
         controller.dispatch(.toggleRecordingMode)
@@ -512,7 +512,7 @@ struct BehaviourTests {
     /// adding notes never moves a button.
     @Test(arguments: [
         SessionFlow.Activity.annotating, .recording(.ready), .recording(.starting(operation: 0)), .recording(.recording),
-        .recording(.paused), .recording(.finishing(operation: 0, then: .stay)), .picking(isPickerOpen: false),
+        .recording(.paused), .recording(.finishing(operation: 0, then: .stay)), .picking(.onScreen), .picking(.area),
     ])
     func everyModeFitsThePillWidth(activity: SessionFlow.Activity) {
         for pauses in [[], [SessionFlow.PauseReason.user]] as [Set<SessionFlow.PauseReason>] {
@@ -852,13 +852,13 @@ struct BehaviourTests {
         #expect(controller.clipSourceName == "Safari")
 
         // While choosing, every window can be clicked, and Esc keeps the choice.
-        open(activity: .picking(isPickerOpen: false), source: .window(Fixtures.window))
+        open(activity: .picking(.onScreen), source: .window(Fixtures.window))
         #expect(controller.allows(elsewhere))
         controller.escapePressed()
         #expect(controller.isRecordMode)
         #expect(controller.clipSource == .window(Fixtures.window))
 
-        open(activity: .picking(isPickerOpen: false), source: .window(Fixtures.window))
+        open(activity: .picking(.onScreen), source: .window(Fixtures.window))
         controller.choose(.screen(1))
         #expect(!controller.isPickingWindow)
         #expect(controller.scope.source == .screen(1))
@@ -883,7 +883,7 @@ struct BehaviourTests {
     /// The open picker takes no clicks on screen. "All apps", "Select on screen" and Esc step
     /// back one level: an app's windows, then the picker, then choosing.
     @Test func theOpenPickerStepsBackOneLevelAtATime() {
-        open(activity: .picking(isPickerOpen: true))
+        open(activity: .picking(.picker))
         controller.click(at: CGPoint(x: -5000, y: -5000))
         #expect(controller.isSourcePickerOpen)
         #expect(controller.scope.source == nil)
@@ -900,6 +900,53 @@ struct BehaviourTests {
         controller.escapePressed()
         #expect(!controller.isPickingWindow)
         #expect(controller.isRecordMode)
+    }
+
+    /// A chosen screen area persists across sessions and restores on entering Record mode.
+    /// Choosing another source disables auto-restore without erasing the saved area, and a
+    /// disconnected display degrades gracefully to the default screen.
+    @Test func aSelectedScreenAreaPersistsAcrossControllersAndDegradesWhenDisconnected() async {
+        let defaults = MemoryDefaults()
+        let display = DisplayBounds(displayID: 7777, frame: CGRect(x: 0, y: 0, width: 1800, height: 1169))
+        let area = ScreenArea(displayID: display.displayID, rect: CGRect(x: 120, y: 140, width: 800, height: 600))
+
+        func makeController(displays: [DisplayBounds]) async -> AnnotationController {
+            let next = AnnotationController(store: SessionStore(), browser: BrowserController(), archive: Fixtures.archive(), defaults: defaults)
+            next.activeDisplays = { displays }
+            await Fixtures.storeUpdated()
+            return next
+        }
+
+        let first = await makeController(displays: [display])
+        first.setStateForTesting(session: Fixtures.session(), mode: .open(SessionFlow.Open(activity: .picking(.area))))
+        first.choose(.area(area))
+        #expect(first.clipSource == .area(area))
+        #expect(first.clipSourceName == "Area 800×600")
+        #expect(defaults.bool(forKey: ScreenArea.usesSavedKey))
+
+        // New controller restores the saved area when entering recording mode.
+        let second = await makeController(displays: [display])
+        second.setStateForTesting(session: Fixtures.session(), mode: .open(SessionFlow.Open(pauses: [.user])))
+        second.dispatch(.toggleRecordingMode)
+        #expect(second.clipSource == .area(area))
+
+        // Choosing a full screen turns off auto-restore, while keeping the saved rect in defaults.
+        second.dispatch(.pickSource)
+        second.choose(.screen(display.displayID))
+        #expect(!defaults.bool(forKey: ScreenArea.usesSavedKey))
+        #expect(ScreenArea.load(from: defaults, displays: [display]) == area)
+
+        // Re-enabling saved area with the display disconnected falls back cleanly to a screen source.
+        defaults.set(true, forKey: ScreenArea.usesSavedKey)
+        let third = await makeController(displays: [])
+        third.setStateForTesting(session: Fixtures.session(), mode: .open(SessionFlow.Open(pauses: [.user])))
+        third.dispatch(.toggleRecordingMode)
+        if case .screen = third.clipSource {
+            // Expected fallback to default display.
+        } else {
+            Issue.record("expected fallback to .screen when saved display is disconnected, got \(third.clipSource)")
+        }
+        #expect(ScreenArea.load(from: defaults, displays: [display]) == area)
     }
 
     @Test func scopeEndsWhenTheWindowIsGone() {
@@ -950,10 +997,10 @@ struct BehaviourTests {
         ]
         // One of each state, then every value it can have; a new state does not compile here
         // until it has its values.
-        let kinds: [HUDView.SubtitleState] = [.annotating, .choosingWindow, .inPicker, .paused(shortcut: nil), .waitingForWindow, .holding(""), .notice(""), .reactivate]
+        let kinds: [HUDView.SubtitleState] = [.annotating, .choosingWindow, .selectingArea, .inPicker, .paused(shortcut: nil), .waitingForWindow, .holding(""), .notice(""), .reactivate]
         let states = kinds.flatMap { kind -> [HUDView.SubtitleState] in
             switch kind {
-            case .annotating, .choosingWindow, .inPicker, .waitingForWindow, .reactivate: [kind]
+            case .annotating, .choosingWindow, .selectingArea, .inPicker, .waitingForWindow, .reactivate: [kind]
             case .paused: shortcuts.map { .paused(shortcut: $0) }
             case .holding: DoubleTapKey.allCases.map { .holding($0.symbol) }
             case .notice: Notice.allCases.map { .notice($0.rawValue) }

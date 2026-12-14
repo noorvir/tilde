@@ -50,7 +50,7 @@ struct OnboardingTests {
         draw.isDrawing = true
         let modes = [
             draw, SessionFlow.Open(activity: .recording(.ready), pauses: [.user]),
-            SessionFlow.Open(activity: .picking(isPickerOpen: true), pauses: [.user]), SessionFlow.Open(pauses: [.user, .hold]),
+            SessionFlow.Open(activity: .picking(.picker), pauses: [.user]), SessionFlow.Open(pauses: [.user, .hold]),
         ]
         for open in modes {
             show(.open(open))

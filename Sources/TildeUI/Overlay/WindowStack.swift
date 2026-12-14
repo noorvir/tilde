@@ -207,9 +207,9 @@ final class WindowStack {
         NSScreen.screens.map(\.frame.flipped)
     }
 
-    /// Tilde's windows, but not its overlays, which take the pointer only to pass it on.
+    /// Tilde's windows, but not its annotation surfaces, which take the pointer only to pass it on.
     private static var tildeWindows: Set<Int> {
-        Set((NSApp?.windows ?? []).filter { !($0 is OverlayWindow) }.map(\.windowNumber))
+        Set((NSApp?.windows ?? []).filter { !($0 is AnnotationSurface) }.map(\.windowNumber))
     }
 
     private static var overlayLevel: Int {

@@ -393,6 +393,15 @@ final class OverlayView: NSView {
             outline.lineWidth = 4
             blue.withAlphaComponent(0.6).setStroke()
             outline.stroke()
+        } else if isActive, controller.isRecordMode, !controller.isPickingWindow,
+                  (window as? OverlayWindow)?.isWindowSized == false,
+                  case .area(let area) = controller.clipSource,
+                  (window?.screen?.displayID ?? area.displayID) == area.displayID
+        {
+            let local = area.rect.offsetBy(dx: -origin.x, dy: -origin.y)
+            if local.intersects(bounds) {
+                drawRecordedArea(local, isReady: controller.recording == .ready, isRecording: controller.recording == .recording, dimensions: area.rect.size)
+            }
         }
 
         // Notes on a web page in Tilde's browser are drawn by the browser, attached to their
@@ -610,6 +619,55 @@ final class OverlayView: NSView {
             drawRect(rect, fill: blue.withAlphaComponent(0.06), stroke: blue.withAlphaComponent(0.7), dashed: true)
         } else {
             drawRect(rect, fill: .clear, stroke: blue.withAlphaComponent(0.35), dashed: false)
+        }
+    }
+
+    private func drawRecordedArea(_ local: CGRect, isReady: Bool, isRecording: Bool, dimensions: CGSize) {
+        let frame = local.insetBy(dx: -1, dy: -1)
+        let dash: [CGFloat] = [6, 4]
+        if isReady {
+            let halo = NSBezierPath(rect: frame.insetBy(dx: -1, dy: -1))
+            halo.lineWidth = 1
+            NSColor.white.withAlphaComponent(0.35).setStroke()
+            halo.stroke()
+
+            let border = NSBezierPath(rect: frame)
+            border.lineWidth = 2
+            border.setLineDash(dash, count: dash.count, phase: 0)
+            NSColor.tildeBlue.withAlphaComponent(0.85).setStroke()
+            border.stroke()
+
+            let arm: CGFloat = 10
+            let corners = NSBezierPath()
+            corners.lineWidth = 2.5
+            corners.lineCapStyle = .round
+            corners.move(to: CGPoint(x: frame.minX, y: frame.minY + arm))
+            corners.line(to: CGPoint(x: frame.minX, y: frame.minY))
+            corners.line(to: CGPoint(x: frame.minX + arm, y: frame.minY))
+
+            corners.move(to: CGPoint(x: frame.maxX - arm, y: frame.minY))
+            corners.line(to: CGPoint(x: frame.maxX, y: frame.minY))
+            corners.line(to: CGPoint(x: frame.maxX, y: frame.minY + arm))
+
+            corners.move(to: CGPoint(x: frame.minX, y: frame.maxY - arm))
+            corners.line(to: CGPoint(x: frame.minX, y: frame.maxY))
+            corners.line(to: CGPoint(x: frame.minX + arm, y: frame.maxY))
+
+            corners.move(to: CGPoint(x: frame.maxX - arm, y: frame.maxY))
+            corners.line(to: CGPoint(x: frame.maxX, y: frame.maxY))
+            corners.line(to: CGPoint(x: frame.maxX, y: frame.maxY - arm))
+
+            NSColor.tildeBlue.setStroke()
+            corners.stroke()
+
+            drawLabel(["\(Int(dimensions.width.rounded())) × \(Int(dimensions.height.rounded()))"], near: local)
+        } else {
+            let border = NSBezierPath(rect: frame)
+            border.lineWidth = 1.5
+            border.setLineDash(dash, count: dash.count, phase: 0)
+            let color = isRecording ? NSColor.systemRed.withAlphaComponent(0.75) : NSColor.tildeBlue.withAlphaComponent(0.6)
+            color.setStroke()
+            border.stroke()
         }
     }
 

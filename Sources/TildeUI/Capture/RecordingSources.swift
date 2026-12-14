@@ -5,6 +5,7 @@ import ScreenCaptureKit
 /// What a clip records.
 enum RecordingSource: Equatable {
     case screen(CGDirectDisplayID)
+    case area(ScreenArea)
     case window(ElementPicker.WindowInfo)
     case phone(Phone)
 
@@ -12,6 +13,7 @@ enum RecordingSource: Equatable {
     var id: String {
         switch self {
         case .screen(let display): "screen-\(display)"
+        case .area(let area): "area-\(area.displayID)"
         case .window(let window): "window-\(window.number)"
         case .phone(let phone): "phone-\(phone.id)"
         }
@@ -140,6 +142,8 @@ final class SourcePickerModel: ObservableObject {
                     let area = CGRect(origin: .zero, size: display.frame.size)
                     jobs.append { await (tile.id, Self.picture(of: filter, area: area)) }
                 }
+            case .area:
+                break
             case .window(let info):
                 guard let window = windowsByID[info.number] else {
                     continue

@@ -10,7 +10,7 @@ extension AnnotationController {
         guard session != nil, isOpen else {
             return
         }
-        hud.place(inBrowser: scope.isBrowser, isPicking: isPickingWindow)
+        hud.place(inBrowser: scope.isBrowser, isPicking: isPickingWindow && !isPickingArea)
     }
 
     func toggleList() {
@@ -143,6 +143,8 @@ extension AnnotationController {
         // An open comment box takes the typing, as before the session went inactive.
         if commentBox.isOpen {
             commentBox.focus()
+        } else if isPickingArea {
+            areaSelection.makeKey()
         } else if !focusCanvas() {
             overlays.makeKey()
         }
@@ -152,10 +154,12 @@ extension AnnotationController {
     /// or the preview has it or annotating is paused. In recording mode too, after a source is
     /// chosen, so Space records: the overlay takes keys there but not the pointer.
     func makeOverlayKey() {
-        guard overlayTakesInput || recording != nil, !commentBox.isOpen, previewCard.id == nil else {
+        guard overlayTakesInput || recording != nil || isPickingArea, !commentBox.isOpen, previewCard.id == nil else {
             return
         }
-        if !focusCanvas() {
+        if isPickingArea {
+            areaSelection.makeKey()
+        } else if !focusCanvas() {
             overlays.makeKey()
         }
     }
@@ -177,15 +181,31 @@ extension AnnotationController {
     /// one that had it takes it back, so Esc and Tilde's keys never reach that app, as on the
     /// Space before.
     func activeSpaceChanged() {
-        guard overlayTakesInput else {
+        guard overlayTakesInput || isPickingArea else {
             return
         }
         if commentBox.isOpen {
             commentBox.focus()
         } else if previewCard.id != nil {
             previewCard.focus()
+        } else if isPickingArea {
+            areaSelection.makeKey()
         } else {
             makeOverlayKey()
+        }
+    }
+
+    /// Display configuration changed: re-validate any selected recording area against active displays.
+    func screensChanged() {
+        guard case .area(let area) = scope.source else {
+            return
+        }
+        if let valid = ScreenArea.resolve(area, in: activeDisplays()) {
+            if valid != area {
+                scope.set(.area(valid))
+            }
+        } else {
+            scope.set(nil)
         }
     }
 
@@ -201,12 +221,29 @@ extension AnnotationController {
         overlays.orderAbove(scope.window?.number)
     }
 
-    /// The choice of what the next clip records, in the picker or by a click on screen.
+    /// The choice of what the next clip records, in the picker, by area selection, or by a click on screen.
     func choose(_ source: RecordingSource) {
         dispatch(.choose, with: [.applySource: { [self] in
-            scope.choose(source)
+            applyChosenSource(source)
         }])
         bringSpaceForward(of: source)
+    }
+
+    /// Applies a selected screen area and immediately starts recording it.
+    func chooseAndRecord(_ area: ScreenArea) {
+        dispatch(.chooseAndRecord, with: [.applySource: { [self] in
+            applyChosenSource(.area(area))
+        }])
+    }
+
+    private func applyChosenSource(_ source: RecordingSource) {
+        if case .area(let area) = source {
+            ScreenArea.save(area, to: defaults, displays: activeDisplays())
+            defaults.set(true, forKey: ScreenArea.usesSavedKey)
+        } else {
+            defaults.set(false, forKey: ScreenArea.usesSavedKey)
+        }
+        scope.choose(source)
     }
 
     /// A window in full screen on a Space that does not show: its app comes forward with that

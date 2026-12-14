@@ -112,13 +112,18 @@ public struct SessionFlow: Equatable, Sendable {
         }
     }
 
+    public enum PickKind: String, Equatable, Sendable {
+        case onScreen
+        case picker
+        case area
+    }
+
     public enum Activity: Equatable, Sendable {
         case annotating
         case recording(Clip)
         /// Choosing what to record, in recording mode with no clip in progress; the session
-        /// goes back there after the choice. The picker is open, or a click on screen chooses
-        /// and the source dropdown under the source button offers the picker.
-        case picking(isPickerOpen: Bool)
+        /// goes back there after the choice.
+        case picking(PickKind)
     }
 
     /// The mode a new session starts in: the one that was on last. Recording mode needs a
@@ -237,11 +242,12 @@ public struct SessionFlow: Equatable, Sendable {
         /// The window that the session is limited to closed.
         case windowClosed
         /// A click on the recording bar's source button, and the menu's Record a Specific Window:
-        /// choosing what to record starts, or ends with no change. Then "Use window picker" in
-        /// the source dropdown.
-        case pickSource, openPicker
-        /// A window, a screen or a phone was chosen to record.
-        case choose
+        /// choosing what to record starts, or ends with no change. Then "Use window picker" or
+        /// "Select screen area" in the source dropdown.
+        case pickSource, openPicker, selectArea
+        /// A window, a screen, an area or a phone was chosen to record; `chooseAndRecord`
+        /// applies a selected screen area and starts recording right away.
+        case choose, chooseAndRecord
         case send, sendFinished(Int), sendFailed(Int), sentShown(Int), pushFailed
     }
 
@@ -272,7 +278,7 @@ public struct SessionFlow: Equatable, Sendable {
         /// for any more throws its recorder or file away.
         case adoptClip, keepClip, dropClip
         case showStartFailure, showSaveFailure, showSourceGone
-        case startPicking, stopPicking, openPicker, closePicker, applySource, openBrowser
+        case startPicking, stopPicking, openPicker, closePicker, startAreaSelection, stopAreaSelection, applySource, openBrowser
         case startSend, finishSend, showSendFailure, showPushFailure, hideHUD
     }
 
@@ -286,15 +292,16 @@ public struct SessionFlow: Equatable, Sendable {
         }
     }
 
-    /// Whether annotating takes the overlay's clicks: annotating with no pause, or choosing.
+    /// Whether annotating takes the overlay's clicks: annotating with no pause, or choosing on
+    /// screen / in the picker. Area selection uses its own overlay panels.
     public var overlayTakesInput: Bool {
         guard case .open(let open) = mode else {
             return false
         }
         switch open.activity {
         case .annotating: return open.pauses.isEmpty
-        case .picking: return true
-        case .recording: return false
+        case .picking(.onScreen), .picking(.picker): return true
+        case .picking(.area), .recording: return false
         }
     }
 
@@ -426,8 +433,8 @@ public struct SessionFlow: Equatable, Sendable {
             return effects
         case .open(var open):
             let effects: [Effect]
-            if case .picking(let isPickerOpen) = open.activity {
-                effects = handlePicking(event, isPickerOpen: isPickerOpen, &open)
+            if case .picking(let kind) = open.activity {
+                effects = handlePicking(event, kind: kind, &open)
             } else if open.question != nil, !Self.isAnswer(event) {
                 // A question waits for its answer; nothing else acts under it.
                 effects = []
@@ -517,32 +524,48 @@ public struct SessionFlow: Equatable, Sendable {
         }
     }
 
-    /// While choosing, only the source button, Esc (or the picker's Back), the picker, a
-    /// choice and the buttons of the modes act, and the front app and hold key keep the pause
-    /// the session goes back to; nothing else does anything.
-    private mutating func handlePicking(_ event: Event, isPickerOpen: Bool, _ open: inout Open) -> [Effect] {
+    /// While choosing, only the source button, Esc (or the picker's Back), the picker, area
+    /// selection, a choice and the buttons of the modes act, and the front app and hold key keep
+    /// the pause the session goes back to; nothing else does anything.
+    private mutating func handlePicking(_ event: Event, kind: PickKind, _ open: inout Open) -> [Effect] {
         let back = Activity.recording(.ready)
+        let stop: [Effect] = kind == .area ? [.stopAreaSelection, .stopPicking] : [.stopPicking]
         switch event {
         case .escape:
-            // One level back at a time, as in the preview: the open picker, then choosing.
-            if isPickerOpen {
-                open.activity = .picking(isPickerOpen: false)
+            // One level back at a time: the open picker returns to clicking on screen; on-screen
+            // choosing and area selection cancel back to recording ready.
+            switch kind {
+            case .picker:
+                open.activity = .picking(.onScreen)
                 choosesInPicker = false
                 return [.closePicker]
+            case .onScreen:
+                open.activity = back
+                return [.stopPicking]
+            case .area:
+                open.activity = back
+                return [.stopAreaSelection, .stopPicking]
             }
-            open.activity = back
-            return [.stopPicking]
         case .pickSource:
             open.activity = back
-            return [.stopPicking]
+            return stop
         case .openPicker:
-            open.activity = .picking(isPickerOpen: true)
+            guard kind != .picker else {
+                return []
+            }
+            open.activity = .picking(.picker)
             choosesInPicker = true
-            return [.openPicker]
+            return (kind == .area ? [.stopAreaSelection] : []) + [.openPicker]
+        case .selectArea:
+            guard kind != .area else {
+                return []
+            }
+            open.activity = .picking(.area)
+            return (kind == .picker ? [.closePicker] : []) + [.startAreaSelection]
         case .toggleRecordingMode:
             // Choosing ends with no change, and the toggle goes back to annotating.
             open.activity = back
-            return [.stopPicking] + handleOpen(.toggleRecordingMode, &open)
+            return stop + handleOpen(.toggleRecordingMode, &open)
         case .toggleAnnotating, .startDrawing:
             // Choosing ends with no change, and recording mode leaves for that mode.
             var ready = open
@@ -552,10 +575,16 @@ public struct SessionFlow: Equatable, Sendable {
                 return []
             }
             open = ready
-            return [.stopPicking] + switched
+            return stop + switched
         case .choose:
             open.activity = back
-            return [.applySource, .stopPicking]
+            return [.applySource] + stop
+        case .chooseAndRecord:
+            guard kind == .area else {
+                return []
+            }
+            open.activity = .recording(.starting(operation: nextOperation()))
+            return [.applySource, .stopAreaSelection, .stopPicking, .startClip]
         case .holdEnded:
             return endHold(&open)
         case .scopeAppInFront:
@@ -820,7 +849,7 @@ public struct SessionFlow: Equatable, Sendable {
             }
             return finishDrawingAndPanel(&open) + startPicking(&open)
 
-        case .openPicker, .choose:
+        case .openPicker, .selectArea, .choose, .chooseAndRecord:
             return []
 
         case .send:
@@ -1091,7 +1120,7 @@ public struct SessionFlow: Equatable, Sendable {
     }
 
     private func startPicking(_ open: inout Open) -> [Effect] {
-        open.activity = .picking(isPickerOpen: choosesInPicker)
+        open.activity = .picking(choosesInPicker ? .picker : .onScreen)
         return [.startPicking] + (choosesInPicker ? [.openPicker] : [])
     }
 

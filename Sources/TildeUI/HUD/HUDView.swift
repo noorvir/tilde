@@ -71,10 +71,13 @@ struct HUDView: View {
                     VStack(alignment: .leading, spacing: HUDAccessory.gap) {
                         recordingAccessoryBar
                             .fixedSize()
-                        if hud.isShown, controller.isPickingWindow, !controller.isSourcePickerOpen {
-                            HUDSourceDropdown { controller.dispatch(.openPicker) }
-                                .padding(.leading, HUDSourceDropdown.leadingInset)
-                                .transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity))
+                        if hud.isShown, controller.isPickingOnScreen {
+                            HUDSourceDropdown(
+                                onSelectArea: { controller.dispatch(.selectArea) },
+                                onUsePicker: { controller.dispatch(.openPicker) }
+                            )
+                            .padding(.leading, HUDSourceDropdown.leadingInset)
+                            .transition(.scale(scale: 0.5, anchor: .topLeading).combined(with: .opacity))
                         }
                     }
                     .transition(.opacity)
@@ -100,7 +103,8 @@ struct HUDView: View {
                 }
                 if hud.isShown, controller.isSourcePickerOpen {
                     HUDAccessoryPicker(
-                        model: controller.sourcePicker, selectedID: controller.clipSource.id, onBack: controller.escapePressed, onChoose: controller.choose
+                        model: controller.sourcePicker, selectedID: controller.clipSource.id, onBack: controller.escapePressed,
+                        onSelectArea: { controller.dispatch(.selectArea) }, onChoose: controller.choose
                     )
                         .transition(Self.zoom)
                 }
@@ -583,7 +587,10 @@ struct HUDView: View {
             return .notice(notice.rawValue)
         }
         if controller.isPickingWindow {
-            return controller.isSourcePickerOpen ? .inPicker : .choosingWindow
+            if controller.isSourcePickerOpen {
+                return .inPicker
+            }
+            return controller.isPickingArea ? .selectingArea : .choosingWindow
         }
         let pauses = controller.pauses
         if pauses.contains(.user) {

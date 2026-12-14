@@ -34,7 +34,9 @@ extension HUDView {
 
     static func status(of open: SessionFlow.Open, clock: (since: Date, before: TimeInterval)) -> Status {
         switch open.activity {
-        case .picking:
+        case .picking(.area):
+            return Status(title: "Select an area", dot: idleDot)
+        case .picking(.onScreen), .picking(.picker):
             return Status(title: "Choose a window", dot: idleDot)
         case .annotating:
             if open.pauses.isEmpty {
@@ -62,7 +64,8 @@ extension HUDView {
     /// Every title the HUD shows, with the widest clock, for the width of the title column.
     static let titles: [String] = {
         let modes: [SessionFlow.Open] = [
-            SessionFlow.Open(), SessionFlow.Open(pauses: [.user]), SessionFlow.Open(activity: .picking(isPickerOpen: false)),
+            SessionFlow.Open(), SessionFlow.Open(pauses: [.user]),
+            SessionFlow.Open(activity: .picking(.onScreen)), SessionFlow.Open(activity: .picking(.area)),
         ] + [SessionFlow.Clip.ready, .starting(operation: 0), .recording, .paused, .finishing(operation: 0, then: .stay)].map {
             SessionFlow.Open(activity: .recording($0))
         }
@@ -73,6 +76,7 @@ extension HUDView {
     enum SubtitleState: Equatable {
         case annotating
         case choosingWindow
+        case selectingArea
         /// The picker is open, where Esc goes back one level.
         case inPicker
         case paused(shortcut: Shortcut?)
@@ -116,7 +120,7 @@ extension HUDView {
             return SubtitlePart(text: "Release \(key) to annotate")
         case .waitingForWindow:
             return SubtitlePart(text: "Click the window")
-        case .choosingWindow:
+        case .choosingWindow, .selectingArea:
             return SubtitlePart(text: "Esc cancels")
         case .inPicker:
             return SubtitlePart(text: "Esc goes back")

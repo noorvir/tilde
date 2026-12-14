@@ -61,7 +61,7 @@ extension AnnotationController {
             return
         }
         if isPickingWindow {
-            hover = isSourcePickerOpen ? nil : picker.windowTarget(at: point)
+            hover = isPickingOnScreen ? picker.windowTarget(at: point) : nil
             return
         }
 
@@ -100,7 +100,7 @@ extension AnnotationController {
             return
         }
         if isPickingWindow {
-            guard !isSourcePickerOpen else {
+            guard isPickingOnScreen else {
                 return
             }
             // A window, or outside windows the screen.

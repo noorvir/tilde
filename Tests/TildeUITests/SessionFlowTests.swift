@@ -22,7 +22,7 @@ struct SessionFlowTests {
             .annotating, .recording(.ready), .recording(.starting(operation: 3)), .recording(.recording), .recording(.paused),
             .recording(.finishing(operation: 3, then: .stay)), .recording(.finishing(operation: 3, then: .send)),
             .recording(.finishing(operation: 3, then: .switchTo(.draw))),
-            .picking(isPickerOpen: false), .picking(isPickerOpen: true),
+            .picking(.onScreen), .picking(.picker), .picking(.area),
         ]
         var opens: [Open] = []
         for activity in activities {
@@ -91,7 +91,7 @@ struct SessionFlowTests {
         .startDrawing, .finishDrawing, .undoDrawing, .redoDrawing, .shapeFinished,
         .toggleRecordingMode, .record, .stop,
         .clipStarted(3), .clipStarted(2), .clipStartFailed(3), .clipStartFailed(2), .clipFinished(3), .clipFinished(2),
-        .clipFailed(3), .clipFailed(2), .captureStopped, .windowClosed, .pickSource, .openPicker, .choose,
+        .clipFailed(3), .clipFailed(2), .captureStopped, .windowClosed, .pickSource, .openPicker, .selectArea, .choose, .chooseAndRecord,
         .send, .sendFinished(3), .sendFinished(2), .sendFailed(3), .sendFailed(2), .sentShown(3), .sentShown(2), .pushFailed,
     ]
 
@@ -293,7 +293,7 @@ struct SessionFlowTests {
                 return
             }
             switch event {
-            case .escape, .pickSource, .openPicker, .choose, .toggleRecordingMode, .toggleAnnotating, .startDrawing, .holdEnded,
+            case .escape, .pickSource, .openPicker, .selectArea, .choose, .chooseAndRecord, .toggleRecordingMode, .toggleAnnotating, .startDrawing, .holdEnded,
                  .otherAppInFront, .scopeAppInFront, .ended:
                 return
             case .clipStarted, .clipFinished:
@@ -376,7 +376,7 @@ struct SessionFlowTests {
         everyTransition { state, event, _, effects in
             for effect in effects {
                 let isOwn = switch (effect, event) {
-                case (.showComment, .openComment), (.showPreview, .openPreview), (.applySource, .choose), (.finishSend, .sendFinished),
+                case (.showComment, .openComment), (.showPreview, .openPreview), (.applySource, .choose), (.applySource, .chooseAndRecord), (.finishSend, .sendFinished),
                      (.adoptClip, .clipStarted), (.keepClip, .clipFinished), (.dropClip, .clipStarted), (.dropClip, .clipFinished),
                      (.showPushFailure, .pushFailed), (.askRestore, .restore), (.deleteNote, .deleteNote), (.editNote, .editNote):
                     true
@@ -387,6 +387,22 @@ struct SessionFlowTests {
                     true
                 }
                 #expect(isOwn, "\(state.mode) + \(event) gave \(effect)")
+            }
+        }
+    }
+
+    /// Area selection owns its own panels: OverlayStack never takes input during `.picking(.area)`,
+    /// and every transition leaving `.picking(.area)` (other than `.ended`, whose `stopAnnotating`
+    /// closes the panels) emits `.stopAreaSelection`.
+    @Test func areaSelectionNeverLeaksOverlayOrInput() {
+        everyTransition { state, event, next, effects in
+            guard case .open(let open) = state.mode, open.activity == .picking(.area) else {
+                return
+            }
+            #expect(!state.flow.overlayTakesInput)
+            let stillPickingArea = next.session?.activity == .picking(.area)
+            if !stillPickingArea && event != .ended {
+                #expect(effects.contains(.stopAreaSelection), "\(state.mode) + \(event) left area selection without .stopAreaSelection: \(effects)")
             }
         }
     }

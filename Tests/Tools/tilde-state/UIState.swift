@@ -22,7 +22,7 @@ struct UIState: Decodable {
         case ready, starting, recording, paused, finishing
     }
     enum Source: String, Decodable {
-        case display, phone
+        case display, area, phone
     }
     enum SourcePicker: String, Decodable {
         case screens, windows, app
@@ -148,6 +148,7 @@ struct UIState: Decodable {
     var tourStep: Int?
     var scoped: Bool?
     var pickingWindow: Bool?
+    var pickingArea: Bool?
     var clientWithIcon: String?
     /// The remote machine's status dot: green, yellow, grey or red.
     var machineDot: NodeSetup.Dot?

@@ -93,7 +93,9 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         _ source: RecordingSource, to video: URL, browserWindow: Int?, microphone: String?, onSourceEnded: @escaping @Sendable () -> Void
     ) async throws -> ScreenRecorder {
         let filter: SCContentFilter
-        let size: CGSize
+        let width: Int
+        let height: Int
+        var sourceRect: CGRect?
         /// A window's place on its display, and the display's frame.
         var windowArea: (rect: CGRect, display: CGRect, offset: CGVector)?
         switch source {
@@ -108,7 +110,9 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             }
             let area = shared.frame.intersection(display)
             filter = showing
-            size = area.size
+            let scale = CGFloat(filter.pointPixelScale)
+            (width, height) = videoSize(of: CGSize(width: area.width * scale, height: area.height * scale))
+            sourceRect = area.offsetBy(dx: -display.minX, dy: -display.minY)
             windowArea = (area, display, CGVector(dx: area.minX - shared.frame.minX, dy: area.minY - shared.frame.minY))
         case .screen(let display):
             let content = try await shareableContent()
@@ -118,11 +122,27 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
             let tilde = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
             let kept = content.windows.filter { Int($0.windowID) == browserWindow }
             filter = SCContentFilter(display: shared, excludingApplications: tilde, exceptingWindows: kept)
-            size = shared.frame.size
+            let scale = CGFloat(filter.pointPixelScale)
+            (width, height) = videoSize(of: CGSize(width: shared.frame.width * scale, height: shared.frame.height * scale))
+        case .area(let selection):
+            let content = try await shareableContent()
+            guard let shared = content.displays.first(where: { $0.displayID == selection.displayID }) else {
+                throw Failure.noSource
+            }
+            let tilde = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+            let kept = content.windows.filter { Int($0.windowID) == browserWindow }
+            let displayFilter = SCContentFilter(display: shared, excludingApplications: tilde, exceptingWindows: kept)
+            guard let geometry = areaCaptureGeometry(
+                area: selection.rect, displayFrame: shared.frame, pointPixelScale: CGFloat(displayFilter.pointPixelScale)
+            ) else {
+                throw Failure.badSize
+            }
+            filter = displayFilter
+            sourceRect = geometry.sourceRect
+            width = geometry.width
+            height = geometry.height
         }
 
-        let scale = CGFloat(filter.pointPixelScale)
-        let (width, height) = videoSize(of: CGSize(width: size.width * scale, height: size.height * scale))
         let configuration = SCStreamConfiguration()
         configuration.width = width
         configuration.height = height
@@ -130,8 +150,11 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         configuration.showsCursor = true
         configuration.ignoreShadowsSingleWindow = true
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
-        if let windowArea {
-            configuration.sourceRect = windowArea.rect.offsetBy(dx: -windowArea.display.minX, dy: -windowArea.display.minY)
+        if let sourceRect {
+            configuration.sourceRect = sourceRect
+        }
+        if case .area = source {
+            configuration.captureResolution = .best
         }
 
         var recordsMicrophone = false
@@ -225,6 +248,22 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptur
         // All apps with windows: a window clip leaves out the apps of this list for as long as
         // it records, also those with no window on screen when it starts.
         return try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+    }
+
+    /// Computes display-local `sourceRect` and even H.264 pixel dimensions for a selected screen area.
+    static func areaCaptureGeometry(
+        area: CGRect, displayFrame: CGRect, pointPixelScale: CGFloat
+    ) -> (sourceRect: CGRect, width: Int, height: Int)? {
+        let clamped = area.intersection(displayFrame)
+        guard !clamped.isNull, clamped.width >= 2, clamped.height >= 2, pointPixelScale > 0 else {
+            return nil
+        }
+        let sourceRect = clamped.offsetBy(dx: -displayFrame.minX, dy: -displayFrame.minY)
+        let (width, height) = videoSize(of: CGSize(width: clamped.width * pointPixelScale, height: clamped.height * pointPixelScale))
+        guard width >= 2, height >= 2 else {
+            return nil
+        }
+        return (sourceRect, width, height)
     }
 
     /// The video's size for a source of these pixels: at most `maxSide` on the long side, in

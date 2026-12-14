@@ -22,7 +22,7 @@ final class AnnotationController: ObservableObject {
             syncChromeState()
             updateOverlayInput()
             tracker.isPaused = !pauses.isEmpty
-            camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy)
+            camera.update(isRecordMode: isRecordMode, showsBar: !isClipBusy && !isPickingArea)
         }
     }
     /// The user's app, which takes the keyboard when the session gives it away.
@@ -60,13 +60,18 @@ final class AnnotationController: ObservableObject {
     var isPickingWindow: Bool { flow.isPicking }
     /// Recording mode, also while choosing its next clip's source.
     var isRecordMode: Bool { flow.isRecordMode }
+    /// Choosing a source by clicking on screen, with the source dropdown open.
+    var isPickingOnScreen: Bool {
+        flow.session?.activity == .picking(.onScreen)
+    }
     /// While choosing, the source picker is open in place of the source dropdown, and clicks
     /// on screen choose nothing.
     var isSourcePickerOpen: Bool {
-        if case .picking(isPickerOpen: true) = flow.session?.activity {
-            return true
-        }
-        return false
+        flow.session?.activity == .picking(.picker)
+    }
+    /// Selecting a rectangular screen area with the dimmed cutout overlay.
+    var isPickingArea: Bool {
+        flow.session?.activity == .picking(.area)
     }
     /// A question in the pill, waiting for the user.
     var confirmation: SessionFlow.Question? { flow.session?.question }
@@ -144,6 +149,8 @@ final class AnnotationController: ObservableObject {
     /// The icon of the app with this process, as the source picker shows it; pictures of the
     /// HUD give a stand-in.
     var appIcon: (pid_t) -> NSImage? = { NSRunningApplication(processIdentifier: $0)?.icon }
+    /// Active displays in Quartz points; tests may override to exercise multi-display persistence.
+    var activeDisplays: () -> [DisplayBounds] = { DisplayBounds.active }
 
     // MARK: - Parts
 
@@ -182,6 +189,17 @@ final class AnnotationController: ObservableObject {
     }()
     /// The source picker under the HUD while choosing.
     let sourcePicker = SourcePickerModel()
+    /// Dimmed cutout overlay panels for selecting a rectangular screen region to record.
+    lazy var areaSelection: AreaSelectionController = {
+        let selection = AreaSelectionController()
+        selection.onConfirm = { [weak self] area in self?.choose(.area(area)) }
+        selection.onRecord = { [weak self] area in self?.chooseAndRecord(area) }
+        selection.onCancel = { [weak self] in self?.escapePressed() }
+        selection.onKey = { [weak self] event in self?.handleKey(event, in: .overlay(hoveredNote: nil)) ?? false }
+        selection.isOverPanel = { [weak self] point in self?.isOverPanel(point) ?? false }
+        selection.hintDisplayID = { [weak self] in self?.hud.display }
+        return selection
+    }()
     /// What the HUD says for a moment: a notice, the note after a pause, the confirmation after Send.
     let notices = Notices()
     /// The bar under the HUD that offers Tilde's browser for a page in another browser.
@@ -257,6 +275,7 @@ final class AnnotationController: ObservableObject {
     /// ends with the browser closed and this app in front again, so the user is back in the chat.
     var returnApp: NSRunningApplication?
     nonisolated(unsafe) private var spaceObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var screenObserver: NSObjectProtocol?
     /// The next session that starts from Tilde is limited to the browser window.
     var scopesNextLocalSessionToBrowser = false
     /// Draw or Wireframe was on in the session on screen.
@@ -315,6 +334,11 @@ final class AnnotationController: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.activeSpaceChanged() }
         }
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screensChanged() }
+        }
         // Now, before a first session saves its mode: by that the onboarding knows a new install.
         _ = onboarding
     }
@@ -323,6 +347,9 @@ final class AnnotationController: ObservableObject {
         keyboardObservers.forEach(NotificationCenter.default.removeObserver)
         if let spaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver)
+        }
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
         }
         if case .armed(let observer, _) = deactivationGuard {
             NotificationCenter.default.removeObserver(observer)
@@ -711,6 +738,11 @@ final class AnnotationController: ObservableObject {
         case .enterRecording:
             hover = nil
             scope.enterRecording()
+            if scope.source == nil, defaults.bool(forKey: ScreenArea.usesSavedKey),
+               let saved = ScreenArea.load(from: defaults, displays: activeDisplays())
+            {
+                scope.set(.area(saved))
+            }
             takeKeyboard()
         case .exitRecording:
             clips.discard()
@@ -739,6 +771,21 @@ final class AnnotationController: ObservableObject {
         case .closePicker:
             hover = nil
             sourcePicker.stopLoading()
+        case .startAreaSelection:
+            hover = nil
+            sourcePicker.stopLoading()
+            let displays = activeDisplays()
+            let initial: ScreenArea?
+            if case .area(let current) = scope.source {
+                initial = ScreenArea.resolve(current, in: displays) ?? ScreenArea.load(from: defaults, displays: displays)
+            } else {
+                initial = ScreenArea.load(from: defaults, displays: displays)
+            }
+            areaSelection.open(initial: initial)
+            placeHUD()
+            areaSelection.makeKey()
+        case .stopAreaSelection:
+            areaSelection.close()
         case .startSend: startSend()
         case .showSendFailure: notices.show(.reportNotSaved)
         }

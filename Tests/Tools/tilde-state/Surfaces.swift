@@ -261,8 +261,10 @@ enum Surfaces {
         if let clip {
             open.activity = .recording(clip)
         }
-        if state.pickingWindow == true {
-            open.activity = .picking(isPickerOpen: state.sourcePicker != nil)
+        if state.pickingArea == true {
+            open.activity = .picking(.area)
+        } else if state.pickingWindow == true {
+            open.activity = .picking(.onScreen)
         }
         var mode = SessionFlow.Mode.open(open)
         if state.sent != nil {
@@ -273,6 +275,7 @@ enum Surfaces {
         let source: RecordingSource? = switch state.source {
         case .phone: .phone(Fixtures.phone)
         case .display: .screen(Fixtures.display)
+        case .area: .area(ScreenArea(displayID: Fixtures.display, rect: CGRect(x: 120, y: 120, width: 800, height: 600)))
         case nil: state.scoped == true ? .window(Fixtures.window) : nil
         }
         // A stand-in for the screen Record records, never the name of the Mac that draws it.

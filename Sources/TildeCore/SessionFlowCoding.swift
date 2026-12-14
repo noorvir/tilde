@@ -8,7 +8,7 @@ import Foundation
 /// An unknown key or value is an error, so a typo cannot test another state.
 extension SessionFlow: Codable {
     private enum Key: String, CodingKey, CaseIterable {
-        case mode, pauses, drawing, panel, question, clip, operation, then, pickerOpen, returnTo
+        case mode, pauses, drawing, panel, question, clip, operation, then, pickerOpen, pickingArea, returnTo
         case choosesInPicker, lastOperation, resumesOnStart, isInactive
     }
 
@@ -75,7 +75,18 @@ extension SessionFlow: Codable {
             }
             open.activity = .recording(clip)
         case "picking":
-            open.activity = .picking(isPickerOpen: try values.decodeIfPresent(Bool.self, forKey: .pickerOpen) ?? false)
+            let pickerOpen = try values.decodeIfPresent(Bool.self, forKey: .pickerOpen) ?? false
+            let pickingArea = try values.decodeIfPresent(Bool.self, forKey: .pickingArea) ?? false
+            if pickerOpen, pickingArea {
+                throw unknown("picking kind (both pickerOpen and pickingArea)", decoder)
+            }
+            if pickingArea {
+                open.activity = .picking(.area)
+            } else if pickerOpen {
+                open.activity = .picking(.picker)
+            } else {
+                open.activity = .picking(.onScreen)
+            }
         default:
             open.activity = .annotating
         }
@@ -138,9 +149,12 @@ extension SessionFlow: Codable {
         switch open.activity {
         case .annotating:
             try values.encode("annotating", forKey: .mode)
-        case .picking(let isPickerOpen):
+        case .picking(let kind):
             try values.encode("picking", forKey: .mode)
-            try values.encode(isPickerOpen, forKey: .pickerOpen)
+            try values.encode(kind == .picker, forKey: .pickerOpen)
+            if kind == .area {
+                try values.encode(true, forKey: .pickingArea)
+            }
         case .recording(let clip):
             try values.encode("recording", forKey: .mode)
             switch clip {
@@ -212,7 +226,7 @@ extension SessionFlow.Event: Codable {
             "redoDrawing": .redoDrawing, "shapeFinished": .shapeFinished, "toggleRecordingMode": .toggleRecordingMode, "record": .record,
             "stop": .stop, "clipStarted": .clipStarted(operation), "clipStartFailed": .clipStartFailed(operation),
             "clipFinished": .clipFinished(operation), "clipFailed": .clipFailed(operation), "captureStopped": .captureStopped, "windowClosed": .windowClosed,
-            "pickSource": .pickSource, "openPicker": .openPicker, "choose": .choose,
+            "pickSource": .pickSource, "openPicker": .openPicker, "selectArea": .selectArea, "choose": .choose, "chooseAndRecord": .chooseAndRecord,
             "send": .send, "sendFinished": .sendFinished(operation), "sendFailed": .sendFailed(operation), "sentShown": .sentShown(operation),
             "pushFailed": .pushFailed,
         ]

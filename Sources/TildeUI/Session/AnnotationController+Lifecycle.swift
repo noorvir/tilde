@@ -141,6 +141,7 @@ extension AnnotationController {
         drawing.panel.endSession()
         commentBox.close()
         previewCard.close()
+        areaSelection.close()
         overlays.close()
         hover = nil
     }
