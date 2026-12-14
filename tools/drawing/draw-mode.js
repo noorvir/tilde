@@ -863,6 +863,11 @@ export function showShapesAgain() {
   setLookSuspended(false);
 }
 
+export function captureTextBeforeEdit(event) {
+  if (!api || !event.target?.classList?.contains("excalidraw-wysiwyg") || sceneBeforeText) return;
+  sceneBeforeText = api.getSceneElementsIncludingDeleted().map((element) => ({ ...element }));
+}
+
 export function commitTextHistory(event) {
   if (!event.target?.classList?.contains("excalidraw-wysiwyg")) return;
   const before = sceneBeforeText;

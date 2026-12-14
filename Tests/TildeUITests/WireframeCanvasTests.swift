@@ -1539,11 +1539,23 @@ struct WireframeCanvasTests {
         try await restore("[{type: 'text', rect: [220, 200, 100, 28], text: 'Title', color: '#FF3B30', fontSize: 20}]")
         try await putToolDown()
 
-        try await page.doubleClick(CGPoint(x: 260, y: 214))
+        // Compute the restored text's real centre and deliver a native click + dblclick to open Excalidraw's text editor.
+        let rect = try #require(try await page.rawShapes().first?["rect"]?.doubles)
+        let center = CGPoint(x: rect[0] + rect[2] / 2, y: rect[1] + rect[3] / 2)
+        try await page.click(center)
+        try await page.run("""
+            (() => {
+              const target = document.elementFromPoint(\(center.x), \(center.y));
+              target.dispatchEvent(new MouseEvent('dblclick', {
+                clientX: \(center.x), clientY: \(center.y), bubbles: true, cancelable: true, detail: 2
+              }));
+              return 0;
+            })()
+        """)
         try await page.settle()
         #expect(try await page.shows(".excalidraw-wysiwyg"))
         // While editing Draw text in no-tool mode, pointer events stay on the canvas.
-        #expect(try await page.takesPointer(CGPoint(x: 260, y: 214)))
+        #expect(try await page.takesPointer(center))
 
         try await page.run("""
             (() => {

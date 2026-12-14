@@ -27,7 +27,7 @@ import { post, setAPI } from "./scene.js";
 import { contextMenu, contextMenuKey, contextMenuPointer, contextMenuRequested, contextMenuStyle } from "./context-menu.js";
 import { escapePressed, focusChanged, swallowToolKey } from "./bridge.js";
 import { cursorRing, labelCursor, moveCursor } from "./cursor.js";
-import { blockPressWithNoTool, commitTextHistory, deleteKey, drawChip, drawChipPointer, drawChipStyle, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
+import { blockPressWithNoTool, captureTextBeforeEdit, commitTextHistory, deleteKey, drawChip, drawChipPointer, drawChipStyle, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
 import { chip, chipStyle, corners, grip, handleOutline, otherOutlines, selectionOutline, typeMenu } from "./wireframe/chip.js";
 import { labelField } from "./wireframe/labels.js";
 import { drawLook, lookLayer } from "./wireframe/look.js";
@@ -66,6 +66,7 @@ window.addEventListener("wheel", (event) => {
 }, { capture: true, passive: false });
 
 document.addEventListener("focusin", focusChanged);
+document.addEventListener("focusin", captureTextBeforeEdit);
 document.addEventListener("focusout", focusChanged);
 document.addEventListener("focusout", commitTextHistory);
 document.addEventListener("keydown", keyPressed, true);
