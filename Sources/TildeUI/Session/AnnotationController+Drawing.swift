@@ -108,8 +108,8 @@ extension AnnotationController {
                             )
                             await keepDrawingDraft(
                                 of: taken, replacing: replaces, on: targetWindow, expectedEpoch: epoch
-                            ) { [self] in
-                                drawLifecycle.setKeepingBackup(nil, for: token)
+                            ) {
+                                self.drawLifecycle.setKeepingBackup(nil, for: token)
                             }
                         } else {
                             drawing.panel.remove(taken.ids)
@@ -310,8 +310,8 @@ extension AnnotationController {
                         recoveryBackup(for: left, id: outgoingBackup?.id ?? UUID()),
                         for: token
                     )
-                    await keepDrawingDraft(of: left, replacing: nil, expectedEpoch: epoch) { [self] in
-                        drawLifecycle.setMovingBackup(nil, for: token)
+                    await keepDrawingDraft(of: left, replacing: nil, expectedEpoch: epoch) {
+                        self.drawLifecycle.setMovingBackup(nil, for: token)
                     }
                 } else {
                     drawing.panel.remove(left.ids)
