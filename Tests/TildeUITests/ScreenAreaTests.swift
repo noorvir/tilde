@@ -22,7 +22,7 @@ struct ScreenAreaTests {
         let tinyDisplay = CGRect(x: 0, y: 0, width: 40, height: 40)
         #expect(ScreenArea.clamped(CGRect(x: 0, y: 0, width: 40, height: 40), to: tinyDisplay) == nil)
 
-        let invalid = CGRect(x: .nan, y: 0, width: 100, height: 100)
+        let invalid = CGRect(x: CGFloat.nan, y: 0, width: 100, height: 100)
         #expect(ScreenArea.clamped(invalid, to: primary.frame) == nil)
     }
 
