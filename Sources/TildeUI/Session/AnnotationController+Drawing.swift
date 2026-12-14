@@ -123,6 +123,7 @@ extension AnnotationController {
         drawSaveTime.cancel()
         liveDrawGroup = nil
         liveDrawToken = UUID()
+        drawing.panel.cancelPendingRestore()
         drawing.panel.discardNewShapes()
         saver.save()
     }
@@ -177,14 +178,20 @@ extension AnnotationController {
         let epoch = draftsEpoch
         let replaces = wireframe.shownNote
         wireframe.shownNote = nil
+        wireframe.hasLoadedShownNote = false
         drawSaveTime.cancel()
+        let outgoingBackup = liveDrawGroup
         liveDrawGroup = nil
         liveDrawToken = UUID()
+        if let outgoingBackup {
+            movingDrawBackup = outgoingBackup
+        }
         let token = UUID()
         movingDrawToken = token
         movingDraw = Task {
             defer {
                 if movingDrawToken == token {
+                    movingDrawBackup = nil
                     movingDraw = nil
                 }
             }

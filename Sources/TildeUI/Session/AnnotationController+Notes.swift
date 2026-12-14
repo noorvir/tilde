@@ -62,8 +62,11 @@ extension AnnotationController {
             else {
                 return
             }
-            self.preview(draft.id)
             self.onboarding.did(.clipSaved)
+            guard self.isRecordMode, !self.isDrawing, self.pendingEditDraft == nil else {
+                return
+            }
+            self.preview(draft.id)
         }
     }
 

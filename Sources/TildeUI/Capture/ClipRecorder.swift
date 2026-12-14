@@ -9,7 +9,7 @@ import TildeCore
 final class ClipRecorder {
     private struct ActiveClip {
         let recorder: ScreenRecorder
-        let name: String
+        var name: String
         var frame: CGRect
         let cameraFile: URL?
         var isPaused: Bool
@@ -17,9 +17,14 @@ final class ClipRecorder {
 
     private enum State {
         case idle
-        case starting(op: Int, video: URL, cameraFile: URL?, endedEarly: Bool, pendingArea: (localRect: CGRect, frame: CGRect)?)
+        case starting(op: Int, video: URL, cameraFile: URL?, endedEarly: Bool, pendingArea: (localRect: CGRect, frame: CGRect, name: String)?)
         case active(ActiveClip)
         case finishing(op: Int, cameraFile: URL?)
+    }
+
+    private static func areaName(displayID: CGDirectDisplayID, rect: CGRect) -> String {
+        let display = SourcePickerModel.name(of: displayID)
+        return "\(display) area (\(Int(rect.width.rounded())) × \(Int(rect.height.rounded())))"
     }
 
     /// How long the clip in progress has recorded: `before` seconds until `since`, and on
@@ -53,8 +58,7 @@ final class ClipRecorder {
             name = SourcePickerModel.name(of: display)
             frame = NSScreen.screens.first { $0.displayID == display }?.frame.flipped ?? .zero
         case .area(let area):
-            let display = SourcePickerModel.name(of: area.displayID)
-            name = "\(display) area (\(Int(area.rect.width.rounded())) × \(Int(area.rect.height.rounded())))"
+            name = Self.areaName(displayID: area.displayID, rect: area.rect)
             frame = area.rect
         case .phone(let phone):
             name = phone.name
@@ -96,15 +100,18 @@ final class ClipRecorder {
                             return
                         }
                         let activeFrame: CGRect
+                        let activeName: String
                         if let pendingArea {
                             started.updateAreaSourceRect(pendingArea.localRect)
                             activeFrame = pendingArea.frame
+                            activeName = pendingArea.name
                         } else {
                             activeFrame = frame
+                            activeName = name
                         }
-                        state = .active(ActiveClip(recorder: started, name: name, frame: activeFrame, cameraFile: startedCamera, isPaused: false))
+                        state = .active(ActiveClip(recorder: started, name: activeName, frame: activeFrame, cameraFile: startedCamera, isPaused: false))
                         clock = (Date(), 0)
-                        log.notice("recording \(name, privacy: .public)")
+                        log.notice("recording \(activeName, privacy: .public)")
                         if endedEarly {
                             dispatch(.captureStopped, [:])
                         }
@@ -132,13 +139,15 @@ final class ClipRecorder {
     /// Updates an active or starting screen-area clip's display-local `sourceRect` after display bounds change.
     func updateArea(_ area: ScreenArea, displayFrame: CGRect) {
         let local = area.rect.offsetBy(dx: -displayFrame.minX, dy: -displayFrame.minY)
+        let updatedName = Self.areaName(displayID: area.displayID, rect: area.rect)
         switch state {
         case .active(var clip):
             clip.frame = area.rect
+            clip.name = updatedName
             state = .active(clip)
             clip.recorder.updateAreaSourceRect(local)
         case .starting(let op, let video, let cameraFile, let endedEarly, _):
-            state = .starting(op: op, video: video, cameraFile: cameraFile, endedEarly: endedEarly, pendingArea: (local, area.rect))
+            state = .starting(op: op, video: video, cameraFile: cameraFile, endedEarly: endedEarly, pendingArea: (local, area.rect, updatedName))
         case .idle, .finishing:
             break
         }

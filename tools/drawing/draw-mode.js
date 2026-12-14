@@ -169,6 +169,12 @@ function openDrawComment(element) {
   })}`);
 }
 
+export function openDrawCommentById(id) {
+  const element = id ? live().find((candidate) => candidate.id === id && !taken.has(candidate.id) && !candidate.customData?.tildeWireframe) : null;
+  if (element) openDrawComment(element);
+  else post("addComment");
+}
+
 function deleteDrawShape(id) {
   const ids = new Set([id]);
   record();
@@ -347,6 +353,7 @@ function syncDrawHover(x, y, target = null) {
 onHistoryRestore(() => {
   hideDrawChip();
   hoveredDrawId = null;
+  lastNudgeAt = 0;
   const wasHoverEditing = hoverEditingDraw;
   hoverEditingDraw = false;
   committedSelectedIds = {};
@@ -538,6 +545,21 @@ export function deleteDrawElement(id) {
   api.updateScene({ elements, appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "IMMEDIATELY" });
   if (drawChipId === id) hideDrawChip();
   if (wasHovered) exitDrawHover();
+}
+
+const arrowKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+let lastNudgeAt = 0;
+
+export function nudgeKey(event) {
+  if (!api || isTextField(event.target) || !arrowKeys.has(event.key)) return;
+  const selected = api.getAppState().selectedElementIds ?? {};
+  const hasDrawSelection = live().some((element) => selected[element.id] && !taken.has(element.id) && !element.customData?.tildeWireframe);
+  if (!hasDrawSelection) return;
+  const now = Date.now();
+  if (!event.repeat && now - lastNudgeAt > 500) {
+    record();
+  }
+  lastNudgeAt = now;
 }
 
 export function deleteKey(event) {

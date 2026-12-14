@@ -56,12 +56,12 @@ enum DrawingShapes {
                 points += [[rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]]]
             }
             for key in ["from", "to"] {
-                if let point = shape[key]?.doubles {
+                if let point = shape[key]?.doubles, point.count >= 2 {
                     points.append(point)
                 }
             }
             for point in shape["points"]?.arrayValue ?? [] {
-                if let values = point.doubles {
+                if let values = point.doubles, values.count >= 2 {
                     points.append(values)
                 }
             }

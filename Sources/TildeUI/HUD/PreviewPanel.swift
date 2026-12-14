@@ -279,7 +279,7 @@ struct PreviewView: View {
                 CardButton(symbol: "pencil", title: "Edit Drawing", help: "Edit the drawing on the screen") {
                     controller.editWireframe(id)
                 }
-                .disabled(!controller.canEditNotes)
+                .disabled(!controller.canEditNotes || (!controller.isDrawing && !controller.accepts(.startDrawing)))
             }
             if case .recording(let video, _, _) = controller.drafts.first(where: { $0.id == id })?.annotation.target {
                 CardButton(

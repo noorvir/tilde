@@ -437,4 +437,91 @@ struct ScreenAreaTests {
         let translatedBounds = DrawingShapes.bounds(of: saved.shapes).offsetBy(dx: translatedOrigin.x, dy: translatedOrigin.y)
         #expect(activeScreen.contains(translatedBounds))
     }
+
+    @Test func restoreInDrawWithUnsavedShapesAsksConfirmation() {
+        var open = SessionFlow.Open()
+        open.isDrawing = true
+        var flow = SessionFlow(mode: .open(open))
+        var facts = SessionFlow.Facts(notes: 0)
+        facts.shapes = 1
+
+        let effects = flow.handle(.restore, facts)
+        #expect(flow.session?.question == .restore)
+        #expect(effects.contains(.askRestore))
+        #expect(!effects.contains(.restoreDrafts))
+
+        var wfFlow = SessionFlow(mode: .open(open))
+        var wfFacts = SessionFlow.Facts(notes: 0)
+        wfFacts.hasWireframes = true
+        let wfEffects = wfFlow.handle(.restore, wfFacts)
+        #expect(wfFlow.session?.question == .restore)
+        #expect(wfEffects.contains(.askRestore))
+        #expect(!wfEffects.contains(.restoreDrafts))
+    }
+
+    @MainActor
+    @Test func clearDraftsClearsLiveDrawGroupShownNoteAndMovingDrawBackup() async throws {
+        let controller = try await Fixtures.controller()
+        let draft = Fixtures.drafts(1, withImages: false)[0]
+        controller.setStateForTesting(session: Fixtures.session(), drafts: [draft], mode: .open(SessionFlow.Open()))
+
+        let backup = SessionRecord.Note(
+            id: UUID(), comment: "", target: .drawing(shapes: "{}"),
+            frame: CGRect(x: 10, y: 10, width: 100, height: 80), marker: CGPoint(x: 110, y: 10),
+            chip: "Drawing", anchor: nil, isUnfinished: true
+        )
+        controller.liveDrawGroup = backup
+        controller.movingDrawBackup = backup
+        controller.wireframe.shownNote = draft.id
+        controller.wireframe.hasLoadedShownNote = true
+
+        let beforeUnfinished = controller.snapshot?.unfinished.count ?? 0
+        #expect(beforeUnfinished >= 2)
+
+        controller.dispatch(.requestClearAll)
+        controller.dispatch(.confirm)
+
+        let clearedLive = controller.liveDrawGroup == nil
+        let clearedMoving = controller.movingDrawBackup == nil
+        let clearedShown = controller.wireframe.shownNote == nil
+        let clearedLoaded = !controller.wireframe.hasLoadedShownNote
+        #expect(clearedLive)
+        #expect(clearedMoving)
+        #expect(clearedShown)
+        #expect(clearedLoaded)
+    }
+
+    @MainActor
+    @Test func wireframeSavedRejectsMalformedPointPairsAndTranslatesHorizontalLine() throws {
+        let malformedPayload = ##"{"origin":[0,0],"shapes":[{"type":"freehand","points":[[10]],"color":"#FF3B30"}]}"##
+        let malformedDraft = Draft(
+            annotation: Annotation(
+                id: UUID(), comment: "", target: .drawing(shapes: malformedPayload),
+                frame: CGRect(x: 10, y: 10, width: 10, height: 10), image: nil, contextImage: nil
+            ),
+            marker: CGPoint(x: 20, y: 10), chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) }
+        )
+        #expect(WireframeMode.Saved(malformedDraft) == nil)
+        // Defensive bounds helper must not crash on malformed point arrays.
+        let malformedShapes: [JSONObject] = [["type": .string("freehand"), "points": .array([.array([.double(10)])])]]
+        #expect(DrawingShapes.bounds(of: malformedShapes) == .zero)
+
+        // Horizontal line (height == 0) on a disconnected display still translates into the active screen.
+        let linePayload = ##"{"origin":[-2000,0],"shapes":[{"type":"line","points":[[100,200],[300,200]],"color":"#FF3B30"}]}"##
+        let lineDraft = Draft(
+            annotation: Annotation(
+                id: UUID(), comment: "", target: .drawing(shapes: linePayload),
+                frame: CGRect(x: -1900, y: 200, width: 200, height: 0), image: nil, contextImage: nil
+            ),
+            marker: CGPoint(x: -1700, y: 200), chip: "Drawing", capture: Task { Captures(image: nil, contextImage: nil) }
+        )
+        let saved = try #require(WireframeMode.Saved(lineDraft))
+        let activeScreen = CGRect(x: 0, y: 0, width: 1800, height: 1169)
+        let translatedOrigin = WireframeMode.originOnScreen(
+            for: saved, of: lineDraft, picker: ElementPicker(browser: BrowserController()), activeScreen: activeScreen
+        )
+        let translatedBounds = DrawingShapes.bounds(of: saved.shapes).offsetBy(dx: translatedOrigin.x, dy: translatedOrigin.y)
+        #expect(activeScreen.contains(CGPoint(x: translatedBounds.minX, y: translatedBounds.minY)))
+        #expect(activeScreen.contains(CGPoint(x: translatedBounds.maxX, y: translatedBounds.maxY)))
+    }
 }

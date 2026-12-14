@@ -214,6 +214,13 @@ final class DrawingPanel {
         canvases.contains { $0.restoredWireframe != nil }
     }
 
+    /// Drops any queued `restoreWireframe` waiting for a cold canvas to finish loading.
+    func cancelPendingRestore() {
+        for canvas in canvases {
+            canvas.restoredWireframe = nil
+        }
+    }
+
     func restoreWireframe(shapes: [JSONObject], origin: CGPoint) {
         guard let active else {
             return

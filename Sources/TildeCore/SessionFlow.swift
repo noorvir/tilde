@@ -643,15 +643,16 @@ public struct SessionFlow: Equatable, Sendable {
             return requestCancel(&open)
 
         case .restore:
-            // Into the session on screen, as for choosing a source; notes on screen ask first.
+            // Into the session on screen, as for choosing a source; notes or drawings on screen ask first.
             guard open.canPick else {
                 return []
             }
             if let ask = guardOpenComment(&open) {
                 return ask
             }
+            let hasWork = facts.notes > 0 || (open.isDrawing && (facts.shapes > 0 || facts.hasWireframes))
             let closes = finishDrawingAndPanel(&open)
-            guard facts.notes > 0 else {
+            guard hasWork else {
                 return closes + [.restoreDrafts]
             }
             open.question = .restore

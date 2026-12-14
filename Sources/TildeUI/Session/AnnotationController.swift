@@ -247,6 +247,8 @@ final class AnnotationController: ObservableObject {
     var draftsEpoch = 0
     /// Recovery backup of the outgoing Draw group while `keepingDraw` finishes capturing its images.
     var pendingDrawBackup: SessionRecord.Note?
+    /// Recovery backup of the outgoing Draw group while `movingDraw` finishes capturing on display switch.
+    var movingDrawBackup: SessionRecord.Note?
     var editWireframeTask: Task<Void, Never>?
     /// A saved drawing note waiting to restore once an active clip finishes switching to Draw.
     var pendingEditDraft: Draft.ID?
@@ -678,6 +680,7 @@ final class AnnotationController: ObservableObject {
                 let targetWindow = wireframe.trackedWindow
                 wireframe.shownNote = nil
                 wireframe.hasLoadedShownNote = false
+                drawing.panel.cancelPendingRestore()
                 wireframe.resetWindow()
                 // Clear live Draw recovery state synchronously so a fast re-entry into Draw
                 // cannot have its own recovery state wiped by this outgoing task, while keeping
@@ -762,12 +765,19 @@ final class AnnotationController: ObservableObject {
         case .cancelSession: cancelSession()
         case .clearDrafts:
             draftsEpoch += 1
+            drawSaveTime.cancel()
+            liveDrawGroup = nil
+            liveDrawToken = UUID()
             keepingDrawToken = UUID()
             keepingDraw = nil
             movingDrawToken = UUID()
             movingDraw = nil
             pendingDrawBackup = nil
+            movingDrawBackup = nil
             pendingEditDraft = nil
+            wireframe.shownNote = nil
+            wireframe.hasLoadedShownNote = false
+            drawing.panel.cancelPendingRestore()
             drafts.forEach(ClipRecorder.deleteVideo)
             drafts = []
         case .deleteAskedNote:

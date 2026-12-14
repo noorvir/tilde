@@ -634,8 +634,12 @@ private final class AreaSelectionView: NSView {
         guard controller.presentation.isInteractive else {
             return
         }
+        let point = screenPoint(event)
+        if controller.state.drag != nil {
+            controller.mouseDragged(to: point, on: display)
+        }
         controller.mouseUp(on: display)
-        updateCursor(at: screenPoint(event))
+        updateCursor(at: point)
     }
 
     override func keyDown(with event: NSEvent) {

@@ -68,6 +68,7 @@ final class WireframeMode {
         resetWindow()
         shownNote = nil
         hasLoadedShownNote = false
+        canvas.cancelPendingRestore()
         canvas.resetWireframe()
     }
 
@@ -256,6 +257,13 @@ final class WireframeMode {
         let origin: CGPoint
         let isOnWindow: Bool
 
+        private static func hasValidPoints(_ value: JSONValue?, minCount: Int) -> Bool {
+            guard let array = value?.arrayValue, array.count >= minCount else {
+                return false
+            }
+            return array.allSatisfy { $0.doubles?.count == 2 }
+        }
+
         private static func isRestorableShape(_ shape: JSONObject) -> Bool {
             guard let type = shape["type"]?.stringValue else {
                 return false
@@ -265,11 +273,13 @@ final class WireframeMode {
             }
             switch type {
             case "arrow":
-                return shape["from"]?.doubles?.count == 2 && shape["to"]?.doubles?.count == 2
+                return shape["from"]?.doubles?.count == 2
+                    && shape["to"]?.doubles?.count == 2
+                    && (shape["points"] == nil || hasValidPoints(shape["points"], minCount: 2))
             case "freehand":
-                return (shape["points"]?.arrayValue?.isEmpty == false)
+                return hasValidPoints(shape["points"], minCount: 1)
             case "line":
-                return (shape["points"]?.arrayValue?.count ?? 0) >= 2
+                return hasValidPoints(shape["points"], minCount: 2)
             case "rectangle", "ellipse", "diamond":
                 return shape["rect"]?.doubles?.count == 4
             case "text":
@@ -299,7 +309,8 @@ final class WireframeMode {
         let baseOrigin = (saved.isOnWindow ? draft.sourceWindow.flatMap { picker.currentWindow(number: $0)?.frame.origin } : nil) ?? saved.origin
         let localBounds = DrawingShapes.bounds(of: saved.shapes)
         let globalBounds = localBounds.offsetBy(dx: baseOrigin.x, dy: baseOrigin.y)
-        guard !localBounds.isEmpty, !activeScreen.isEmpty, !activeScreen.intersects(globalBounds) else {
+        let testBounds = globalBounds.insetBy(dx: globalBounds.width == 0 ? -1 : 0, dy: globalBounds.height == 0 ? -1 : 0)
+        guard !saved.shapes.isEmpty, !activeScreen.isEmpty, !activeScreen.intersects(testBounds) else {
             return baseOrigin
         }
         let targetX = activeScreen.minX + max(24, (activeScreen.width - globalBounds.width) / 2)

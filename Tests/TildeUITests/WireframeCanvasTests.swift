@@ -1593,6 +1593,43 @@ struct WireframeCanvasTests {
         #expect(try await page.shapes().map(\.type) == ["section", "button"])
     }
 
+    /// Right-clicking a Draw stroke painted over a wireframe card and choosing Add comment opens
+    /// a comment on that Draw stroke rather than the card underneath or submitting the whole group.
+    @Test func contextMenuAddCommentOnDrawStrokeOverWireframeTargetsDrawShape() async throws {
+        try await page.draw("setTool('arrow')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 220, y: 210), to: CGPoint(x: 460, y: 210))
+        try await drawComponent("card", from: CGPoint(x: 180, y: 140), to: CGPoint(x: 500, y: 280))
+
+        try await putToolDown()
+        let items = try await page.openContextMenu(at: CGPoint(x: 340, y: 210))
+        #expect(items.contains("addComment"))
+        try await page.click(on: "#tilde-context-menu [data-item=\"addComment\"]")
+
+        let rawMessage = try #require(page.messages.last { $0.hasPrefix("componentComment:") })
+        let json = String(rawMessage.dropFirst("componentComment:".count))
+        let payload = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        #expect(payload["chip"] as? String == "Arrow")
+    }
+
+    /// Arrow-key nudging of a selected Draw shape records a custom undo snapshot so Cmd-Z undoes
+    /// the nudge instead of deleting the shape.
+    @Test func arrowKeyNudgeOnDrawShapeIsUndoableWithoutDeletingShape() async throws {
+        try await page.draw("setTool('rectangle')")
+        try await page.draw("setColor('#FF3B30')")
+        try await page.drag(from: CGPoint(x: 200, y: 180), to: CGPoint(x: 340, y: 280))
+        let before = try #require(try await page.rawShapes().first?["rect"]?.doubles)
+
+        try await page.press("ArrowRight")
+        let nudged = try #require(try await page.rawShapes().first?["rect"]?.doubles)
+        #expect(nudged[0] > before[0])
+
+        try await page.draw("undoCanvas()")
+        let afterUndo = try await page.rawShapes()
+        #expect(afterUndo.count == 1)
+        #expect(afterUndo.first?["rect"]?.doubles == before)
+    }
+
     private func restore(_ shapes: String) async throws {
         try await start(tool: "card")
         try await page.draw("restoreWireframe({shapes: \(shapes), origin: [0, 0]})")

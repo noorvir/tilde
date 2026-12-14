@@ -267,6 +267,9 @@ extension AnnotationController {
         if let pendingDrawBackup {
             unfinished.append(SessionSaver.Unfinished(note: pendingDrawBackup, capture: nil))
         }
+        if let movingDrawBackup {
+            unfinished.append(SessionSaver.Unfinished(note: movingDrawBackup, capture: nil))
+        }
         if let liveDrawGroup {
             unfinished.append(SessionSaver.Unfinished(note: liveDrawGroup, capture: nil))
         }
@@ -306,12 +309,19 @@ extension AnnotationController {
     /// Tilde's browser.
     func replaceDrafts(with record: SessionRecord) {
         draftsEpoch += 1
+        drawSaveTime.cancel()
+        liveDrawGroup = nil
+        liveDrawToken = UUID()
         keepingDrawToken = UUID()
         keepingDraw = nil
         movingDrawToken = UUID()
         movingDraw = nil
         pendingDrawBackup = nil
+        movingDrawBackup = nil
         pendingEditDraft = nil
+        wireframe.shownNote = nil
+        wireframe.hasLoadedShownNote = false
+        drawing.panel.cancelPendingRestore()
         saver.markRestored(record)
         if let session {
             drafts = SessionSaver.drafts(from: record, archive: archive, into: session.id)
