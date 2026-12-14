@@ -1618,9 +1618,11 @@ struct WireframeCanvasTests {
         try await page.draw("setTool('rectangle')")
         try await page.draw("setColor('#FF3B30')")
         try await page.drag(from: CGPoint(x: 200, y: 180), to: CGPoint(x: 340, y: 280))
+        try await putToolDown()
+        try await page.click(CGPoint(x: 200, y: 230))
         let before = try #require(try await page.rawShapes().first?["rect"]?.doubles)
 
-        try await page.press("ArrowRight")
+        try await page.press("ArrowRight", shift: true)
         let nudged = try #require(try await page.rawShapes().first?["rect"]?.doubles)
         #expect(nudged[0] > before[0])
 
