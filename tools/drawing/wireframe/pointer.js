@@ -9,7 +9,7 @@
 // a click adds a component to the selection, or takes it out.
 
 import { setMoveCursor, cursorRing, isSelectMode } from "../cursor.js";
-import { clearDrawSelection, editing, exitDrawHoverSync, isDrawHit, isHoveringDraw, isPressed } from "../draw-mode.js";
+import { clearDrawSelection, editing, exitDrawHoverSync, hideDrawChip, isDrawHit, isHoveringDraw, isPressed } from "../draw-mode.js";
 import { api, post, postPointer, live } from "../scene.js";
 import { typeMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles } from "./chip.js";
 import { kindNames, newData, changedKind, changedData, wireframeElements, frameOf, componentAt, rebuild } from "./components.js";
@@ -133,6 +133,7 @@ function finishWireframeShape(press) {
 
 // `corner` of a resize: "nw", "ne", "sw" or "se", the one that the pointer moves.
 function startAdjusting(event, frame, mode, from, corner = null) {
+  hideDrawChip();
   clearDrawSelection();
   selection.hovered = frame.groupIds[0];
   const menuBefore = selection.menu;
@@ -331,6 +332,7 @@ function editWireframe(event) {
         cancelHoverHide();
       } else if (group) {
         cancelHoverHide();
+        hideDrawChip();
         selection.hovered = group;
       } else if (selection.hovered && !hoverHideTimer) {
         // Short grace window so moving diagonally from the component to the chip keeps it visible.
@@ -352,6 +354,7 @@ function editWireframe(event) {
     return false;
   }
   cancelHoverHide();
+  hideDrawChip();
   if (isHoveringDraw()) exitDrawHoverSync();
   event.stopImmediatePropagation();
   event.preventDefault();

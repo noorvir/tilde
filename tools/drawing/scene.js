@@ -57,6 +57,8 @@ export function describe(element) {
     for (const key of ["text", "comment", "borders", "rows", "columns", "filled", "radius", "key", "parent"]) {
       if (element.customData[key] !== undefined) shape[key] = element.customData[key];
     }
+  } else if (element.customData?.comment !== undefined) {
+    shape.comment = element.customData.comment;
   }
   if (element.type === "text") shape.text = element.text;
   if (element.type === "arrow") {

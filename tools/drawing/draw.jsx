@@ -27,7 +27,7 @@ import { post, setAPI } from "./scene.js";
 import { contextMenu, contextMenuKey, contextMenuPointer, contextMenuRequested, contextMenuStyle } from "./context-menu.js";
 import { escapePressed, focusChanged, swallowToolKey } from "./bridge.js";
 import { cursorRing, labelCursor, moveCursor } from "./cursor.js";
-import { blockPressWithNoTool, commitTextHistory, deleteKey, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
+import { blockPressWithNoTool, commitTextHistory, deleteKey, drawChip, drawChipPointer, drawChipStyle, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
 import { chip, chipStyle, corners, grip, handleOutline, otherOutlines, selectionOutline, typeMenu } from "./wireframe/chip.js";
 import { labelField } from "./wireframe/labels.js";
 import { drawLook, lookLayer } from "./wireframe/look.js";
@@ -40,7 +40,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.head.appendChild(labelCursor);
   document.body.append(
     lookLayer, labelField, chipStyle, handleOutline, selectionOutline, otherOutlines, chip, grip, ...corners, typeMenu, moveCursor, windowOutline,
-    guideX, guideY, guideLabel, snapRing, cursorRing, selectionLayer, contextMenu, contextMenuStyle,
+    guideX, guideY, guideLabel, snapRing, cursorRing, selectionLayer, drawChip, drawChipStyle, contextMenu, contextMenuStyle,
   );
 });
 
@@ -53,6 +53,8 @@ window.addEventListener("contextmenu", contextMenuRequested);
 document.addEventListener("keydown", contextMenuKey, true);
 // Before every other listener sees the release.
 window.addEventListener("pointerup", moveToRelease, true);
+// Draw shape hover pill takes its clicks before wireframe and Excalidraw listeners.
+for (const type of pointerEvents) window.addEventListener(type, drawChipPointer, true);
 // Wireframe editing takes the pointer before Draw's select-mode handler and Excalidraw.
 for (const type of pointerEvents) window.addEventListener(type, snapPointer, true);
 for (const type of pointerEvents) window.addEventListener(type, blockPressWithNoTool, true);

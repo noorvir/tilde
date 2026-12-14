@@ -2,7 +2,7 @@
 // must know of.
 
 import { isSelectMode, setOverLabel } from "./cursor.js";
-import { clickArrow, cancelClickArrow, clearDrawHover, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, shapeAt, isOnSelectedDrawShape, isNoToolDragging, drawSelection } from "./draw-mode.js";
+import { clickArrow, cancelClickArrow, clearDrawHover, isDrawChipAt, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, shapeAt, isOnSelectedDrawShape, isNoToolDragging, drawSelection } from "./draw-mode.js";
 import { api, taken, post, live, changeElements, describe, withGroups, isTextField } from "./scene.js";
 import { selection, showHandles } from "./wireframe/chip.js";
 import { frameOf } from "./wireframe/components.js";
@@ -76,7 +76,7 @@ function setSnapTargetsHere(targets) {
 // or Draw shapes.
 function takesPointer(x, y) {
   if (!isSelectMode) return true;
-  return wireframeTakesPointer(x, y) || isNoToolDragging() || Boolean(shapeAt(x, y)) || isOnSelectedDrawShape(x, y);
+  return wireframeTakesPointer(x, y) || isNoToolDragging() || isDrawChipAt(x, y) || Boolean(shapeAt(x, y)) || isOnSelectedDrawShape(x, y);
 }
 
 // The pointer went through the canvas to a window behind, such as one of Tilde's own.

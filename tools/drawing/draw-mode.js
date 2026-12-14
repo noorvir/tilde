@@ -4,8 +4,8 @@
 import { flushSync } from "react-dom";
 import { cursorRing, isSelectMode, setMoveCursor, setSelectMode } from "./cursor.js";
 import { api, taken, post, postPointer, live, changeElements, isTextField } from "./scene.js";
-import { isHandle, selectGroup } from "./wireframe/chip.js";
-import { componentAt, kindNames } from "./wireframe/components.js";
+import { isHandle, selectGroup, selection, trashIcon } from "./wireframe/chip.js";
+import { clamp, componentAt, kindNames } from "./wireframe/components.js";
 import { onHistoryRestore, record } from "./wireframe/history.js";
 import { setLookSuspended } from "./wireframe/look.js";
 import { setWireframeTool, wireframeTool } from "./wireframe/mode.js";
@@ -34,6 +34,152 @@ let hoverEditingDraw = false;
 let committedSelectedIds = {};
 let lastPointer = null;
 export const isHoveringDraw = () => Boolean(hoveredDrawId);
+
+// Compact hover pill (Comment + Delete) for untaken Draw shapes, matching wireframe #tilde-chip.
+export const drawChip = document.createElement("div");
+drawChip.id = "tilde-draw-chip";
+drawChip.dataset.drawChip = "";
+drawChip.style.cssText = "position:fixed;z-index:9998;display:none;align-items:center;gap:2px;height:22px;padding:0 4px;border-radius:11px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;user-select:none;white-space:nowrap";
+export const drawChipStyle = document.createElement("style");
+drawChipStyle.textContent = `
+#tilde-draw-chip::before { content: ""; position: absolute; left: -6px; right: -6px; }
+#tilde-draw-chip[data-side="below"]::before { top: -4px; height: 4px; }
+#tilde-draw-chip[data-side="above"]::before { bottom: -4px; height: 4px; }
+#tilde-draw-chip [data-draw-action]:hover { background: rgba(255,255,255,.16); }
+`;
+const drawChipButton = "display:flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 2px;border-radius:5px;cursor:pointer";
+const drawChipNames = { arrow: "Arrow", rectangle: "Rectangle", ellipse: "Circle", freedraw: "Freehand", text: "Text" };
+let drawChipId = null;
+let drawChipHideTimer = null;
+let lastDrawChipHTML = "";
+let lastDrawChipSize = null;
+
+export const isDrawChip = (target) => Boolean(target?.closest?.("[data-draw-chip]"));
+export const isDrawChipAt = (x, y) => isDrawChip(document.elementFromPoint(x, y));
+
+function cancelDrawChipHide() {
+  if (drawChipHideTimer) {
+    clearTimeout(drawChipHideTimer);
+    drawChipHideTimer = null;
+  }
+}
+
+export function hideDrawChip() {
+  cancelDrawChipHide();
+  drawChipId = null;
+  drawChip.style.display = "none";
+}
+
+function scheduleDrawChipHide() {
+  if (!drawChipId || drawChipHideTimer) return;
+  drawChipHideTimer = setTimeout(() => {
+    drawChipHideTimer = null;
+    drawChipId = null;
+    drawChip.style.display = "none";
+  }, 220);
+}
+
+function drawChipMarkup(hasComment) {
+  const comment = `<span data-draw-action="comment" role="button" aria-label="Comment" title="Comment" style="${drawChipButton}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 3.5h9v6h-5l-3 2.5v-2.5h-1z" fill="${hasComment ? "#fff" : "none"}" stroke="#fff" stroke-width="1.3" stroke-linejoin="round"/></svg></span>`;
+  const remove = `<span data-draw-action="delete" role="button" aria-label="Delete" title="Delete" style="${drawChipButton}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${trashIcon}</svg></span>`;
+  return `${comment}${remove}`;
+}
+
+function showDrawChip(element) {
+  if (!element || editing || isPressed || selection.hovered || selection.menu || api?.getAppState().editingTextElement) {
+    hideDrawChip();
+    return;
+  }
+  cancelDrawChipHide();
+  drawChipId = element.id;
+  const html = drawChipMarkup(Boolean(element.customData?.comment));
+  if (lastDrawChipHTML !== html) {
+    lastDrawChipHTML = html;
+    drawChip.innerHTML = html;
+    lastDrawChipSize = null;
+  }
+  drawChip.style.display = "flex";
+  if (!lastDrawChipSize) {
+    const rect = drawChip.getBoundingClientRect();
+    lastDrawChipSize = { width: rect.width, height: rect.height };
+  }
+  const { width, height } = lastDrawChipSize;
+  const [boxLeft, boxTop, boxWidth, boxHeight] = outlineOf(element);
+  let side = "above";
+  const left = boxLeft + boxWidth - width;
+  let top = boxTop - 4 - height;
+  if (top < 0) {
+    side = "below";
+    top = boxTop + boxHeight + 4;
+  }
+  drawChip.dataset.side = side;
+  Object.assign(drawChip.style, {
+    left: `${clamp(left, 0, Math.max(0, window.innerWidth - width))}px`,
+    top: `${clamp(top, 0, Math.max(0, window.innerHeight - height))}px`,
+  });
+}
+
+function refreshDrawChip() {
+  if (!drawChipId) return;
+  if (editing || isPressed || selection.hovered || selection.menu || api?.getAppState().editingTextElement) {
+    hideDrawChip();
+    return;
+  }
+  const element = live().find((candidate) => candidate.id === drawChipId && !taken.has(candidate.id) && !candidate.customData?.tildeWireframe);
+  if (!element) {
+    hideDrawChip();
+    return;
+  }
+  showDrawChip(element);
+}
+
+function openDrawComment(element) {
+  const [left, top, right, bottom] = boundsOf(element);
+  const rect = [left, top, Math.max(1, right - left), Math.max(1, bottom - top)];
+  post(`componentComment:${JSON.stringify({
+    group: element.id,
+    chip: drawChipNames[element.type] ?? "Drawing",
+    comment: element.customData?.comment ?? "",
+    rect,
+  })}`);
+}
+
+function deleteDrawShape(id) {
+  const ids = new Set([id]);
+  record();
+  delete committedSelectedIds[id];
+  const wasHovered = hoveredDrawId === id;
+  const elements = api.getSceneElementsIncludingDeleted().map((element) => {
+    if (!ids.has(element.id) && !ids.has(element.containerId)) return element;
+    return { ...element, isDeleted: true, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) };
+  });
+  hideDrawChip();
+  api.updateScene({ elements, appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "IMMEDIATELY" });
+  if (wasHovered || hoverEditingDraw) exitDrawHover();
+}
+
+export function drawChipPointer(event) {
+  if (!isDrawChip(event.target)) return;
+  cancelDrawChipHide();
+  event.stopImmediatePropagation();
+  event.preventDefault();
+  cursorRing.style.display = "none";
+  if (event.type !== "pointerdown") return;
+  const id = drawChipId;
+  const element = id ? live().find((candidate) => candidate.id === id && !taken.has(candidate.id) && !candidate.customData?.tildeWireframe) : null;
+  if (!element) {
+    hideDrawChip();
+    return;
+  }
+  const action = event.target.closest("[data-draw-action]")?.dataset.drawAction;
+  if (action === "delete") {
+    deleteDrawShape(element.id);
+    return;
+  }
+  if (action === "comment") {
+    openDrawComment(element);
+  }
+}
 
 // A release whose new element Tilde has not yet finished.
 let isSettling = false;
@@ -86,6 +232,7 @@ function enterDrawHover(element, sync = false) {
       api.updateScene({ appState: { selectedElementIds, selectedLinearElement }, captureUpdate: "NEVER" });
     }
   });
+  if (!isPressed) showDrawChip(element);
 }
 
 function exitDrawHover(sync = false, clearCommitted = false) {
@@ -93,7 +240,12 @@ function exitDrawHover(sync = false, clearCommitted = false) {
   const wasHoverEditing = hoverEditingDraw;
   hoveredDrawId = null;
   hoverEditingDraw = false;
-  if (clearCommitted) committedSelectedIds = {};
+  if (clearCommitted) {
+    committedSelectedIds = {};
+    hideDrawChip();
+  } else if (wasHovered) {
+    scheduleDrawChipHide();
+  }
   if (!wasHovered && !wasHoverEditing) return;
   const nextSelected = clearCommitted ? {} : liveCommittedSelectedIds();
   if (wasHoverEditing && !editing && !isSelectMode) unlockAllElements();
@@ -108,14 +260,17 @@ function exitDrawHover(sync = false, clearCommitted = false) {
 }
 
 export function clearDrawHover(clearCommitted = false) {
+  hideDrawChip();
   exitDrawHover(false, clearCommitted);
 }
 
 export function exitDrawHoverSync() {
+  hideDrawChip();
   exitDrawHover(true, false);
 }
 
 export function clearDrawSelection() {
+  hideDrawChip();
   committedSelectedIds = {};
   if (hoveredDrawId || hoverEditingDraw) {
     exitDrawHover(true, true);
@@ -136,12 +291,15 @@ function syncDrawHover(x, y, target = null) {
   const hit = hitDrawAt(x, y, target, true);
   if (hit) {
     if (hoveredDrawId !== hit.id || (!isSelectMode && !hoverEditingDraw)) enterDrawHover(hit);
-  } else if (hoveredDrawId || hoverEditingDraw) {
-    exitDrawHover();
+    else if (drawChipId !== hit.id) showDrawChip(hit);
+  } else {
+    if (hoveredDrawId || hoverEditingDraw) exitDrawHover();
+    if (drawChipId) scheduleDrawChipHide();
   }
 }
 
 onHistoryRestore(() => {
+  hideDrawChip();
   hoveredDrawId = null;
   const wasHoverEditing = hoverEditingDraw;
   hoverEditingDraw = false;
@@ -172,6 +330,7 @@ export function setTool(type, kind) {
   cancelClickArrow();
   setSelectMode(false);
   noToolDragging = false;
+  hideDrawChip();
   hoveredDrawId = null;
   hoverEditingDraw = false;
   committedSelectedIds = {};
@@ -203,6 +362,7 @@ export function setTool(type, kind) {
 
 // Only these shapes can change, with the handles of the selection tool, and no shape can be drawn.
 export function editShapes(ids) {
+  hideDrawChip();
   hoveredDrawId = null;
   hoverEditingDraw = false;
   committedSelectedIds = {};
@@ -215,6 +375,7 @@ export function editShapes(ids) {
 export function endEditing() {
   if (!editing) return;
   editing = null;
+  hideDrawChip();
   hoveredDrawId = null;
   hoverEditingDraw = false;
   committedSelectedIds = {};
@@ -226,6 +387,7 @@ export function endEditing() {
 // The session ended: no shape is edited.
 export function resetEditing() {
   editing = null;
+  hideDrawChip();
   hoveredDrawId = null;
   hoverEditingDraw = false;
   committedSelectedIds = {};
@@ -277,6 +439,7 @@ export function setNoTool() {
   setSelectMode(true);
   setWireframeTool(null);
   noToolDragging = false;
+  hideDrawChip();
   hoveredDrawId = null;
   hoverEditingDraw = false;
   if (!editing) {
@@ -304,6 +467,7 @@ export function deleteSelected() {
     return { ...element, isDeleted: true, version: element.version + 1, versionNonce: Math.floor(Math.random() * 2 ** 31) };
   });
   api.updateScene({ elements, appState: { selectedElementIds: {}, selectedLinearElement: null }, captureUpdate: "IMMEDIATELY" });
+  if (drawChipId && ids.has(drawChipId)) hideDrawChip();
   if (wasHovered) exitDrawHover();
 }
 
@@ -318,6 +482,7 @@ export function deleteKey(event) {
 
 export function deselect() {
   cancelClickArrow();
+  hideDrawChip();
   committedSelectedIds = {};
   if (hoveredDrawId || hoverEditingDraw) {
     exitDrawHover(false, true);
@@ -345,6 +510,7 @@ export function blockPressWithNoTool(event) {
     }
     event.stopImmediatePropagation();
     event.preventDefault();
+    hideDrawChip();
     hoveredDrawId = null;
     committedSelectedIds = {};
     if (!isOverComponent) setMoveCursor("default");
@@ -362,7 +528,7 @@ const cursorTools = new Set(["arrow", "rectangle", "ellipse", "freedraw", "text"
 function showCursorRing(event) {
   const tool = hoverEditingDraw || hoveredDrawId ? "selection" : (wireframeTool ? "rectangle" : drawingTool);
   const isShown = cursorTools.has(tool) && !isSelectMode && !editing && !hoverEditingDraw && !hoveredDrawId
-    && !clickArrow && !isPressed && !isWireframeSnapped && !isHandle(event.target)
+    && !clickArrow && !isPressed && !isWireframeSnapped && !isHandle(event.target) && !isDrawChip(event.target)
     && !api?.getAppState().editingTextElement && !(wireframeTool && isOverComponent);
   cursorRing.style.display = isShown ? "block" : "none";
   if (!isShown) return;
@@ -385,7 +551,10 @@ export function pointerMoved(event) {
 export function pointerLeft() {
   lastPointer = null;
   cursorRing.style.display = "none";
-  if (!isPressed) exitDrawHover();
+  if (!isPressed) {
+    exitDrawHover();
+    scheduleDrawChipHide();
+  }
 }
 
 function selectEdited() {
@@ -460,6 +629,7 @@ export function drawSelection() {
   if (hoveredDrawId && !isPressed && !live().some((element) => element.id === hoveredDrawId && !taken.has(element.id))) {
     clearDrawHover();
   }
+  refreshDrawChip();
   const selected = !api || editing ? {} : api.getAppState().selectedElementIds;
   const boxes = live().filter((element) => selected[element.id] && !taken.has(element.id) && !element.customData?.tildeWireframe).map(outlineOf);
   const key = JSON.stringify(boxes);
@@ -651,6 +821,7 @@ export function endGroup() {
 // A press: beside the shapes that are edited, it is a click away for Tilde.
 export function pointerPressed(event) {
   isPressed = true;
+  hideDrawChip();
   cursorRing.style.display = "none";
   pressAt = { x: event.clientX, y: event.clientY };
   const all = api?.getSceneElementsIncludingDeleted() ?? [];

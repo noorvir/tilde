@@ -4,7 +4,7 @@
 
 import { convertToExcalidrawElements, restoreElements } from "@excalidraw/excalidraw";
 import { isSelectMode, setMoveCursor } from "../cursor.js";
-import { api, taken, live, isTextField, post } from "../scene.js";
+import { api, taken, live, changeElements, isTextField, post } from "../scene.js";
 import { selection, setKindIcons, deleteComponent, selectGroup, showHandles, hideHandles } from "./chip.js";
 import { kindNames, kindKeys, wireframeElements, frameOf, changedKind, rebuild } from "./components.js";
 import { clearHistory, record, undoWireframe, redoWireframe } from "./history.js";
@@ -64,14 +64,25 @@ export function resetWireframeSession() {
 }
 
 export function setComponentComment(group, text) {
-  const frame = frameOf(group);
-  if (!frame) return;
   const comment = (text ?? "").trim() || undefined;
-  if (comment !== frame.customData.comment) {
-    record();
-    rebuild(group, frame, { ...frame.customData, comment });
+  const frame = frameOf(group);
+  if (frame) {
+    if (comment !== frame.customData.comment) {
+      record();
+      rebuild(group, frame, { ...frame.customData, comment });
+    }
+    showHandles();
+    return;
   }
-  showHandles();
+  const element = live().find((candidate) => candidate.id === group && !taken.has(candidate.id) && !candidate.customData?.tildeWireframe);
+  if (!element) return;
+  if (comment !== element.customData?.comment) {
+    record();
+    const nextCustomData = { ...(element.customData ?? {}) };
+    if (comment) nextCustomData.comment = comment;
+    else delete nextCustomData.comment;
+    changeElements([element.id], () => ({ customData: Object.keys(nextCustomData).length ? nextCustomData : undefined }));
+  }
 }
 
 // Restores a saved wireframe or mixed drawing note back onto the canvas for editing.
@@ -89,37 +100,38 @@ export function restoreWireframe({ shapes, origin: [left, top] }) {
       return wireframeElements(kind, { x: x + left, y: y + top, width, height }, data);
     }
     const color = shape.color ?? "#2F76FF";
+    const withComment = (built) => (shape.comment ? built.map((element) => ({ ...element, customData: { ...(element.customData ?? {}), comment: shape.comment } })) : built);
     if (shape.type === "arrow" && shape.from && shape.to) {
       const [x1, y1] = shape.from;
       const [x2, y2] = shape.to;
-      return convertToExcalidrawElements([{
+      return withComment(convertToExcalidrawElements([{
         type: "arrow", x: x1 + left, y: y1 + top,
         points: [[0, 0], [x2 - x1, y2 - y1]],
         strokeColor: color, strokeWidth: 2, roughness: 0,
-      }]);
+      }]));
     }
     if (shape.type === "freehand" && shape.points?.length) {
       const [x0, y0] = shape.points[0];
       const points = shape.points.map(([px, py]) => [px - x0, py - y0]);
-      return restoreElements([{
+      return withComment(restoreElements([{
         type: "freedraw", x: x0 + left, y: y0 + top, points,
         pressures: [], simulatePressure: true,
         strokeColor: color, strokeWidth: 2, roughness: 0,
-      }], null, { refreshDimensions: true });
+      }], null, { refreshDimensions: true }));
     }
     if ((shape.type === "rectangle" || shape.type === "ellipse") && shape.rect) {
       const [x, y, width, height] = shape.rect;
-      return convertToExcalidrawElements([{
+      return withComment(convertToExcalidrawElements([{
         type: shape.type, x: x + left, y: y + top, width, height,
         strokeColor: color, strokeWidth: 2, roughness: 0,
-      }]);
+      }]));
     }
     if (shape.type === "text" && shape.rect && shape.text) {
       const [x, y] = shape.rect;
-      return convertToExcalidrawElements([{
+      return withComment(convertToExcalidrawElements([{
         type: "text", x: x + left, y: y + top, text: shape.text,
         strokeColor: color, fontFamily: 2,
-      }]);
+      }]));
     }
     return [];
   });
