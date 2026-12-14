@@ -72,6 +72,7 @@ struct HUDAccessoryPicker: View {
                         CardButton(symbol: "rectangle.dashed", title: "Select area", help: "Drag to record part of a screen") {
                             onSelectArea()
                         }
+                        .onboardingAnchor(.screenArea)
                     } else {
                         Color.clear
                             .frame(maxHeight: 1)

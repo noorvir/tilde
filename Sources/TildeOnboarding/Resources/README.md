@@ -45,6 +45,7 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `record` | Record button. |
 | `draw` | Draw button. |
 | `recordStart` | Button of Record's bar that starts and pauses a clip. |
+| `screenArea` | Select screen area option in Record's source dropdown and picker. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
 
@@ -75,6 +76,7 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 | `noteSaved` | Saves a comment as a note. |
 | `clipSaved` | Stops and saves a recorded clip. |
 | `reportSent` | Copies or sends the session report. |
+| `screenAreaPicked` | Opens screen area selection in Record mode. |
 
 Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 

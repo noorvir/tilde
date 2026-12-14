@@ -52,6 +52,28 @@
   },
   "releases": [
     {
+      "version": "0.3.16",
+      "date": "2026-12-14",
+      "changes": [
+        {
+          "title": "Record a screen area",
+          "text": "Drag to select part of your screen to record. Resize or move the area before recording, and Tilde remembers it next time."
+        },
+        {
+          "title": "Wireframes for everyone",
+          "text": "Wireframes are now enabled by default in Draw mode."
+        }
+      ],
+      "steps": [
+        {
+          "anchor": "screenArea",
+          "title": "Record a screen area",
+          "text": "Pick part of your screen to record. Tilde remembers the area next time.",
+          "advance": "screenAreaPicked"
+        }
+      ]
+    },
+    {
       "version": "0.3.15",
       "date": "2026-12-14",
       "changes": [

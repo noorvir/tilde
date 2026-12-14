@@ -26,6 +26,8 @@ final class HUDOnboarding {
         case draw
         /// The button of Record's bar that starts and pauses a clip.
         case recordStart
+        /// Select screen area option in Record's source dropdown and picker.
+        case screenArea
     }
 
     /// Named placeholders that a step's title or text can interpolate, such as `{startShortcut}`.
@@ -48,6 +50,7 @@ final class HUDOnboarding {
         case noteSaved
         case clipSaved
         case reportSent
+        case screenAreaPicked
     }
 
     private var values: [String: String] {
@@ -83,12 +86,22 @@ final class HUDOnboarding {
     }
 
     func did(_ action: Action) {
+        if action == .screenAreaPicked {
+            tourCleanup = .none
+        }
         model.send(.did(action.rawValue))
+    }
+
+    private enum TourCleanup {
+        case none
+        case exitRecordMode
+        case closePicker
     }
 
     /// Explicit state machine governing tour presentation, mode sync, and end timer.
     private(set) var machine = HUDTourMachine()
     private var isReconciling = false
+    private var tourCleanup = TourCleanup.none
 
     let model: Onboarding
     let anchors = OnboardingAnchors()
@@ -211,7 +224,8 @@ final class HUDOnboarding {
             hasOpenPreview: controller.flow.session?.panel == .preview,
             hasQuestion: hasQuestion,
             hasRoomForOnboarding: controller.hasRoomForOnboarding,
-            canSwitchMode: canSwitchMode
+            canSwitchMode: canSwitchMode,
+            isPickingSource: controller.isPickingOnScreen || controller.isSourcePickerOpen
         )
     }
 
@@ -229,9 +243,15 @@ final class HUDOnboarding {
                 break
             }
             var stateChanged = false
+            if effects.contains(.dispatchSession(.pickSource)) {
+                tourCleanup = effects.contains(.dispatchSession(.toggleRecordingMode)) ? .exitRecordMode : .closePicker
+            }
             for effect in effects {
                 switch effect {
                 case .sendOnboarding(let event):
+                    if event == .skip || event == .interrupt {
+                        tourCleanup = .none
+                    }
                     model.send(event)
                     stateChanged = true
                 case .dispatchSession(let event):
@@ -260,6 +280,26 @@ final class HUDOnboarding {
         switch event {
         case .toggleAnnotating, .toggleRecordingMode, .startDrawing, .finishDrawing: true
         default: false
+        }
+    }
+
+    private func finishTourCleanup() {
+        let cleanup = tourCleanup
+        tourCleanup = .none
+        guard let controller, controller.isPickingOnScreen || controller.isSourcePickerOpen else {
+            return
+        }
+        switch cleanup {
+        case .none:
+            break
+        case .exitRecordMode:
+            if controller.accepts(.toggleRecordingMode) {
+                controller.dispatch(.toggleRecordingMode)
+            }
+        case .closePicker:
+            if controller.accepts(.pickSource) {
+                controller.dispatch(.pickSource)
+            }
         }
     }
 
@@ -377,6 +417,8 @@ final class HUDOnboarding {
         switch anchor {
         case .record where controller?.recording == .ready:
             target = .recordStart
+        case .screenArea where controller?.isPickingOnScreen == true || controller?.isSourcePickerOpen == true:
+            target = .screenArea
         case .send where controller?.canSend == true:
             target = .send
         default:
@@ -386,6 +428,9 @@ final class HUDOnboarding {
             return nil
         }
         let onScreen = HUDPanel.screenRect(ofContent: control, inWindow: hudFrame)
+        if target == .screenArea, controller?.isPickingOnScreen == true {
+            return NSPoint(x: onScreen.maxX - 14, y: onScreen.midY)
+        }
         return NSPoint(x: onScreen.maxX - 6, y: onScreen.maxY - 6)
     }
 
@@ -407,12 +452,18 @@ final class HUDOnboarding {
         let keys = keyNames
         let model = self.model
         func view(_ arrow: CoachMarkShape.Arrow) -> CoachMark {
-            CoachMark(step: shown, values: values, keys: keys, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) {
+            CoachMark(step: shown, values: values, keys: keys, number: number, count: count, arrow: arrow, labels: labels, chrome: Self.chrome) { [weak self] in
                 model.send(.skip)
+                if model.flow.phase == .idle {
+                    self?.finishTourCleanup()
+                }
             } onBack: {
                 model.send(.back)
-            } onNext: {
+            } onNext: { [weak self] in
                 model.send(.next)
+                if model.flow.phase == .idle {
+                    self?.finishTourCleanup()
+                }
             }
         }
 
@@ -451,6 +502,9 @@ final class HUDOnboarding {
             }
         }
         guard let pill = anchors.frames[Anchor.hud.rawValue] else {
+            return nil
+        }
+        if step.anchor == Anchor.screenArea.rawValue, anchors.frames[step.anchor] == nil {
             return nil
         }
         let stack = anchors.frames[Self.stackAnchor] ?? pill
@@ -500,6 +554,7 @@ struct HUDTourMachine: Equatable {
         var hasQuestion: Bool
         var hasRoomForOnboarding: Bool
         var canSwitchMode: Bool
+        var isPickingSource: Bool = false
     }
 
     enum Effect: Equatable {
@@ -538,8 +593,14 @@ struct HUDTourMachine: Equatable {
         if isHiddenForPause(step: step, snapshot: snapshot) || snapshot.hasOpenPreview || snapshot.hasOpenComment || snapshot.hasQuestion {
             return .waiting(step: number, anchor: step.anchor)
         }
-        if !flow.isWelcome, !snapshot.hasRoomForOnboarding {
-            return .waiting(step: number, anchor: step.anchor)
+        if !flow.isWelcome {
+            if step.anchor == HUDOnboarding.Anchor.screenArea.rawValue {
+                guard snapshot.isPickingSource else {
+                    return .waiting(step: number, anchor: step.anchor)
+                }
+            } else if !snapshot.hasRoomForOnboarding {
+                return .waiting(step: number, anchor: step.anchor)
+            }
         }
         guard HUDOnboarding.Anchor(rawValue: step.anchor) != nil else {
             return .waiting(step: number, anchor: step.anchor)
@@ -597,6 +658,11 @@ struct HUDTourMachine: Equatable {
                     break
                 }
             }
+            if step.anchor == HUDOnboarding.Anchor.screenArea.rawValue,
+               previous.isPickingSource, !snapshot.isPickingSource
+            {
+                effects.append(.sendOnboarding(.skip))
+            }
             if !effects.isEmpty {
                 phase = Self.presentation(flow: flow, snapshot: snapshot)
                 return effects
@@ -630,6 +696,14 @@ struct HUDTourMachine: Equatable {
                 case .record where snapshot.mode != .record:
                     requestedMode = .record
                     effects.append(.dispatchSession(.toggleRecordingMode))
+                case .screenArea:
+                    if snapshot.mode != .record {
+                        requestedMode = .record
+                        effects.append(.dispatchSession(.toggleRecordingMode))
+                        effects.append(.dispatchSession(.pickSource))
+                    } else if !snapshot.isPickingSource {
+                        effects.append(.dispatchSession(.pickSource))
+                    }
                 case .draw where snapshot.mode != .draw:
                     requestedMode = .draw
                     effects.append(.dispatchSession(.startDrawing))

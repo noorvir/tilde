@@ -112,6 +112,7 @@ struct HUDSourceDropdown: View {
             // Clicking on screen picks a window or screen while this dropdown is open.
             MenuRow(symbol: "cursorarrow", title: "Select on screen", isOn: !isAreaSelected, width: width) {}
             MenuRow(symbol: "rectangle.dashed", title: "Select screen area", isOn: isAreaSelected, width: width, action: onSelectArea)
+                .onboardingAnchor(.screenArea)
                 .tildeTooltip("Drag to record part of a screen")
                 .accessibilityHint("Drag to record part of a screen")
             MenuRow(symbol: "square.grid.2x2", title: "Use window picker", width: width, action: onUsePicker)
