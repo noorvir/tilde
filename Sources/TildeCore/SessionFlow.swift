@@ -849,8 +849,7 @@ public struct SessionFlow: Equatable, Sendable {
             return closePreview(&open)
         }
         // Esc cancels: first Draw's shapes that ↩ has not finished. One shape goes at once;
-        // more are work to lose, so it asks first. Then it puts the tool down, so that nothing draws; with no tool it ends Draw or
-        // Wireframe, as Done does. Only the pause command pauses them.
+        // more are work to lose, so it asks first. Then it puts the tool down, so that nothing draws; with no tool it ends Draw, as Done does. Only the pause command pauses it.
         if open.isDrawing {
             guard open.pauses.isEmpty else {
                 return []
@@ -1053,8 +1052,8 @@ public struct SessionFlow: Equatable, Sendable {
         return [.finishClip, .showSourceGone]
     }
 
-    /// Done in Draw or Wireframe: saves any open comment first, keeps the drawing, and ends in
-    /// no mode; Tilde keeps the keyboard for its keys.
+    /// Done in Draw: saves any open comment first, keeps the drawing, and ends in no mode; Tilde
+    /// keeps the keyboard for its keys.
     private func leaveDrawing(_ open: inout Open) -> [Effect] {
         guard open.isDrawing else {
             return []
@@ -1244,7 +1243,9 @@ public struct SessionFlow: Equatable, Sendable {
     }
 
     private func finishDrawingAndPanel(_ open: inout Open) -> [Effect] {
-        closePanel(&open) + finishDrawing(&open)
+        // Shapes already taken by a drawing or wireframe comment stay as a note even without text.
+        let closes = (open.panel == .comment && facts.commentIsOnDrawing) ? submitComment(&open) : closePanel(&open)
+        return closes + finishDrawing(&open)
     }
 
     private func endHold(_ open: inout Open) -> [Effect] {

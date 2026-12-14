@@ -229,7 +229,8 @@ extension AnnotationController {
         dispatch(.editNote, with: [.editNote: { [self] in
             if let index = drafts.firstIndex(where: { $0.id == id }) {
                 drafts[index].annotation.comment = comment
-                // A drawing's draft is finished by its comment; a wireframe's only by Done.
+                // A recovered drawing draft is finished by its comment; a wireframe draft stays
+                // unfinished until saved in Draw or Done.
                 if !drafts[index].isWireframe, !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     drafts[index].isUnfinished = false
                 }
