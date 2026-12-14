@@ -177,7 +177,10 @@ struct WireframeTests {
     /// Esc in Draw with wireframe components on the canvas puts the tool down and never discards them.
     @Test func escWithWireframesOnCanvasPutsToolDownInsteadOfDiscarding() {
         var flow = SessionFlow(mode: .open(Open(isDrawing: true)))
-        let effects = flow.handle(.escape, SessionFlow.Facts(notes: 1, shapes: 2, hasWireframes: true))
+        var facts = SessionFlow.Facts(notes: 1)
+        facts.shapes = 2
+        facts.hasWireframes = true
+        let effects = flow.handle(.escape, facts)
         #expect(effects == [.putToolDown])
         #expect(flow.session?.isDrawing == true)
         #expect(flow.session?.question == nil)
@@ -232,24 +235,30 @@ struct WireframeTests {
     /// The reusable accessory bar swap closes its popover first, then returns to the primary bar.
     @Test func barSwapClosesPopoverBeforeReturningToPrimary() {
         var bar = HUDBarSwap()
-        #expect(bar.handle(.toggle))
+        let toggled = bar.handle(.toggle)
+        #expect(toggled)
         #expect(bar == HUDBarSwap(isAlternate: true, isPopoverOpen: false))
-        #expect(bar.handle(.togglePopover))
+        let popoverOpened = bar.handle(.togglePopover)
+        #expect(popoverOpened)
         #expect(bar == HUDBarSwap(isAlternate: true, isPopoverOpen: true))
-        #expect(bar.handle(.escape))
+        let escapedPopover = bar.handle(.escape)
+        #expect(escapedPopover)
         #expect(bar == HUDBarSwap(isAlternate: true, isPopoverOpen: false))
-        #expect(bar.handle(.canvasPress))
+        let pressedCanvas = bar.handle(.canvasPress)
+        #expect(pressedCanvas)
         #expect(bar == HUDBarSwap())
-        #expect(!bar.handle(.escape))
-        #expect(!bar.handle(.canvasPress))
+        let escapedPrimary = bar.handle(.escape)
+        let pressedPrimary = bar.handle(.canvasPress)
+        #expect(!escapedPrimary)
+        #expect(!pressedPrimary)
     }
 
     // MARK: - The note and the report
 
     /// Wireframe detection distinguishes pure and mixed wireframe+Draw notes from plain Draw notes.
     @Test func containsWireframeDetectsWireframeAndMixedShapes() {
-        let arrow: JSONObject = ["type": .string("arrow"), "from": .array([.number(10), .number(20)]), "to": .array([.number(100), .number(80)]), "color": .string("#2F76FF")]
-        let rect: JSONObject = ["type": .string("rectangle"), "rect": .array([.number(10), .number(20), .number(100), .number(60)]), "color": .string("#FF3B30")]
+        let arrow: JSONObject = ["type": .string("arrow"), "from": .array([.int(10), .int(20)]), "to": .array([.int(100), .int(80)]), "color": .string("#2F76FF")]
+        let rect: JSONObject = ["type": .string("rectangle"), "rect": .array([.int(10), .int(20), .int(100), .int(60)]), "color": .string("#FF3B30")]
         #expect(!DrawingShapes.containsWireframe([arrow, rect]))
         #expect(DrawingShapes.containsWireframe(Fixtures.wireframeShapes))
         #expect(DrawingShapes.containsWireframe([Fixtures.wireframeShapes[0], arrow]))
