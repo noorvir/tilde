@@ -31,7 +31,7 @@ struct HUDRecordingBar: View {
 
             HUDBarDivider()
 
-            HUDButton(image: Image(systemName: isRecording ? "pause.fill" : "record.circle"), keys: recordKeys, help: recordHelp) {
+            HUDButton(image: Image(systemName: recordSymbol), keys: recordKeys, help: recordHelp) {
                 controller.dispatch(.record)
             }
             .disabled(!controller.accepts(.record))
@@ -46,8 +46,12 @@ struct HUDRecordingBar: View {
         }
     }
 
-    private var isRecording: Bool {
-        controller.recording == .recording
+    private var recordSymbol: String {
+        switch controller.recording {
+        case .recording: "pause.fill"
+        case .paused: "play.fill"
+        default: "record.circle"
+        }
     }
 
     /// Record starts a clip; while it records the same button pauses it, and resumes it.

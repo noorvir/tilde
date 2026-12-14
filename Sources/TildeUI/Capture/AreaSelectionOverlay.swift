@@ -283,7 +283,7 @@ final class AreaSelectionController {
         let pad = AreaActionBar.shadowInset
         let pillWidth = size.width - 2 * pad
         let pillHeight = size.height - 2 * pad
-        let gap: CGFloat = 14
+        let gap = HUDAccessory.gap
         let margin: CGFloat = 12
 
         let minPillX = display.frame.minX + margin
@@ -307,6 +307,7 @@ final class AreaSelectionController {
         let quartzFrame = CGRect(x: pillX - pad, y: pillY - pad, width: size.width, height: size.height)
         actionBarPanel.setFrame(quartzFrame.flipped, display: true)
         actionBarPanel.orderFrontRegardless()
+        actionBarPanel.syncPassThrough()
     }
 }
 
@@ -333,11 +334,13 @@ private final class AreaSelectionPanel: FloatingPanel, AnnotationSurface {
 }
 
 /// Separate floating panel for the compact area action pill so it remains clickable even while
-/// the full-screen dimmed cutout panels are click-through during recording.
+/// the full-screen dimmed cutout panels are click-through during recording. Uses `PointerPassThrough`
+/// so transparent shadow padding never blocks clicks or resize handles behind it.
 private final class AreaActionBarPanel: FloatingPanel, TildeChromeWindow {
     static let level = NSWindow.Level(rawValue: OverlayWindow.overlayLevel.rawValue + 1)
 
     private let hosting: AreaActionBarHostingView
+    private let passThrough = PointerPassThrough()
 
     init() {
         hosting = AreaActionBarHostingView(rootView: AreaActionBar(mode: .selecting, onRecord: {}, onSecondary: {}))
@@ -346,14 +349,37 @@ private final class AreaActionBarPanel: FloatingPanel, TildeChromeWindow {
         acceptsMouseMovedEvents = true
         ignoresMouseEvents = false
         contentView = hosting
+        passThrough.window = self
+        passThrough.takesPointerSync = { [weak self] point in
+            self?.containsChrome(point.flipped) == true
+        }
     }
 
     override var canBecomeKey: Bool { false }
+
+    override func orderFrontRegardless() {
+        super.orderFrontRegardless()
+        passThrough.isActive = true
+    }
+
+    override func orderOut(_ sender: Any?) {
+        passThrough.isActive = false
+        super.orderOut(sender)
+    }
+
+    override func close() {
+        passThrough.isActive = false
+        super.close()
+    }
 
     func update(mode: AreaActionBar.Mode, onRecord: @escaping () -> Void, onSecondary: @escaping () -> Void) -> CGSize {
         hosting.rootView = AreaActionBar(mode: mode, onRecord: onRecord, onSecondary: onSecondary)
         hosting.layoutSubtreeIfNeeded()
         return hosting.fittingSize
+    }
+
+    func syncPassThrough() {
+        passThrough.update()
     }
 
     func containsChrome(_ point: NSPoint) -> Bool {
@@ -705,7 +731,7 @@ private final class AreaSelectionView: NSView {
         let size = text.size()
         let boxWidth = ceil(size.width) + 16
         let boxHeight = ceil(size.height) + 8
-        let gap: CGFloat = 10
+        let gap = HUDAccessory.gap
 
         var x = rect.midX - boxWidth / 2
         var y: CGFloat
