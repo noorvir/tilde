@@ -1340,28 +1340,30 @@ struct WireframeCanvasTests {
         try await page.hover(CGPoint(x: 500, y: 200))
         try await page.click(CGPoint(x: 500, y: 200))
         try await page.settle()
-        try await page.run("""
+        let ran = try await page.run("""
             (() => {
               const field = document.querySelector('.excalidraw-wysiwyg');
-              if (!field) return 0;
+              if (!field) return 'no-field';
               field.focus();
               field.value = 'Note';
               field.dispatchEvent(new Event('input', { bubbles: true }));
               field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
               field.dispatchEvent(new FocusEvent('blur'));
               field.blur();
-              return 1;
+              return 'ok';
             })()
-        """)
+        """) as? String ?? "?"
         try await page.settle()
         try await page.settle()
+        let outlines = try await page.run("document.querySelectorAll('div[style*=\"dashed #2F76FF\"]').length") as? Int ?? -1
+        let chipVis = try await page.run("document.querySelector('#tilde-draw-chip')?.style.display ?? 'none'") as? String ?? "?"
         #expect(try await !page.shows(".excalidraw-wysiwyg"))
         #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["rectangle", "text"])
 
         let used = try await page.press("Backspace")
         let remaining = try await page.rawShapes().map { $0["type"]?.stringValue }
         let activeTag = try await page.run("document.activeElement?.tagName ?? 'none'") as? String ?? "?"
-        #expect(used && remaining == ["rectangle"], "used=\(used) active=\(activeTag) remaining=\(remaining)")
+        #expect(used && remaining == ["rectangle"], "ran=\(ran) outlines=\(outlines) chip=\(chipVis) used=\(used) active=\(activeTag) remaining=\(remaining)")
     }
 
     private func restore(_ shapes: String) async throws {
