@@ -1347,16 +1347,19 @@ struct WireframeCanvasTests {
               field.value = 'Note';
               field.dispatchEvent(new Event('input', { bubbles: true }));
               field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+              field.dispatchEvent(new FocusEvent('blur'));
               field.blur();
               return 1;
             })()
         """)
         try await page.settle()
         try await page.settle()
+        #expect(try await !page.shows(".excalidraw-wysiwyg"))
         #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["rectangle", "text"])
 
         try await page.press("Backspace")
-        #expect(try await page.rawShapes().map { $0["type"]?.stringValue } == ["rectangle"])
+        let remaining = try await page.rawShapes().map { $0["type"]?.stringValue }
+        #expect(remaining == ["rectangle"], "expected only rectangle after deleting text, got \(remaining)")
     }
 
     private func restore(_ shapes: String) async throws {
