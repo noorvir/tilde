@@ -52,12 +52,25 @@
   },
   "releases": [
     {
+      "version": "0.3.15",
+      "date": "2026-12-14",
+      "changes": [
+        {
+          "title": "Wireframes in Draw mode",
+          "text": "Sketch wireframe components alongside arrows, boxes, and text on one canvas."
+        }
+      ],
+      "improvements": [
+        "Unified wireframes to one clean default style."
+      ]
+    },
+    {
       "version": "0.3.14",
       "date": "2026-12-14",
       "changes": [
         {
-          "title": "Submit wireframes and drawings directly",
-          "text": "Copy or send wireframes and drawings right away without clicking Done first. Autosave still protects work in progress if Tilde quits or crashes."
+          "title": "Faster draw mode",
+          "text": "Draw and wireframe sessions are faster and more responsive."
         }
       ],
       "improvements": [
