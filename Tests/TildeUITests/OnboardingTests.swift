@@ -643,4 +643,56 @@ struct OnboardingTests {
         #expect(!controller.isPickingWindow)
         #expect(controller.pauses.isEmpty)
     }
+
+    /// Advancing from step 1 of the 0.3.16 tour opens Draw mode and points at the Wireframe
+    /// button; clicking Back returns to the source dropdown, and Done restores Annotate.
+    @Test func release0316TourAdvancesToWireframeToolAndRestoresModeOnDone() async throws {
+        let defaults = MemoryDefaults()
+        defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
+        controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.16", defaults: defaults)
+        let onboarding = controller.onboarding
+        let content = NSSize(width: 700, height: 600)
+        let screen = NSRect(x: 0, y: 0, width: 1512, height: 944)
+        let hudFrame = NSRect(x: 406, y: screen.maxY - content.height, width: content.width, height: content.height)
+        let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: HUDView(controller: controller))
+        onboarding.showTours(beside: window)
+
+        show(.open(SessionFlow.Open()))
+        try await until { onboarding.anchors.frames["hud"] != nil }
+
+        onboarding.takeTour()
+        try await until {
+            controller.isPickingOnScreen
+                && onboarding.machine.phase == .coachMark(step: 1, anchor: "screenArea")
+                && onboarding.anchors.frames["screenArea"] != nil
+        }
+
+        onboarding.advanceTour()
+        try await until {
+            controller.isDrawing
+                && onboarding.machine.phase == .coachMark(step: 2, anchor: "wireframeTool")
+                && onboarding.anchors.frames["wireframeTool"] != nil
+        }
+        let placed = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen, verifiedVisible: true))
+        #expect(placed.placement.arrow.edge == .top)
+
+        onboarding.model.send(.back)
+        try await until {
+            controller.isPickingOnScreen
+                && onboarding.machine.phase == .coachMark(step: 1, anchor: "screenArea")
+        }
+
+        onboarding.advanceTour()
+        try await until {
+            controller.isDrawing
+                && onboarding.machine.phase == .coachMark(step: 2, anchor: "wireframeTool")
+        }
+
+        onboarding.advanceTour()
+        try await until { onboarding.model.flow.phase == .idle }
+        #expect(!controller.isDrawing)
+        #expect(!controller.isRecordMode)
+        #expect(controller.pauses.isEmpty)
+    }
 }

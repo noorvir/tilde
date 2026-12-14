@@ -143,6 +143,9 @@ extension AnnotationController {
     func setDrawingTool(_ tool: String) {
         drawing.setTool(tool)
         updateOverlayInput()
+        if tool == "wireframe" {
+            onboarding.did(.wireframeToolPicked)
+        }
         if commentBox.isOpen {
             commentBox.focus()
         }

@@ -223,8 +223,13 @@ struct HUDView: View {
         let size = HUDAccessory.size
         ForEach(Self.drawingTools, id: \.tool) { entry in
             let isOn = drawing.tool == entry.tool && !drawing.isToolDown
-            HUDButton(image: Image(systemName: entry.symbol), isOn: isOn, keys: keys(ShortcutStore.Action.allCases.first { $0.drawingTool == entry.tool }), help: entry.help) {
+            let button = HUDButton(image: Image(systemName: entry.symbol), isOn: isOn, keys: keys(ShortcutStore.Action.allCases.first { $0.drawingTool == entry.tool }), help: entry.help) {
                 controller.setDrawingTool(entry.tool)
+            }
+            if entry.tool == "wireframe" {
+                button.onboardingAnchor(.wireframeTool)
+            } else {
+                button
             }
         }
         HUDBarDivider()

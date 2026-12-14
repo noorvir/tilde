@@ -46,6 +46,7 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `draw` | Draw button. |
 | `recordStart` | Button of Record's bar that starts and pauses a clip. |
 | `screenArea` | Select screen area option in Record's source dropdown and picker. |
+| `wireframeTool` | Wireframe tool button in Draw's accessory bar. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
 
@@ -77,6 +78,7 @@ Defined in `HUDOnboarding.Value`. A new value needs a code change there.
 | `clipSaved` | Stops and saves a recorded clip. |
 | `reportSent` | Copies or sends the session report. |
 | `screenAreaPicked` | Opens screen area selection in Record mode. |
+| `wireframeToolPicked` | Selects the Wireframe tool in Draw mode. |
 
 Defined in `HUDOnboarding.Action`. A new action needs a code change there.
 

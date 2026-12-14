@@ -29,6 +29,8 @@ final class HUDOnboarding {
         case recordStart
         /// Select screen area option in Record's source dropdown and picker.
         case screenArea
+        /// Wireframe tool button in Draw's accessory bar.
+        case wireframeTool
     }
 
     /// Named placeholders that a step's title or text can interpolate, such as `{startShortcut}`.
@@ -52,6 +54,7 @@ final class HUDOnboarding {
         case clipSaved
         case reportSent
         case screenAreaPicked
+        case wireframeToolPicked
     }
 
     private var values: [String: String] {
@@ -87,7 +90,7 @@ final class HUDOnboarding {
     }
 
     func did(_ action: Action) {
-        if action == .screenAreaPicked {
+        if action == .screenAreaPicked || action == .wireframeToolPicked {
             machine.markSourceChosen()
         }
         model.send(.did(action.rawValue))
@@ -211,7 +214,7 @@ final class HUDOnboarding {
         }
         let clipBusy = controller.recording != nil && controller.recording != .ready
         let hasQuestion = controller.flow.session?.question != nil
-        let canSwitchMode = !clipBusy && !hasQuestion && !controller.isPickingWindow
+        let canSwitchMode = !clipBusy && !hasQuestion && !controller.isPickingArea
             && controller.flow.session?.panel != .preview && !controller.commentBox.hasText
         let pickKind: SessionFlow.PickKind?
         if case .picking(let kind) = controller.flow.session?.activity {
@@ -420,6 +423,8 @@ final class HUDOnboarding {
             target = .recordStart
         case .screenArea where controller?.isPickingOnScreen == true || controller?.isSourcePickerOpen == true:
             target = .screenArea
+        case .wireframeTool where controller?.isDrawing == true:
+            target = .wireframeTool
         case .send where controller?.canSend == true:
             target = .send
         default:
@@ -525,7 +530,15 @@ final class HUDOnboarding {
             return HUDPanel.screenRect(ofContent: control, inWindow: hudFrame)
         }
         let stack = anchors.frames[Self.stackAnchor] ?? pill
-        let control = anchors.frames[step.anchor] ?? pill
+        let control: CGRect
+        if step.anchor == Anchor.wireframeTool.rawValue {
+            guard let button = anchors.frames[step.anchor] else {
+                return nil
+            }
+            control = button
+        } else {
+            control = anchors.frames[step.anchor] ?? pill
+        }
         let content = CGRect(x: control.minX, y: stack.minY, width: control.width, height: stack.maxY - stack.minY)
         return HUDPanel.screenRect(ofContent: content, inWindow: hudFrame)
     }
@@ -582,10 +595,9 @@ struct HUDTourMachine: Equatable {
         }
     }
 
-    /// Restoration work owed when the tour opened Record's source dropdown on the user's behalf.
+    /// Restoration work owed when the tour switched modes or opened Record's source dropdown.
     enum SourceCleanup: Equatable {
         case none
-        case closePicker
         case restoreMode(Mode)
     }
 
@@ -618,21 +630,26 @@ struct HUDTourMachine: Equatable {
     mutating func takeCleanupEffects(in snapshot: Snapshot) -> [Effect] {
         let cleanup = sourceCleanup
         sourceCleanup = .none
-        guard snapshot.isPickingSource || (snapshot.mode == .record && !snapshot.isPickingArea) else {
+        guard snapshot.isPickingSource || (snapshot.mode == .record && !snapshot.isPickingArea) || snapshot.mode == .draw else {
             return []
         }
         switch cleanup {
         case .none:
             return []
         case .restoreMode(.draw):
-            return [.dispatchSession(.startDrawing)]
+            return snapshot.mode == .draw ? [] : [.dispatchSession(.startDrawing)]
         case .restoreMode(.annotate):
             return [.dispatchSession(.toggleAnnotating)]
         case .restoreMode(.noMode):
-            return [.dispatchSession(.toggleRecordingMode)]
+            switch snapshot.mode {
+            case .record: return [.dispatchSession(.toggleRecordingMode)]
+            case .draw: return [.dispatchSession(.finishDrawing)]
+            default: return []
+            }
         case .restoreMode(.record):
-            return []
-        case .closePicker:
+            if snapshot.mode == .draw {
+                return [.dispatchSession(.toggleRecordingMode)]
+            }
             return snapshot.isPickingSource ? [.dispatchSession(.pickSource)] : []
         }
     }
@@ -658,6 +675,10 @@ struct HUDTourMachine: Equatable {
         if !flow.isWelcome {
             if step.anchor == HUDOnboarding.Anchor.screenArea.rawValue {
                 guard snapshot.isPickingSource else {
+                    return .waiting(step: number, anchor: step.anchor)
+                }
+            } else if step.anchor == HUDOnboarding.Anchor.wireframeTool.rawValue {
+                guard snapshot.mode == .draw else {
                     return .waiting(step: number, anchor: step.anchor)
                 }
             } else if !snapshot.hasRoomForOnboarding {
@@ -718,6 +739,9 @@ struct HUDTourMachine: Equatable {
                     effects.append(.sendOnboarding(.next))
                 case (.draw, .noMode) where previous.mode == .draw:
                     effects.append(.sendOnboarding(.next))
+                case (.wireframeTool, let newMode) where previous.mode == .draw && newMode != .draw:
+                    effects.append(.sendOnboarding(.skip))
+                    sourceCleanup = .none
                 default:
                     break
                 }
@@ -766,14 +790,23 @@ struct HUDTourMachine: Equatable {
                     requestedMode = .record
                     effects.append(.dispatchSession(.toggleRecordingMode))
                 case .screenArea:
-                    if snapshot.mode != .record {
+                    if sourceCleanup == .none {
                         sourceCleanup = .restoreMode(snapshot.mode)
+                    }
+                    if snapshot.mode != .record {
                         requestedMode = .record
                         effects.append(.dispatchSession(.toggleRecordingMode))
                         effects.append(.dispatchSession(.openSourceDropdown))
                     } else {
-                        sourceCleanup = .closePicker
                         effects.append(.dispatchSession(.openSourceDropdown))
+                    }
+                case .wireframeTool:
+                    if sourceCleanup == .none {
+                        sourceCleanup = .restoreMode(snapshot.mode)
+                    }
+                    if snapshot.mode != .draw {
+                        requestedMode = .draw
+                        effects.append(.dispatchSession(.startDrawing))
                     }
                 case .draw where snapshot.mode != .draw:
                     requestedMode = .draw
