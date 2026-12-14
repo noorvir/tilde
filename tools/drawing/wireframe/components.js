@@ -1,6 +1,6 @@
 // What a wireframe component is: its kinds, its data, and the components in the scene. Each
-// component is one element in a group of its own, made again whole when its place, its label or
-// its data changes; wireframe/look.js draws it.
+// component is one element in a group of its own, made again whole when its place or its data
+// changes; wireframe/look.js draws it.
 
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import { api, taken, live } from "../scene.js";
@@ -36,7 +36,7 @@ export function newData(kind) {
 }
 
 // A component in the scene: one element as large as it, which nothing of Excalidraw draws, with
-// its kind and `data` (label, text, borders, rows, columns, fill). The look layer draws it. A
+// its kind and `data` (text, borders, rows, columns, fill). The look layer draws it. A
 // free text is one too, of kind "text", as large as its text.
 export function wireframeElements(kind, { x, y, width, height }, data, groupIds = [`wireframe-${Math.random().toString(36).slice(2)}`]) {
   const [frame] = convertToExcalidrawElements([{
@@ -46,11 +46,10 @@ export function wireframeElements(kind, { x, y, width, height }, data, groupIds 
   return [{ ...frame, groupIds, customData: { ...data, tildeWireframe: kind } }];
 }
 
-// A new kind keeps the rect, the label and the text, and the fill or rows where the new kind has
-// them.
+// A new kind keeps the rect, the text, and the fill or rows where the new kind has them.
 export function changedKind(frame, kind) {
   const old = frame.customData;
-  const data = { ...newData(kind), tildeWireframe: kind, label: old.label, text: old.text, comment: old.comment };
+  const data = { ...newData(kind), tildeWireframe: kind, text: old.text, comment: old.comment };
   if (old.borders) data.borders = old.borders;
   if (old.radius) data.radius = old.radius;
   if (old.key) data.key = old.key;
@@ -91,7 +90,7 @@ export function componentAt(x, y) {
   }).pop();
 }
 
-// A component made again whole in `rect`, with `data` (kind, label, borders), at the same place
+// A component made again whole in `rect`, with `data` (kind, text, borders), at the same place
 // in the stack.
 export function rebuild(group, rect, data) {
   const all = api.getSceneElementsIncludingDeleted();

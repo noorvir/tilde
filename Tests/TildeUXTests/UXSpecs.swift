@@ -1456,8 +1456,8 @@ struct UXSpecs {
             try await app.click(at: CGPoint(x: card.maxX + 120, y: card.maxY + 60))
             step("pointer left at the right")
 
-            // A row through the part's label tag, which is solid from the part's left side.
-            let row = card.minY - 10
+            // A row through the part's top-left corner tick, solid at its left side and below the corner handle.
+            let row = card.minY + 8
             let start = try #require(try await app.screen().firstX(onRow: row, from: card.minX - 100, to: card.maxX, where: Picture.isWireframe))
             let width = card.width + 300
             async let recorded = app.recordRow(at: row, from: card.minX - 100, width: width, seconds: 2)
@@ -1566,7 +1566,7 @@ struct UXSpecs {
 
     /// The sides of the part near `rect` as the screen shows them: for each side, the line
     /// within 12 points of that side of `rect` with the most wireframe pixels, along a part of
-    /// it clear of the corners, the tag, the grip and the chip.
+    /// it clear of the corners, the grip and the chip.
     private func sides(_ app: TildeApp, near rect: CGRect, sourceLocation: SourceLocation = #_sourceLocation) async throws -> CGRect {
         let offsets = stride(from: -12.0, through: 12.0, by: 0.5)
         let end = Date().addingTimeInterval(4)
@@ -1582,7 +1582,7 @@ struct UXSpecs {
                 return best.0
             }
             let column = { (x: Double) in CGRect(x: x, y: rect.minY + rect.height * 0.3, width: 0.5, height: rect.height * 0.4) }
-            // Right of the top grip and left of the chip: the label's tag stands at the left.
+            // Right of the top grip and left of the chip.
             let row = { (y: Double) in CGRect(x: rect.minX + rect.width * 0.6, y: y, width: rect.width * 0.15, height: 0.5) }
             if let left = line(rect.minX, column), let right = line(rect.maxX, column), let top = line(rect.minY, row), let bottom = line(rect.maxY, row) {
                 return CGRect(x: left, y: top, width: right - left, height: bottom - top)

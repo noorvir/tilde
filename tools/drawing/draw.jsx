@@ -12,7 +12,7 @@
 //   wireframe/pointer.js     drawing, moving, resizing and copying with the pointer
 //   wireframe/chip.js        a component's handles: the chip, its style menu, the corners and the grip
 //   wireframe/groups.js      components that move together
-//   wireframe/labels.js      a label or a text typed in place
+//   wireframe/labels.js      component text and free text typed in place
 //   wireframe/snap.js        the lines to snap to, and the guides
 //   wireframe/history.js     undo and redo
 //   wireframe/window.js      the window that the components are on
@@ -29,7 +29,7 @@ import { escapePressed, focusChanged, swallowToolKey } from "./bridge.js";
 import { cursorRing, labelCursor, moveCursor } from "./cursor.js";
 import { blockPressWithNoTool, commitTextHistory, deleteKey, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
 import { chip, chipStyle, corners, grip, handleOutline, otherOutlines, selectionOutline, typeMenu } from "./wireframe/chip.js";
-import { labelField, labelStyle } from "./wireframe/labels.js";
+import { labelField } from "./wireframe/labels.js";
 import { drawLook, lookLayer } from "./wireframe/look.js";
 import { keyPressed, postChange } from "./wireframe/mode.js";
 import { controlClick, snapPointer } from "./wireframe/pointer.js";
@@ -39,7 +39,7 @@ import { windowOutline } from "./wireframe/window.js";
 document.addEventListener("DOMContentLoaded", () => {
   document.head.appendChild(labelCursor);
   document.body.append(
-    lookLayer, labelField, labelStyle, chipStyle, handleOutline, selectionOutline, otherOutlines, chip, grip, ...corners, typeMenu, moveCursor, windowOutline,
+    lookLayer, labelField, chipStyle, handleOutline, selectionOutline, otherOutlines, chip, grip, ...corners, typeMenu, moveCursor, windowOutline,
     guideX, guideY, guideLabel, snapRing, cursorRing, selectionLayer, contextMenu, contextMenuStyle,
   );
 });

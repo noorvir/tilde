@@ -75,12 +75,6 @@ export function groupUnder(parent, frames) {
   setParent(children, key);
 }
 
-// In a group, for its label's mark: a child, or a parent with a child. Also one that Done took.
-export function isInGroup(frame) {
-  const { key, parent } = frame.customData;
-  return Boolean(parent) || Boolean(key && live().some((element) => element.customData?.parent === key));
-}
-
 export const canUngroup = (frame) => Boolean(frame.customData.parent) || childrenOf(frame).length > 0;
 
 export function ungroup(frame) {

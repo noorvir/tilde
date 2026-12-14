@@ -81,7 +81,7 @@ export function restoreWireframe({ shapes, origin: [left, top] }) {
     if (isWireframeShape) {
       const [x, y, width, height] = shape.rect;
       const data = Object.fromEntries(
-        ["label", "text", "comment", "borders", "rows", "columns", "filled", "radius", "key", "parent"]
+        ["text", "comment", "borders", "rows", "columns", "filled", "radius", "key", "parent"]
           .filter((key) => shape[key] !== undefined)
           .map((key) => [key, shape[key]])
       );

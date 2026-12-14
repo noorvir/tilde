@@ -193,7 +193,7 @@ final class WireframeMode {
     /// with the canvas and the clean screen underneath.
     func captureNote(of drawn: DrawingPanel.Drawing, window explicitWindow: ElementPicker.WindowInfo? = nil) async -> NewNote {
         canvas.deselect()
-        // Allow the canvas to repaint without selection handles or empty tags before capture.
+        // Allow the canvas to repaint without selection handles before capture.
         try? await Task.sleep(for: .milliseconds(100))
         let chosen = (explicitWindow ?? window).flatMap { picker.currentWindow(number: $0.number) }
         let place = place(of: drawn.bounds, chosen: chosen, scope: scope())

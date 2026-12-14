@@ -46,7 +46,6 @@ function takeNewShapes() {
   drawSelection();
   api.history.clear();
   clearHistory();
-  // Their empty tags go before the pictures are taken.
   drawLook();
   groupChanged();
   return JSON.stringify(elements.map(describe));

@@ -259,7 +259,7 @@ struct WireframeTests {
     }
 
     /// The report of a wireframe has its components from the top left of their window (or of
-    /// the screen), with kind, label, borders and rows, without the canvas's ids, and says
+    /// the screen), with kind, text, borders and rows, without the canvas's ids, and says
     /// what the two pictures show.
     @Test func theReportHasTheComponentsFromTheirWindow() throws {
         let window = Fixtures.window.frame
@@ -272,7 +272,7 @@ struct WireframeTests {
         let shapes = try #require(report["shapes"] as? [[String: Any]])
         #expect(shapes.count == 2)
         #expect(shapes[0]["type"] as? String == "card")
-        #expect(shapes[0]["label"] as? String == "Plan")
+        #expect(shapes[0]["text"] as? String == "Plan")
         #expect(shapes[0]["rect"] as? [Double] == [40, 60, 240, 120])
         #expect(shapes[0]["borders"] as? [String] == ["top", "right", "bottom", "left"])
         #expect(shapes[0]["id"] == nil)
@@ -294,7 +294,7 @@ struct WireframeTests {
         #expect(text.contains("Add a plan card"))
         #expect(text.contains("Drawing on the screen"))
         #expect(text.contains("\"type\":\"card\""))
-        #expect(text.contains("\"label\":\"Plan\""))
+        #expect(text.contains("\"text\":\"Plan\""))
         #expect(text.contains("A wireframe of the change"))
     }
 

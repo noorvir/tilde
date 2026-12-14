@@ -15,7 +15,7 @@ import { rowsOf, allBorders, kindNames, kindOrder, kindKeys, frameOf, clamp } fr
 import { descendantsOf } from "./groups.js";
 import { record } from "./history.js";
 import { labelled } from "./labels.js";
-import { paletteOf, setActiveTag, shownTagWidth, tagHeight, tagTop } from "./look.js";
+import { paletteOf } from "./look.js";
 import { isWireframeEditing, setLastDrawnGroup } from "./mode.js";
 
 const menuStyle = "position:fixed;z-index:10000;display:none;flex-direction:column;padding:4px;border-radius:10px;background:rgba(26,26,26,.96);color:#fff;font:600 11px -apple-system,sans-serif;user-select:none";
@@ -43,8 +43,8 @@ export const corners = cornerNames.map((corner) => {
 function cornerPoint(frame, corner) {
   return { x: corner.includes("w") ? frame.x : frame.x + frame.width, y: corner.includes("n") ? frame.y : frame.y + frame.height };
 }
-// The grip that moves a component: a short bar in the component's colour, with square corners
-// as its tag has, on the middle of its top edge.
+// The grip that moves a component: a short bar in the component's colour, on the middle of its
+// top edge.
 export const grip = document.createElement("div");
 grip.id = "tilde-grip";
 grip.dataset.wireframeHandle = "";
@@ -236,7 +236,6 @@ export function showHandles() {
   const isShown = Boolean(frame && active && !labelled && !editing);
   // A free text has no size of its own to change, and moves by a drag on it.
   const isFreeText = frame?.customData.tildeWireframe === "text";
-  setActiveTag(isShown && selection.hovered ? selection.hovered : null);
   handleOutline.style.display = isShown ? "block" : "none";
   chip.style.display = isShown ? "flex" : "none";
   for (const handle of corners) handle.style.display = isShown && !isFreeText ? "block" : "none";
@@ -270,27 +269,18 @@ export function showHandles() {
   }
 }
 
-// The chip sits flush on the same baseline as the label tag (4 pt above the component),
-// right-aligned with its right edge, and never covers the label tag. If there is no room above
-// or beside the tag without leaving the screen, it moves just below the component.
+// The chip sits 4 pt above the component, right-aligned with its right edge, or just below it
+// when near the top of the screen.
 function placeChip(frame) {
   if (!lastChipSize) { const rect = chip.getBoundingClientRect(); lastChipSize = { width: rect.width, height: rect.height }; }
   const { width, height } = lastChipSize;
-  const minLeftAfterTag = frame.x + shownTagWidth(frame) + 6;
   let side = "above";
-  let left = Math.max(frame.x + frame.width - width, minLeftAfterTag);
   let top = frame.y - gap.above - height;
-  if (top < 0 || left + width > window.innerWidth) {
-    if (top < 0) {
-      side = "below";
-      top = frame.y + frame.height + gap.below;
-    } else if (window.innerWidth - width < minLeftAfterTag) {
-      // Near the right edge where clamping left would cover the tag: drop below instead.
-      side = "below";
-      top = frame.y + frame.height + gap.below;
-      left = frame.x + frame.width - width;
-    }
+  if (top < 0) {
+    side = "below";
+    top = frame.y + frame.height + gap.below;
   }
+  const left = frame.x + frame.width - width;
   chip.dataset.side = side;
   Object.assign(chip.style, {
     left: `${clamp(left, 0, window.innerWidth - width)}px`,
@@ -298,20 +288,12 @@ function placeChip(frame) {
   });
 }
 
-// The grip sits on the top edge, at its middle, from 2 points above it, where the tag and a chip
-// above the component end, so it never covers them. A tag inside the component, at the top of
-// the screen, pushes it right, or under the tag where there is no room.
+// The grip sits on the middle of the top edge, from 2 points above it, clear of a chip above the
+// component.
 function placeGrip(frame) {
   grip.style.background = paletteOf(frame.customData.tildeWireframe).main;
-  let left = frame.x + frame.width / 2 - gripSize.width / 2;
-  let top = frame.y - 2;
-  const tag = { left: frame.x, right: frame.x + shownTagWidth(frame), top: tagTop(frame), bottom: tagTop(frame) + tagHeight };
-  const isOverTag = (x, y) => x < tag.right && x + gripSize.width > tag.left && y < tag.bottom && y + gripSize.height > tag.top;
-  if (isOverTag(left, top)) {
-    const afterTag = tag.right + 4;
-    if (afterTag + gripSize.width <= frame.x + frame.width - 8) left = afterTag;
-    else top = tag.bottom + 2;
-  }
+  const left = frame.x + frame.width / 2 - gripSize.width / 2;
+  const top = frame.y - 2;
   Object.assign(grip.style, { left: `${left}px`, top: `${top}px` });
 }
 

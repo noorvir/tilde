@@ -98,10 +98,10 @@ enum Fixtures {
         return Draft(annotation: annotation, marker: .zero, chip: "Recording \(clipLength(12))", capture: Task { Captures(image: closeUp(0), contextImage: nil) })
     }
 
-    /// The components of the wireframe fixture, in Quartz screen points: a card with a label
+    /// The components of the wireframe fixture, in Quartz screen points: a card with text
     /// and a table, as the canvas reports them.
     static let wireframeShapes: [JSONObject] = [
-        ["id": "a", "type": "card", "label": "Plan", "borders": ["top", "right", "bottom", "left"], "rect": [140, 160, 240, 120]],
+        ["id": "a", "type": "card", "text": "Plan", "borders": ["top", "right", "bottom", "left"], "rect": [140, 160, 240, 120]],
         ["id": "b", "type": "table", "borders": ["top", "bottom"], "rows": 3, "columns": 2, "rect": [140, 300, 400, 160]],
     ]
 

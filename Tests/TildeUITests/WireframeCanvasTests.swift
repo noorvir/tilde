@@ -15,8 +15,6 @@ struct WireframeCanvasTests {
     private let corner = CGPoint(x: 200, y: 150)
     private let oppositeCorner = CGPoint(x: 440, y: 270)
     private let inside = CGPoint(x: 320, y: 210)
-    /// On the component's label tag, above its top left corner.
-    private let tag = CGPoint(x: 210, y: 142)
     private let allBorders = ["top", "right", "bottom", "left"]
 
     init() async throws {
@@ -66,7 +64,7 @@ struct WireframeCanvasTests {
     }
 
     /// On a slow page the next press can come before the page has finished the one before:
-    /// each drag still draws its component, and a double-click still labels one.
+    /// each drag still draws its component, and a double-click still types text on one.
     @Test func eachPressIsFinishedAlsoWhenTheNextOneComesFirst() async throws {
         try await start(tool: "card")
         try await page.fireAtOnce([
@@ -132,7 +130,7 @@ struct WireframeCanvasTests {
         #expect(raw.allSatisfy { $0["color"] == nil })
     }
 
-    // MARK: - Labels and text
+    // MARK: - Text
 
     /// A double-click on a component opens its text in place; Return keeps the text, and the
     /// component keeps its place and kind.
@@ -150,7 +148,6 @@ struct WireframeCanvasTests {
         #expect(try await !page.shows("#tilde-label"))
         let texted = try await page.shapes()
         #expect(texted.map(\.text) == ["Plan"])
-        #expect(texted.map(\.label) == [nil])
         #expect(texted.map(\.type) == ["card"])
         #expect(texted.map(\.rect) == [[200, 150, 240, 120]])
     }
@@ -228,18 +225,6 @@ struct WireframeCanvasTests {
         #expect(try await page.shapes().map(\.text) == [nil])
     }
 
-    /// A click on a component's tag types its label, a section's too, though a drag on it
-    /// draws in it.
-    @Test func aSectionTakesALabel() async throws {
-        try await drawComponent("section")
-        try await page.click(tag)
-        try await page.typeLabel("Billing")
-        try await page.press("Enter")
-        let shapes = try await page.shapes()
-        #expect(shapes.map(\.type) == ["section"])
-        #expect(shapes.map(\.label) == ["Billing"])
-    }
-
     /// A component's text moves and resizes with it. A drag on the text of the selected
     /// component moves the text off it: a free text from then on, which the component no longer
     /// takes along. Undo puts the text back on the component.
@@ -304,7 +289,7 @@ struct WireframeCanvasTests {
 
         // Restoring a saved mixed note brings back both the card and the coloured arrow.
         try await page.draw("clear()")
-        let json = "[{type: 'card', rect: [10, 20, 240, 120], label: 'Plan'}, {type: 'arrow', from: [260, 80], to: [400, 80], color: '#FF3B30'}]"
+        let json = "[{type: 'card', rect: [10, 20, 240, 120], text: 'Plan'}, {type: 'arrow', from: [260, 80], to: [400, 80], color: '#FF3B30'}]"
         try await page.draw("restoreWireframe({shapes: \(json), origin: [100, 100]})")
         let restored = try await page.rawShapes()
         #expect(restored.map { $0["type"]?.stringValue } == ["card", "arrow"])
@@ -350,10 +335,9 @@ struct WireframeCanvasTests {
         #expect(try await page.shapes().map(\.type) == ["section", "card"])
     }
 
-    /// With no tool, the page takes a press only on a component, its label tag and its
-    /// handles, and anywhere while a label or a comment is typed; Tilde lets every other press through to
-    /// the app behind. A press that went through ends the selection. With a tool, it takes
-    /// every press.
+    /// With no tool, the page takes a press only on a component and its handles, and anywhere
+    /// while text is typed; Tilde lets every other press through to the app behind. A press that
+    /// went through ends the selection. With a tool, it takes every press.
     @Test func withNoToolOnlyComponentsTakeThePointer() async throws {
         let empty = CGPoint(x: 800, y: 600)
         try await drawComponent("card")
@@ -364,8 +348,8 @@ struct WireframeCanvasTests {
         #expect(page.messages.last { $0 == "tool" || $0 == "noTool" } == "noTool")
         #expect(try await page.takesPointer(inside))
         #expect(try await !page.takesPointer(empty))
-        // The label tag stands on the component's top edge, partly above it.
-        #expect(try await page.takesPointer(CGPoint(x: corner.x + 20, y: corner.y - 8)))
+        // No label tag above the component's top left edge.
+        #expect(try await !page.takesPointer(CGPoint(x: corner.x + 20, y: corner.y - 8)))
         // The chip shows above the selected component.
         try await page.click(inside)
         #expect(try await page.shows(Self.chip))
@@ -496,11 +480,11 @@ struct WireframeCanvasTests {
     /// tool and with one. It shows with the pointer over the component, and while it is
     /// selected.
     @Test func theTopGripMovesAComponent() async throws {
-        try await page.draw("restoreWireframe({shapes: [{type: 'card', rect: [200, 150, 240, 120], label: 'Plan'}, {type: 'table', rect: [600, 150, 200, 120]}], origin: [0, 0]})")
+        try await page.draw("restoreWireframe({shapes: [{type: 'card', rect: [200, 150, 240, 120]}, {type: 'table', rect: [600, 150, 200, 120]}], origin: [0, 0]})")
         try await start(tool: "")
         #expect(try await gripInfo() == nil)
         try await page.hover(inside)
-        // 24 × 8, from 2 points above the edge, clear of the tag at the left.
+        // 24 × 8, from 2 points above the edge.
         #expect(try await gripInfo() == "308,148,24,8,rgb(47, 123, 246),move")
         try await page.hover(CGPoint(x: 700, y: 210))
         #expect(try await gripInfo() == "688,148,24,8,rgb(14, 147, 132),move")
@@ -524,8 +508,8 @@ struct WireframeCanvasTests {
     }
 
     /// On a narrow component the grip stays at the middle, and the corners win where they meet
-    /// it. The grip never covers the label's tag or a chip above the component.
-    @Test func theGripLeavesTheCornersTheTagAndTheChipFree() async throws {
+    /// it. The grip never covers a chip above the component.
+    @Test func theGripLeavesTheCornersAndTheChipFree() async throws {
         try await page.draw("restoreWireframe({shapes: [{type: 'button', rect: [500, 400, 30, 20]}], origin: [0, 0]})")
         try await start(tool: "")
         try await page.hover(CGPoint(x: 515, y: 412))
@@ -533,14 +517,8 @@ struct WireframeCanvasTests {
         #expect(try await page.run("document.elementFromPoint(529, 401).dataset.corner") as? String == "ne")
         #expect(try await page.run("document.elementFromPoint(515, 402).id") as? String == "tilde-grip")
 
-        // At the top of the screen the tag is inside the component; a long label leaves no room
-        // after it, so the grip goes under it.
-        try await page.draw("restoreWireframe({shapes: [{type: 'card', rect: [100, 5, 100, 60], label: 'A long label'}], origin: [0, 0]})")
-        try await page.hover(CGPoint(x: 150, y: 50))
-        #expect(try await gripInfo()?.hasPrefix("138,33,24,8,") == true)
-
-        // At the bottom of the screen the chip is above the component, after the tag.
-        try await page.draw("restoreWireframe({shapes: [{type: 'card', rect: [100, 740, 300, 50], label: 'Plan'}], origin: [0, 0]})")
+        // At the bottom of the screen the chip is above the component, clear of the grip.
+        try await page.draw("restoreWireframe({shapes: [{type: 'card', rect: [100, 740, 300, 50]}], origin: [0, 0]})")
         try await page.hover(CGPoint(x: 250, y: 770))
         let overlap = "(() => { const a = document.getElementById('tilde-grip').getBoundingClientRect(); const b = document.getElementById('tilde-chip').getBoundingClientRect(); return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; })()"
         #expect(try await page.run(overlap) as? Bool == false)
@@ -786,9 +764,6 @@ struct WireframeCanvasTests {
 
     // MARK: - Groups
 
-    /// How many labels show the group mark.
-    private static let groupMarks = "document.querySelectorAll('#tilde-look [data-group-mark]').length"
-
     /// With no tool, as after Esc: a press on a component moves or selects it.
     private func putToolDown() async throws {
         try await start(tool: "")
@@ -809,8 +784,6 @@ struct WireframeCanvasTests {
         #expect(drawn[1].parent == drawn[0].key)
         #expect(drawn[2].parent == drawn[1].key)
         #expect(drawn[3].parent == nil)
-        // The label of each component in a group has the group mark; the list's has none.
-        #expect(try await page.run(Self.groupMarks) as? Int == 3)
 
         // A drag on the section, beside the card.
         try await putToolDown()
@@ -937,7 +910,6 @@ struct WireframeCanvasTests {
         var drawn = try await page.shapes()
         #expect(drawn[0].key != nil && drawn[0].parent == nil)
         #expect(drawn[1].parent == drawn[0].key)
-        #expect(try await page.run(Self.groupMarks) as? Int == 2)
 
         try await page.drag(from: first, to: CGPoint(x: 240, y: 170), meta: true)
         #expect(try await rects() == [[140, 120, 200, 100], [540, 120, 200, 200]])
@@ -962,7 +934,6 @@ struct WireframeCanvasTests {
         #expect(!items.contains("group"))
         try await page.click(on: "#tilde-context-menu [data-item=\"ungroup\"]")
         #expect(try await page.shapes().map(\.parent) == [nil, nil])
-        #expect(try await page.run(Self.groupMarks) as? Int == 0)
         #expect(try await page.openContextMenu(at: child).contains("ungroup") == false)
         try await page.press("Escape")
 
@@ -974,7 +945,7 @@ struct WireframeCanvasTests {
 
     /// The chip's style menu changes the kind and stays open so options can be adjusted at once,
     /// and single-letter shortcuts (S, C, O, B, G, L, D) switch the hovered or last-drawn
-    /// component's kind while keeping its place, label, text, and borders.
+    /// component's kind while keeping its place, text, and borders.
     @Test func theChipChangesTheKind() async throws {
         try await drawComponent("card")
         // Right after drawing, letter shortcuts switch the last-drawn component directly.
@@ -983,9 +954,6 @@ struct WireframeCanvasTests {
         #expect(try await page.press("c"))
         #expect(try await page.shapes().map(\.type) == ["card"])
 
-        try await page.click(tag)
-        try await page.typeLabel("Plans")
-        try await page.press("Enter")
         try await page.doubleClick(inside)
         try await page.typeLabel("Compare")
         try await page.press("Enter")
@@ -997,7 +965,6 @@ struct WireframeCanvasTests {
         try await page.click(on: "[data-kind=\"table\"]")
         let changed = try await page.shapes()
         #expect(changed.map(\.type) == ["table"])
-        #expect(changed.map(\.label) == ["Plans"])
         #expect(changed.map(\.text) == ["Compare"])
         #expect(changed.map(\.rect) == [[200, 150, 240, 120]])
         #expect(changed.map(\.borders) == [allBorders])
@@ -1139,7 +1106,7 @@ struct WireframeCanvasTests {
 
         let shown = try await page.shapes()
         #expect(shown.map(\.type) == ["card", "table"])
-        #expect(shown.map(\.label) == ["Plan", nil])
+        #expect(shown.map(\.text) == ["Plan", nil])
         #expect(shown.map(\.rect) == [[190, 180, 240, 120], [190, 320, 400, 160]])
         #expect(shown.map(\.rows) == [nil, 3])
         #expect(shown.map(\.columns) == [nil, 2])
@@ -1150,23 +1117,23 @@ struct WireframeCanvasTests {
         #expect(try await rects().first == [590, 180, 240, 120])
     }
 
-    /// Done takes the components with their labels, in points from the top left of the page;
+    /// Done takes the components with their text, in points from the top left of the page;
     /// the report then has them from their window. The mode's end drops what was not taken
     /// and keeps what was.
     @Test func doneTakesTheComponentsAndTheModesEndDropsTheRest() async throws {
         try await drawComponent("card")
-        try await page.click(tag)
+        try await page.doubleClick(inside)
         try await page.typeLabel("Plan")
         try await page.press("Enter")
         let raw = try await page.rawShapes()
         let taken = try await page.takeShapes()
-        #expect(taken.map(\.label) == ["Plan"])
+        #expect(taken.map(\.text) == ["Plan"])
 
         let report = WireframeMode.report(of: raw, origin: CGPoint(x: 100, y: 100), isOnWindow: true)
         let object = try #require(JSONSerialization.jsonObject(with: Data(report.utf8)) as? [String: Any])
         let shapes = try #require(object["shapes"] as? [[String: Any]])
         #expect(shapes.first?["type"] as? String == "card")
-        #expect(shapes.first?["label"] as? String == "Plan")
+        #expect(shapes.first?["text"] as? String == "Plan")
         #expect(shapes.first?["rect"] as? [Double] == [100, 50, 240, 120])
         #expect(shapes.first?["id"] == nil)
 
@@ -1175,7 +1142,7 @@ struct WireframeCanvasTests {
         try await page.draw("setTool('arrow')")
         #expect(try await page.shapes().map(\.type) == ["list"])
         let kept = try await page.run("window.tildeDraw.shapesOf(['\(taken[0].id)'])") as? String
-        #expect(kept?.contains("\"label\":\"Plan\"") == true)
+        #expect(kept?.contains("\"text\":\"Plan\"") == true)
     }
 
     // MARK: - Draw mode on the same page
@@ -1208,13 +1175,13 @@ struct WireframeCanvasTests {
         #expect(try await page.rawShapes().first?["type"]?.stringValue == "ellipse")
     }
 
-    /// The chip goes just above the component, right-aligned with it and flush with the tag.
+    /// The chip goes just above the component, right-aligned with its right edge.
     @Test func theChipIsAboveTheComponent() async throws {
-        try await restore("[{type: 'card', rect: [200, 150, 240, 120], label: 'Plan'}]")
+        try await restore("[{type: 'card', rect: [200, 150, 240, 120]}]")
         try await page.hover(inside)
         let width = try await chipWidth()
-        // The chip is 22 high and 4 above the component; the tag "Plan" is 38 wide.
-        #expect(try await chipBox() == [max(440 - width, 244), 124, width])
+        // The chip is 22 high and 4 above the component.
+        #expect(try await chipBox() == [440 - width, 124, width])
 
         try await page.hover(CGPoint(x: 430, y: 147))
         #expect(try await page.shows("#tilde-chip"))
@@ -1222,39 +1189,31 @@ struct WireframeCanvasTests {
         #expect(try await page.shows("#tilde-chip"))
     }
 
-    /// At the top of the screen the chip goes just below the component, still right-aligned
-    /// and never over the tag: with no label, the tag says "Add label".
+    /// At the top of the screen the chip goes just below the component, still right-aligned.
     @Test func atTheTopTheChipIsBelowTheComponent() async throws {
-        try await restore("[{type: 'card', rect: [300, 10, 200, 60], label: 'Plan'}, {type: 'card', rect: [700, 10, 200, 60]}]")
+        try await restore("[{type: 'card', rect: [300, 10, 200, 60]}]")
         try await page.hover(CGPoint(x: 400, y: 40))
-        var width = try await chipWidth()
-        #expect(try await chipBox() == [max(500 - width, 344), 74, width])
+        let width = try await chipWidth()
+        #expect(try await chipBox() == [500 - width, 74, width])
 
-        try await page.hover(CGPoint(x: 800, y: 40))
-        width = try await chipWidth()
-        // "Add label" makes the tag 73 wide.
-        #expect(try await chipBox() == [max(900 - width, 779), 74, width])
-        try await page.hover(CGPoint(x: 890, y: 73))
+        try await page.hover(CGPoint(x: 490, y: 73))
         #expect(try await page.shows("#tilde-chip"))
     }
 
-    /// The chip stays on the screen at its left and right edges, never covers the label tag, and
-    /// drops below when clamping left at the right edge would cover the tag.
+    /// The chip stays on the screen at its left and right edges, right-aligned with the component.
     @Test func theChipStaysOnTheScreen() async throws {
         try await restore("[{type: 'card', rect: [-60, 100, 200, 80]}, {type: 'table', rect: [1100, 300, 90, 80]}, {type: 'button', rect: [600, 500, 20, 40]}]")
         try await page.hover(CGPoint(x: 50, y: 140))
         var width = try await chipWidth()
-        #expect(try await chipBox() == [max(140 - width, -60 + 73 + 6, 0), 74, width])
+        #expect(try await chipBox() == [max(140 - width, 0), 74, width])
 
         try await page.hover(CGPoint(x: 1150, y: 340))
         width = try await chipWidth()
-        let right = try await chipBox()
-        // Near the right edge where clamping left would cover "Add label", the chip drops below, right-aligned with the component.
-        #expect(right == [1190 - width, 384, width], "\(right), \(width)")
+        #expect(try await chipBox() == [1190 - width, 274, width])
 
         try await page.hover(CGPoint(x: 610, y: 520))
         width = try await chipWidth()
-        #expect(try await chipBox() == [679, 474, width])
+        #expect(try await chipBox() == [620 - width, 474, width])
         #expect(width > 20)
     }
 
