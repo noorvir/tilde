@@ -235,7 +235,11 @@ struct SessionArchiveTests {
         #expect(saved.notes.count == 1)
         #expect(saved.notes.first?.id == sharedID)
         #expect(saved.notes.first?.comment == "Keep this comment")
-        #expect(saved.notes.first?.target == editedNote.target)
+        if case .drawing(let shapes) = saved.notes.first?.target {
+            #expect(shapes == "{\"shapes\":[{\"type\":\"card\"}]}")
+        } else {
+            Issue.record("expected drawing target")
+        }
 
         let restored = SessionSaver.drafts(from: saved, archive: archive, into: session.id)
         #expect(restored.count == 1)
