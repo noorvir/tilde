@@ -17,8 +17,9 @@ final class PointerPassThrough {
     }
     /// Whether the window takes a press at a Quartz point.
     var takesPointer: (CGPoint) async -> Bool = { _ in true }
-    /// Optional synchronous fast path to avoid allocating a Task on every mouse move.
-    var takesPointerSync: ((CGPoint) -> Bool)?
+    /// Optional synchronous fast path to avoid allocating a Task on every mouse move; returning
+    /// `nil` falls back to the async `takesPointer` check.
+    var takesPointerSync: ((CGPoint) -> Bool?)?
     /// The pointer went through the window to the one behind. `isPress`: it pressed there.
     var onWentThrough: (_ isPress: Bool) -> Void = { _ in }
     /// The window takes the pointer again, at a Quartz point. The move that brought the pointer
@@ -76,8 +77,11 @@ final class PointerPassThrough {
 
     /// One answer at a time; of the places that come meanwhile, the newest is checked next.
     private func pointerMoved(to point: CGPoint) {
-        if let sync = takesPointerSync {
-            apply(takes: sync(point))
+        if let takes = takesPointerSync?(point) {
+            check?.cancel()
+            check = nil
+            nextPoint = nil
+            apply(takes: takes)
             return
         }
         guard check == nil else {

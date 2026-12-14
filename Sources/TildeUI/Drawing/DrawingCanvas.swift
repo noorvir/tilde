@@ -44,6 +44,9 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         self.frame = frame
         self.owner = owner
         super.init()
+        passThrough.takesPointerSync = { [weak self] point in
+            self?.takesPointerSync(at: point)
+        }
         passThrough.takesPointer = { [weak self] point in
             await self?.takesPointer(at: point) ?? false
         }
@@ -341,15 +344,24 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         }
     }
 
-    /// Whether a press at a Quartz point is for the canvas: never over one of Tilde's own
-    /// windows; else with a tool every press, and with none a press on a note's label or on what
-    /// the page takes a press on.
-    private func takesPointer(at point: CGPoint) async -> Bool {
+    /// Synchronous answer when no JS hit test is needed: lower Tilde windows always pass through,
+    /// and an active tool, note label, or open comment box always takes the pointer.
+    private func takesPointerSync(at point: CGPoint) -> Bool? {
         if owner?.isOverTildeWindow(point) == true {
             return false
         }
         if !hasNoTool || owner?.isOnLabel(point) == true || owner?.isCommentOpen() == true {
             return true
+        }
+        return nil
+    }
+
+    /// Whether a press at a Quartz point is for the canvas: never over one of Tilde's lower
+    /// windows; else with a tool every press, and with none a press on a note's label or on what
+    /// the page takes a press on.
+    private func takesPointer(at point: CGPoint) async -> Bool {
+        if let sync = takesPointerSync(at: point) {
+            return sync
         }
         guard let webView else {
             return false

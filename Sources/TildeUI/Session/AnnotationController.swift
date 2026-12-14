@@ -461,7 +461,9 @@ final class AnnotationController: ObservableObject {
         wireframe.onShownNote = { [weak self] in self?.tracker.onCanvas = $0 }
         let canvas = drawing.panel
         canvas.isOnLabel = { [weak self] point in self?.tracker.label(at: point) != nil }
-        canvas.isOverTildeWindow = { [weak self] point in self?.isOverPanel(point) == true }
+        // Only Tilde windows below the canvas (Settings, Setup, camera, toasts) need pass-through;
+        // .screenSaver panels (HUD, comment, preview, tour) already receive events above the canvas.
+        canvas.isOverTildeWindow = { [weak self] point in self?.picker.windows.isOverTildeWindow(point) == true }
         canvas.onEscape = { [weak self] in self?.escapePressed() }
         canvas.onEdited = { [weak self] in self?.updateEditedDrawing() }
         canvas.onCanvasChanged = { [weak self] in

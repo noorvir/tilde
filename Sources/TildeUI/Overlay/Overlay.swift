@@ -315,6 +315,9 @@ final class OverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard !controller.isDrawing else {
+            return
+        }
         dragState = .pending(start: screenPoint(event))
     }
 
