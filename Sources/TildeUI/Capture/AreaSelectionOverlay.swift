@@ -212,6 +212,21 @@ private final class AreaSelectionView: NSView {
         return displayed.rect.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
     }
 
+    private var actionBarPillFrame: CGRect {
+        actionBar.frame.insetBy(dx: Self.actionBarShadowInset, dy: Self.actionBarShadowInset)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else {
+            return nil
+        }
+        if !actionBar.isHidden, actionBarPillFrame.contains(local) {
+            return super.hitTest(point)
+        }
+        return self
+    }
+
     private func syncActionBar() {
         guard controller.state.canConfirm,
               let selection = controller.state.selection,
@@ -232,7 +247,7 @@ private final class AreaSelectionView: NSView {
         let pillY: CGFloat
         if localRect.maxY + gap + pillHeight <= bounds.height - margin {
             pillY = localRect.maxY + gap
-        } else if localRect.minY - gap - pillHeight >= margin + 32 {
+        } else if localRect.minY - gap - pillHeight >= margin {
             pillY = localRect.minY - gap - pillHeight
         } else {
             pillY = min(max(localRect.maxY - pillHeight - 16, margin), max(margin, bounds.height - pillHeight - margin))
@@ -266,7 +281,7 @@ private final class AreaSelectionView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let viewPoint = convert(event.locationInWindow, from: nil)
-        if !actionBar.isHidden, actionBar.frame.insetBy(dx: Self.actionBarShadowInset, dy: Self.actionBarShadowInset).contains(viewPoint) {
+        if !actionBar.isHidden, actionBarPillFrame.contains(viewPoint) {
             return
         }
         let point = screenPoint(event)
@@ -308,7 +323,7 @@ private final class AreaSelectionView: NSView {
         let viewPoint = CGPoint(x: point.x - display.frame.minX, y: point.y - display.frame.minY)
         if controller.isOverPanel(point) {
             desired = .arrow
-        } else if !actionBar.isHidden, actionBar.frame.insetBy(dx: Self.actionBarShadowInset, dy: Self.actionBarShadowInset).contains(viewPoint) {
+        } else if !actionBar.isHidden, actionBarPillFrame.contains(viewPoint) {
             desired = .arrow
         } else if let drag = controller.state.drag {
             switch drag {
@@ -456,9 +471,10 @@ private final class AreaSelectionView: NSView {
         let size = text.size()
         let boxWidth = ceil(size.width) + 16
         let boxHeight = ceil(size.height) + 8
+        let actionBarIsAbove = !actionBar.isHidden && actionBarPillFrame.midY < rect.minY
         var x = rect.midX - boxWidth / 2
         var y = rect.minY - boxHeight - 8
-        if y < 8 {
+        if y < 8 || actionBarIsAbove {
             x = rect.minX + 8
             y = rect.minY + 8
         }
