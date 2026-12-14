@@ -5,8 +5,8 @@
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import { isSelectMode, moveCursor } from "../cursor.js";
 import { api, taken, live, isTextField, post } from "../scene.js";
-import { selection, setKindIcons, deleteComponent, selectGroup, showHandles, hideHandles, kindKeys } from "./chip.js";
-import { kindNames, wireframeElements, frameOf, changedKind, rebuild } from "./components.js";
+import { selection, setKindIcons, deleteComponent, selectGroup, showHandles, hideHandles } from "./chip.js";
+import { kindNames, kindKeys, wireframeElements, frameOf, changedKind, rebuild } from "./components.js";
 import { clearHistory, record, undoWireframe, redoWireframe } from "./history.js";
 import { commented, closeComment } from "./comment.js";
 import { labelled, endLabel } from "./labels.js";

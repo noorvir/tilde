@@ -12,7 +12,7 @@
 import { editing } from "../draw-mode.js";
 import { commentBox } from "./comment.js";
 import { live, changeElements } from "../scene.js";
-import { rowsOf, allBorders, kindNames, frameOf, clamp } from "./components.js";
+import { rowsOf, allBorders, kindNames, kindOrder, kindKeys, frameOf, clamp } from "./components.js";
 import { descendantsOf } from "./groups.js";
 import { record } from "./history.js";
 import { labelled } from "./labels.js";
@@ -93,9 +93,6 @@ let kindIcons = {};
 export function setKindIcons(icons) {
   kindIcons = icons;
 }
-
-const kindOrder = ["section", "card", "ellipse", "button", "table", "list", "dropdown"];
-export const kindKeys = { section: "S", card: "C", ellipse: "O", button: "B", table: "G", list: "L", dropdown: "D" };
 
 const chipButton = "display:flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 2px;border-radius:5px;cursor:pointer";
 

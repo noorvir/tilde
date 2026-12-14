@@ -9,6 +9,8 @@ import { api, taken, live } from "../scene.js";
 export const kindNames = {
   section: "Section", card: "Card", ellipse: "Circle", button: "Button", table: "Table", list: "List", dropdown: "Dropdown", rectangle: "Rectangle",
 };
+export const kindOrder = ["section", "card", "ellipse", "button", "table", "list", "dropdown"];
+export const kindKeys = { section: "S", card: "C", ellipse: "O", button: "B", table: "G", list: "L", dropdown: "D" };
 
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
