@@ -87,25 +87,23 @@ extension AnnotationController {
     /// On an inactive HUD, flips inactive state synchronously so the button under the press acts
     /// as on an active HUD, and defers focus changes until release.
     func hudPressed() {
-        wasInactiveAtHUDPress = isInactive
-        if isInactive {
+        let wasInactive = isInactive
+        if wasInactive {
             dispatch(.activate, with: [.comeForward: {}])
         }
-        countAtHUDPress = dispatchCount
+        activeHUDPress = HUDPress(dispatchCount: dispatchCount, wasInactive: wasInactive)
     }
 
     /// The press ended. After any button action on the HUD runs on release, restores active
     /// keyboard focus to Tilde (so clicking another app later reliably resigns key/active and
     /// turns the HUD inactive), or resumes an inactive session on empty HUD background.
     func hudReleased() {
-        guard let count = countAtHUDPress else {
+        guard let press = activeHUDPress else {
             return
         }
-        let wasInactive = wasInactiveAtHUDPress
-        countAtHUDPress = nil
-        wasInactiveAtHUDPress = false
+        activeHUDPress = nil
         DispatchQueue.main.async { [self] in
-            if wasInactive, dispatchCount == count, flow.session?.resumesOnStart == true {
+            if press.wasInactive, dispatchCount == press.dispatchCount, flow.session?.resumesOnStart == true {
                 dispatch(.startShortcut)
                 return
             }
@@ -119,7 +117,7 @@ extension AnnotationController {
             guard holdsKeyboard, isOpen, !isInactive else {
                 return
             }
-            let needsFocus = dispatchCount == count || NSApp?.isActive != true || NSApp?.keyWindow == nil
+            let needsFocus = dispatchCount == press.dispatchCount || NSApp?.isActive != true || NSApp?.keyWindow == nil
             guard needsFocus else {
                 return
             }

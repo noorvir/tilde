@@ -6,17 +6,38 @@ import TildeCore
 /// captures, and restores saved wireframe notes back onto the canvas for editing.
 @MainActor
 final class WireframeMode {
-    /// The window that the session is limited to.
-    var scope: () -> ElementPicker.WindowInfo? = { nil }
-    /// The note whose components are currently restored on the canvas; saving updates it in place.
-    var shownNote: Draft.ID? {
-        didSet {
-            onShownNote(shownNote)
+    /// State of a saved drawing note restored onto the canvas for in-place editing.
+    enum EditingNote: Equatable {
+        case none
+        case loading(Draft.ID)
+        case loaded(Draft.ID)
+
+        var id: Draft.ID? {
+            switch self {
+            case .none: nil
+            case .loading(let id), .loaded(let id): id
+            }
+        }
+
+        var isLoaded: Bool {
+            if case .loaded = self { return true }
+            return false
         }
     }
+
+    /// The window that the session is limited to.
+    var scope: () -> ElementPicker.WindowInfo? = { nil }
+    /// The saved drawing note currently restored onto the canvas, and whether its shapes have loaded.
+    var editingNote: EditingNote = .none {
+        didSet {
+            if editingNote.id != oldValue.id {
+                onShownNote(editingNote.id)
+            }
+        }
+    }
+    /// The note whose components are currently restored on the canvas; saving updates it in place.
+    var shownNote: Draft.ID? { editingNote.id }
     var onShownNote: (Draft.ID?) -> Void = { _ in }
-    /// True once the restored `shownNote` shapes have been reported live by the canvas.
-    var hasLoadedShownNote = false
     /// The pictures of an area of the screen as it is with the canvas on it, and as it is under it.
     var pictures: (CGRect) async -> Captures
 
@@ -63,11 +84,17 @@ final class WireframeMode {
         canvas.underKeeps = { [weak browser] in Set(browser?.windowNumber.map { [CGWindowID($0)] } ?? []) }
     }
 
+    /// Marks a restored drawing note as loaded once the canvas reports its shapes live.
+    func markEditingNoteLoaded() {
+        if case .loading(let id) = editingNote {
+            editingNote = .loaded(id)
+        }
+    }
+
     /// Clears window tracking, snap lookup, and restored-note identity when Draw ends.
     func reset() {
         resetWindow()
-        shownNote = nil
-        hasLoadedShownNote = false
+        editingNote = .none
         canvas.cancelPendingRestore()
         canvas.resetWireframe()
     }
@@ -321,8 +348,7 @@ final class WireframeMode {
     /// Restores a saved wireframe note's shapes onto the canvas so editing replaces that note.
     func show(_ saved: Saved, of draft: Draft, originOverride: CGPoint? = nil) {
         resetWindow()
-        hasLoadedShownNote = false
-        shownNote = draft.id
+        editingNote = .loading(draft.id)
         var window: ElementPicker.WindowInfo?
         if originOverride == nil, saved.isOnWindow {
             window = draft.sourceWindow.flatMap { picker.currentWindow(number: $0) }

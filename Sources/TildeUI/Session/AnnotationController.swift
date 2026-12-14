@@ -34,10 +34,12 @@ final class AnnotationController: ObservableObject {
     private(set) var flowGeneration = 0
     private(set) var isDispatching = false
     private var pendingDispatches: [(SessionFlow.Event, [SessionFlow.Effect: () -> Void])] = []
-    /// The count after a press on the HUD, until the press ends.
-    var countAtHUDPress: Int?
-    /// Whether the session was inactive when the current HUD press began.
-    var wasInactiveAtHUDPress = false
+    /// Snapshot of a HUD press while the pointer is down, cleared on release.
+    struct HUDPress {
+        let dispatchCount: Int
+        let wasInactive: Bool
+    }
+    var activeHUDPress: HUDPress?
     /// A clip starts, records or is being saved: the camera bubble's bar is not on screen.
     private var isClipBusy: Bool {
         switch recording {
@@ -226,42 +228,8 @@ final class AnnotationController: ObservableObject {
     var sender = ReportSender()
     /// Comments typed into the preview or the browser's notes panel, until typing pauses.
     let typedComments = TypedComments()
-    /// A change to Draw's shapes saves them once changes pause.
-    let drawSaveTime = Countdown()
-    /// Draw's shapes with no comment yet, as the saved record has them.
-    var liveDrawGroup: SessionRecord.Note?
-    /// Changes when the live group is taken, so a read of the shapes that was under way then
-    /// does not bring it back.
-    var liveDrawToken = UUID()
-    /// Keeps Draw's shapes as a note after Draw ends; Send and Esc wait for it.
-    var keepingDraw: Task<Void, Never>? {
-        didSet {
-            if (keepingDraw != nil) != (oldValue != nil) {
-                objectWillChange.send()
-            }
-        }
-    }
-    /// Identifies the latest `keepingDraw` task so an older save never hides the canvas early.
-    var keepingDrawToken = UUID()
-    /// Increments on Clear All and Restore so an in-flight drawing capture never appends stale notes.
-    var draftsEpoch = 0
-    /// Recovery backup of the outgoing Draw group while `keepingDraw` finishes capturing its images.
-    var pendingDrawBackup: SessionRecord.Note?
-    /// Recovery backup of the outgoing Draw group while `movingDraw` finishes capturing on display switch.
-    var movingDrawBackup: SessionRecord.Note?
-    var editWireframeTask: Task<Void, Never>?
-    /// A saved drawing note waiting to restore once an active clip finishes switching to Draw.
-    var pendingEditDraft: Draft.ID?
-    /// Draw's canvas is on its way to the pointer's screen; Send and Quit wait for it.
-    var movingDraw: Task<Void, Never>? {
-        didSet {
-            if (movingDraw != nil) != (oldValue != nil) {
-                objectWillChange.send()
-            }
-        }
-    }
-    /// Identifies the latest `movingDraw` task so Clear All / Restore cannot be clobbered.
-    var movingDrawToken = UUID()
+    /// Explicit async lifecycle for Draw saves, screen moves, crash recovery, and edit handoff.
+    let drawLifecycle = DrawLifecycle()
     /// Draw's shapes that ↩ has not finished, as the canvas counted them at the last Esc.
     var countedShapes = 0
     /// The note that the delete question asks about.
@@ -481,6 +449,7 @@ final class AnnotationController: ObservableObject {
             self?.handleConfirmationKey(keyCode, modifiers: modifiers, in: window) == true
         }
 
+        drawLifecycle.onBusyChanged = { [weak self] in self?.objectWillChange.send() }
         drawing.scope = { [weak self] in self?.scope.window }
         wireframe.scope = { [weak self] in self?.scope.window }
         wireframe.onShownNote = { [weak self] in self?.tracker.onCanvas = $0 }
@@ -498,8 +467,8 @@ final class AnnotationController: ObservableObject {
             guard let self else {
                 return
             }
-            if hasWireframes, wireframe.shownNote != nil {
-                wireframe.hasLoadedShownNote = true
+            if hasWireframes, !drawing.panel.hasPendingRestore {
+                wireframe.markEditingNoteLoaded()
             }
             if !hasWireframes, wireframe.trackedWindow != nil, wireframe.shownNote == nil {
                 wireframe.resetWindow()
@@ -509,8 +478,8 @@ final class AnnotationController: ObservableObject {
             guard let self else {
                 return
             }
-            if wireframe.shownNote != nil, drawing.panel.hasGroup || drawing.panel.hasWireframes {
-                wireframe.hasLoadedShownNote = true
+            if (drawing.panel.hasGroup || drawing.panel.hasWireframes), !drawing.panel.hasPendingRestore {
+                wireframe.markEditingNoteLoaded()
             }
             objectWillChange.send()
         }
@@ -533,8 +502,7 @@ final class AnnotationController: ObservableObject {
 
     /// What the flow's rules read of the notes and the comment being written, as they are now.
     var facts: SessionFlow.Facts {
-        let pendingDraws = (keepingDraw != nil ? 1 : 0) + (movingDraw != nil ? 1 : 0)
-        var facts = SessionFlow.Facts(notes: drafts.count + pendingDraws)
+        var facts = SessionFlow.Facts(notes: drafts.count + drawLifecycle.pendingNoteCount)
         facts.commentHasText = commentBox.hasText
         facts.commentIsOnDrawing = commentBox.pending?.drawingIDs.isEmpty == false || commentBox.wireframeComponent != nil
         facts.toolIsDown = isToolDown
@@ -626,9 +594,9 @@ final class AnnotationController: ObservableObject {
         }
         if !isDrawing {
             if case .finishing(_, then: .switchTo(.draw)) = recording {
-                // Keep `pendingEditDraft` until the clip finishes switching to Draw.
-            } else {
-                pendingEditDraft = nil
+                // Keep any queued edit until the clip finishes switching to Draw.
+            } else if case .awaitingCanvas = drawLifecycle.pendingEdit {
+                drawLifecycle.cancelPendingEdit()
             }
         }
         syncChromeState()
@@ -658,117 +626,9 @@ final class AnnotationController: ObservableObject {
         case .redoShape:
             drawing.panel.redoCanvas()
         case .openShapeComment:
-            let sessionID = session?.id
-            let epoch = draftsEpoch
-            let previousDraw = keepingDraw
-            let token = UUID()
-            keepingDrawToken = token
-            keepingDraw = Task {
-                await previousDraw?.value
-                if session?.id == sessionID, draftsEpoch == epoch, keepingDrawToken == token, isDrawing {
-                    await addDrawingNote()
-                }
-                if keepingDrawToken == token {
-                    keepingDraw = nil
-                }
-            }
+            openShapeComment()
         case .keepDrawing:
-            drawing.panel.endEditing()
-            drawing.panel.stopDrawing()
-            hover = nil
-            if !commentBox.isOpen {
-                // Shapes and wireframe components with no comment yet stay as a note.
-                let hasShapes = drawing.panel.hasGroup || drawing.panel.hasWireframes
-                let replaces = wireframe.shownNote
-                let hadLoadedReplaces = wireframe.hasLoadedShownNote && !drawing.panel.hasPendingRestore
-                let targetWindow = wireframe.trackedWindow
-                wireframe.shownNote = nil
-                wireframe.hasLoadedShownNote = false
-                drawing.panel.cancelPendingRestore()
-                wireframe.resetWindow()
-                // Clear live Draw recovery state synchronously so a fast re-entry into Draw
-                // cannot have its own recovery state wiped by this outgoing task, while keeping
-                // the outgoing backup until the capture finishes so Quit never loses it.
-                drawSaveTime.cancel()
-                let outgoingBackup = liveDrawGroup
-                liveDrawGroup = nil
-                liveDrawToken = UUID()
-                // If Done ran while a restored edit was still loading/in-flight on WKWebView,
-                // discard any shapes that land on the canvas without touching the saved note.
-                if !hasShapes, replaces != nil, !hadLoadedReplaces {
-                    drawing.panel.discardNewShapes()
-                }
-                // For a loaded edit with an active canvas, always flush `takeNewShapes` (which
-                // commits any open Draw text editor) before concluding the canvas is empty.
-                let shouldCheckEmptyLoadedEdit = !hasShapes && replaces != nil && hadLoadedReplaces
-                if shouldCheckEmptyLoadedEdit, !drawing.panel.hasActiveCanvas, let replaces,
-                   drafts.contains(where: { $0.id == replaces })
-                {
-                    removeDraft(replaces)
-                }
-                let shouldTake = hasShapes || (shouldCheckEmptyLoadedEdit && drawing.panel.hasActiveCanvas)
-                if shouldTake || keepingDraw != nil {
-                    if let outgoingBackup {
-                        pendingDrawBackup = outgoingBackup
-                    }
-                    let sessionID = session?.id
-                    let epoch = draftsEpoch
-                    var takenStream: AsyncStream<DrawingPanel.Drawing?>?
-                    if shouldTake {
-                        let (stream, continuation) = AsyncStream.makeStream(of: DrawingPanel.Drawing?.self)
-                        takenStream = stream
-                        // Synchronously take and hold the ending Draw session's shapes so a fast
-                        // re-entry into Draw cannot lose its own new shapes to this task.
-                        drawing.panel.takeNewShapes { drawn in
-                            continuation.yield(drawn)
-                            continuation.finish()
-                        }
-                    }
-                    let previousDraw = keepingDraw
-                    let token = UUID()
-                    keepingDrawToken = token
-                    keepingDraw = Task {
-                        await previousDraw?.value
-                        if let takenStream {
-                            var iterator = takenStream.makeAsyncIterator()
-                            if let taken = await iterator.next() ?? nil, !taken.ids.isEmpty {
-                                if session?.id == sessionID, draftsEpoch == epoch {
-                                    if keepingDrawToken == token {
-                                        pendingDrawBackup = recoveryBackup(for: taken, id: outgoingBackup?.id ?? replaces ?? UUID())
-                                    }
-                                    await keepDrawingDraft(
-                                        of: taken, replacing: replaces, on: targetWindow, expectedEpoch: epoch
-                                    ) { [self] in
-                                        if keepingDrawToken == token {
-                                            pendingDrawBackup = nil
-                                        }
-                                    }
-                                } else {
-                                    drawing.panel.remove(taken.ids)
-                                }
-                            } else if let replaces, hadLoadedReplaces, session?.id == sessionID, draftsEpoch == epoch,
-                                      drafts.contains(where: { $0.id == replaces })
-                            {
-                                removeDraft(replaces)
-                            }
-                        }
-                        if keepingDrawToken == token {
-                            pendingDrawBackup = nil
-                            keepingDraw = nil
-                            if !isDrawing {
-                                wireframe.reset()
-                                drawing.panel.hide()
-                            }
-                        }
-                    }
-                } else {
-                    pendingDrawBackup = nil
-                    wireframe.reset()
-                    drawing.panel.hide()
-                }
-            }
-            // The canvas has had the keyboard: Esc and ⌘↩ belong to the overlay again.
-            makeOverlayKey()
+            keepDrawingOnExit()
         case .keepKeyboard:
             // The next Esc must reach Tilde; a click in another app gives that app the keyboard.
             // A comment that is open, as after Done in Wireframe, keeps the keyboard.
@@ -791,24 +651,7 @@ final class AnnotationController: ObservableObject {
         case .endSession: end()
         case .cancelSession: cancelSession()
         case .clearDrafts:
-            draftsEpoch += 1
-            drawSaveTime.cancel()
-            liveDrawGroup = nil
-            liveDrawToken = UUID()
-            keepingDrawToken = UUID()
-            keepingDraw = nil
-            movingDrawToken = UUID()
-            movingDraw = nil
-            pendingDrawBackup = nil
-            movingDrawBackup = nil
-            pendingEditDraft = nil
-            let hadShownNote = wireframe.shownNote != nil
-            wireframe.shownNote = nil
-            wireframe.hasLoadedShownNote = false
-            drawing.panel.cancelPendingRestore()
-            if hadShownNote {
-                drawing.panel.discardNewShapes()
-            }
+            resetDrawLifecycle(incrementingEpoch: true, discardCanvasIfEditing: true)
             drafts.forEach(ClipRecorder.deleteVideo)
             drafts = []
         case .deleteAskedNote:
@@ -915,14 +758,14 @@ final class AnnotationController: ObservableObject {
 
     /// A draft save, drawing capture, or image write waits for completion.
     var hasWaitingDraftSave: Bool {
-        drawSaveTime.isPending || keepingDraw != nil || movingDraw != nil || saver.hasPendingImageSave
+        drawLifecycle.hasPendingWork || saver.hasPendingImageSave
     }
 
     /// Before Tilde quits: flushes pending draft reads and awaits in-flight drawing and image saves.
     func saveWaitingDrafts(_ done: @escaping @MainActor () -> Void) {
-        let hadDraftTimer = drawSaveTime.isPending
-        let pendingDraws = [keepingDraw, movingDraw].compactMap { $0 }
-        drawSaveTime.runNow()
+        let hadDraftTimer = drawLifecycle.hasPendingAutosave
+        let pendingDraws = drawLifecycle.activeTasks
+        drawLifecycle.flushAutosaveNow()
         Task {
             await Self.waitUpTo(.seconds(2), for: pendingDraws)
             if hadDraftTimer {
@@ -985,23 +828,6 @@ final class AnnotationController: ObservableObject {
         }
         dispatch(.shapeFinished)
         return true
-    }
-
-    /// Opens the compact source dropdown for an onboarding tour without overwriting the user's
-    /// saved `ChoosesInPicker` preference.
-    func openSourceDropdownWithoutChangingPreference() {
-        guard isSourcePickerOpen, accepts(.escape) else {
-            return
-        }
-        let savedFlowPreference = flow.choosesInPicker
-        let savedDefaultsValue = defaults.object(forKey: "ChoosesInPicker")
-        dispatch(.escape)
-        flow.choosesInPicker = savedFlowPreference
-        if let savedDefaultsValue {
-            defaults.set(savedDefaultsValue, forKey: "ChoosesInPicker")
-        } else {
-            defaults.removeObject(forKey: "ChoosesInPicker")
-        }
     }
 
 }

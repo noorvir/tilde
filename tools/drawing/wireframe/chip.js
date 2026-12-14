@@ -9,7 +9,7 @@
 // children that move with one. A parent is deleted with them. Only components not sent yet can
 // change; each change can be undone.
 
-import { editing } from "../draw-mode.js";
+import { drawState } from "../draw-state.js";
 import { api, live, changeElements } from "../scene.js";
 import { rowsOf, allBorders, kindNames, kindOrder, kindKeys, frameOf, clamp } from "./components.js";
 import { descendantsOf } from "./groups.js";
@@ -288,12 +288,12 @@ function drawOutlines(selected, hovered, isActive) {
 export function showHandles() {
   const active = isWireframeEditing();
   const selected = selection.selected ? frameOf(selection.selected) : null;
-  const isSelectionShown = Boolean(selected && active && !labelled && !editing);
+  const isSelectionShown = Boolean(selected && active && !labelled && !drawState.editing);
   selectionOutline.style.display = "none";
   const group = selection.hovered ?? selection.selected;
   const frame = group ? frameOf(group) : null;
-  const isShown = Boolean(frame && active && !labelled && !editing);
-  drawOutlines(isSelectionShown ? selectedFrames() : [], isShown ? frame : null, active && !labelled && !editing);
+  const isShown = Boolean(frame && active && !labelled && !drawState.editing);
+  drawOutlines(isSelectionShown ? selectedFrames() : [], isShown ? frame : null, active && !labelled && !drawState.editing);
   // A free text has no size of its own to change, and moves by a drag on it.
   const isFreeText = frame?.customData.tildeWireframe === "text";
   chip.style.display = isShown ? "flex" : "none";

@@ -88,29 +88,18 @@ final class HUDOnboarding {
 
     func did(_ action: Action) {
         if action == .screenAreaPicked {
-            tourChoseSource = true
-            tourCleanup = .none
+            machine.markSourceChosen()
         }
         model.send(.did(action.rawValue))
     }
 
     func didChooseSource() {
-        tourChoseSource = true
-        tourCleanup = .none
+        machine.markSourceChosen()
     }
 
-    private enum TourCleanup {
-        case none
-        case restoreMode(wasAnnotating: Bool, wasDrawing: Bool)
-        case closePicker
-    }
-
-    /// Explicit state machine governing tour presentation, mode sync, and end timer.
+    /// Explicit state machine governing tour presentation, mode sync, source cleanup, and end timer.
     private(set) var machine = HUDTourMachine()
     private var isReconciling = false
-    private var tourCleanup = TourCleanup.none
-    /// True once the user explicitly picked a recording source or screen area during the tour.
-    private var tourChoseSource = false
 
     let model: Onboarding
     let anchors = OnboardingAnchors()
@@ -235,7 +224,8 @@ final class HUDOnboarding {
             hasQuestion: hasQuestion,
             hasRoomForOnboarding: controller.hasRoomForOnboarding,
             canSwitchMode: canSwitchMode,
-            isPickingSource: controller.isPickingOnScreen || controller.isSourcePickerOpen
+            isPickingSource: controller.isPickingOnScreen || controller.isSourcePickerOpen,
+            isPickingArea: controller.isPickingArea
         )
     }
 
@@ -255,62 +245,38 @@ final class HUDOnboarding {
             if effects.isEmpty {
                 break
             }
-            var stateChanged = false
-            let openedSourceForTour = effects.contains(.dispatchSession(.pickSource))
-            if openedSourceForTour {
-                tourChoseSource = false
-                if effects.contains(.dispatchSession(.toggleRecordingMode)) {
-                    let wasDrawing = controller?.isDrawing == true
-                    let wasAnnotating = controller.map { !$0.isRecordMode && !$0.isDrawing && $0.pauses.isEmpty } ?? false
-                    tourCleanup = .restoreMode(wasAnnotating: wasAnnotating, wasDrawing: wasDrawing)
-                } else {
-                    tourCleanup = .closePicker
-                }
-            }
-            for effect in effects {
-                switch effect {
-                case .sendOnboarding(let event):
-                    let shouldRestoreAfterEscape = event == .skip
-                        && !tourChoseSource
-                        && controller.map { $0.isRecordMode && !$0.isPickingArea } == true
-                    if event == .interrupt || (event == .skip && !shouldRestoreAfterEscape) {
-                        tourCleanup = .none
-                    }
-                    Self.log.notice("tour effect onboarding \(String(describing: event), privacy: .public)")
-                    model.send(event)
-                    if shouldRestoreAfterEscape, model.flow.phase == .idle {
-                        finishTourCleanup()
-                    }
-                    stateChanged = true
-                case .dispatchSession(let event):
-                    if let controller, controller.accepts(event) {
-                        controller.dispatch(event)
-                        stateChanged = true
-                    } else if Self.isModeSwitch(event) {
-                        machine.clearRequestedMode()
-                    }
-                case .startEndTimer:
-                    startEndTimer()
-                case .cancelEndTimer:
-                    endTimer.cancel()
-                }
-            }
-            // The screen-area tour always opens the compact source dropdown rather than the full
-            // window picker, without mutating the user's `ChoosesInPicker` preference.
-            if openedSourceForTour,
-               model.flow.step?.step.anchor == Anchor.screenArea.rawValue,
-               let controller, controller.isSourcePickerOpen, controller.accepts(.escape)
-            {
-                controller.openSourceDropdownWithoutChangingPreference()
-                stateChanged = true
-            }
-            if !stateChanged {
+            if !run(effects) {
                 break
             }
         }
         if let hud = tourHUD {
             placeTour(beside: hud)
         }
+    }
+
+    @discardableResult
+    private func run(_ effects: [HUDTourMachine.Effect]) -> Bool {
+        var stateChanged = false
+        for effect in effects {
+            switch effect {
+            case .sendOnboarding(let event):
+                Self.log.notice("tour effect onboarding \(String(describing: event), privacy: .public)")
+                model.send(event)
+                stateChanged = true
+            case .dispatchSession(let event):
+                if let controller, controller.accepts(event) {
+                    controller.dispatch(event)
+                    stateChanged = true
+                } else if Self.isModeSwitch(event) {
+                    machine.clearRequestedMode()
+                }
+            case .startEndTimer:
+                startEndTimer()
+            case .cancelEndTimer:
+                endTimer.cancel()
+            }
+        }
+        return stateChanged
     }
 
     private static func isModeSwitch(_ event: SessionFlow.Event) -> Bool {
@@ -323,40 +289,14 @@ final class HUDOnboarding {
     func skipTour() {
         model.send(.skip)
         if model.flow.phase == .idle {
-            finishTourCleanup()
+            run(machine.takeCleanupEffects(in: snapshot()))
         }
     }
 
     func advanceTour() {
         model.send(.next)
         if model.flow.phase == .idle {
-            finishTourCleanup()
-        }
-    }
-
-    private func finishTourCleanup() {
-        let cleanup = tourCleanup
-        tourCleanup = .none
-        guard let controller,
-              controller.isPickingOnScreen || controller.isSourcePickerOpen || (controller.isRecordMode && !controller.isPickingArea)
-        else {
-            return
-        }
-        switch cleanup {
-        case .none:
-            break
-        case .restoreMode(let wasAnnotating, let wasDrawing):
-            if wasDrawing, controller.accepts(.startDrawing) {
-                controller.dispatch(.startDrawing)
-            } else if wasAnnotating, controller.accepts(.toggleAnnotating) {
-                controller.dispatch(.toggleAnnotating)
-            } else if controller.accepts(.toggleRecordingMode) {
-                controller.dispatch(.toggleRecordingMode)
-            }
-        case .closePicker:
-            if controller.isPickingOnScreen || controller.isSourcePickerOpen, controller.accepts(.pickSource) {
-                controller.dispatch(.pickSource)
-            }
+            run(machine.takeCleanupEffects(in: snapshot()))
         }
     }
 
@@ -642,6 +582,14 @@ struct HUDTourMachine: Equatable {
         var hasRoomForOnboarding: Bool
         var canSwitchMode: Bool
         var isPickingSource: Bool = false
+        var isPickingArea: Bool = false
+    }
+
+    /// Restoration work owed when the tour opened Record's source dropdown on the user's behalf.
+    enum SourceCleanup: Equatable {
+        case none
+        case closePicker
+        case restoreMode(Mode)
     }
 
     enum Effect: Equatable {
@@ -653,6 +601,7 @@ struct HUDTourMachine: Equatable {
 
     private(set) var phase: Phase = .idle
     private(set) var preparedStep: Int?
+    private(set) var sourceCleanup: SourceCleanup = .none
     private var lastSnapshot: Snapshot?
     /// Mode transition requested by the tour itself, so it is not misread as a user action.
     private var requestedMode: Mode?
@@ -660,6 +609,35 @@ struct HUDTourMachine: Equatable {
     /// Clears a pending mode request if the session declined the dispatch.
     mutating func clearRequestedMode() {
         requestedMode = nil
+        sourceCleanup = .none
+    }
+
+    /// Clears pending source-dropdown cleanup once the user chooses a source or screen area.
+    mutating func markSourceChosen() {
+        sourceCleanup = .none
+    }
+
+    /// Consumes `sourceCleanup` and returns any session events needed to restore the prior mode or close the dropdown.
+    mutating func takeCleanupEffects(in snapshot: Snapshot) -> [Effect] {
+        let cleanup = sourceCleanup
+        sourceCleanup = .none
+        guard snapshot.isPickingSource || (snapshot.mode == .record && !snapshot.isPickingArea) else {
+            return []
+        }
+        switch cleanup {
+        case .none:
+            return []
+        case .restoreMode(.draw):
+            return [.dispatchSession(.startDrawing)]
+        case .restoreMode(.annotate):
+            return [.dispatchSession(.toggleAnnotating)]
+        case .restoreMode(.noMode):
+            return [.dispatchSession(.toggleRecordingMode)]
+        case .restoreMode(.record):
+            return []
+        case .closePicker:
+            return snapshot.isPickingSource ? [.dispatchSession(.pickSource)] : []
+        }
     }
 
     static func isHiddenForPause(step: TourStep, snapshot: Snapshot) -> Bool {
@@ -705,6 +683,7 @@ struct HUDTourMachine: Equatable {
             phase = .idle
             preparedStep = nil
             requestedMode = nil
+            sourceCleanup = .none
             lastSnapshot = snapshot
             effects.append(.sendOnboarding(.interrupt))
             return effects
@@ -717,6 +696,7 @@ struct HUDTourMachine: Equatable {
             phase = .idle
             preparedStep = nil
             requestedMode = nil
+            sourceCleanup = .none
             lastSnapshot = snapshot
             return effects
         }
@@ -749,6 +729,11 @@ struct HUDTourMachine: Equatable {
                previous.isPickingSource, !snapshot.isPickingSource
             {
                 effects.append(.sendOnboarding(.skip))
+                if !snapshot.isPickingArea {
+                    effects.append(contentsOf: takeCleanupEffects(in: snapshot))
+                } else {
+                    sourceCleanup = .none
+                }
             }
             if !effects.isEmpty {
                 phase = Self.presentation(flow: flow, snapshot: snapshot)
@@ -785,11 +770,15 @@ struct HUDTourMachine: Equatable {
                     effects.append(.dispatchSession(.toggleRecordingMode))
                 case .screenArea:
                     if snapshot.mode != .record {
+                        sourceCleanup = .restoreMode(snapshot.mode)
                         requestedMode = .record
                         effects.append(.dispatchSession(.toggleRecordingMode))
-                        effects.append(.dispatchSession(.pickSource))
+                        effects.append(.dispatchSession(.openSourceDropdown))
                     } else if !snapshot.isPickingSource {
-                        effects.append(.dispatchSession(.pickSource))
+                        sourceCleanup = .closePicker
+                        effects.append(.dispatchSession(.openSourceDropdown))
+                    } else {
+                        effects.append(.dispatchSession(.openSourceDropdown))
                     }
                 case .draw where snapshot.mode != .draw:
                     requestedMode = .draw

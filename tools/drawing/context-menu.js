@@ -2,7 +2,10 @@
 // Group and Ungroup, then the Excalidraw actions that Tilde keeps. Excalidraw's own menu opens hidden; an item here clicks
 // its item there, so each action runs as Excalidraw runs it.
 
-import { clearPointerPress, deleteDrawElement, deleteSelected, drawHitAt, hasGroup, openDrawCommentById } from "./draw-mode.js";
+import { openDrawCommentById } from "./draw-chip.js";
+import { drawHitAt } from "./draw-geometry.js";
+import { clearPointerPress, deleteDrawElement, deleteSelected } from "./draw-mode.js";
+import { drawState } from "./draw-state.js";
 import { api, post } from "./scene.js";
 import { deleteComponent, selectedFrames, showHandles, trashIcon } from "./wireframe/chip.js";
 import { componentAt } from "./wireframe/components.js";
@@ -74,7 +77,7 @@ function item(name, label, icon, shortcut) {
 const componentHere = () => (openedDrawId ? null : componentAt(openedAt.x, openedAt.y));
 
 function canComment() {
-  return Boolean(openedDrawId) || Boolean(componentHere()) || hasGroup;
+  return Boolean(openedDrawId) || Boolean(componentHere()) || drawState.hasGroup;
 }
 
 // The selected components and chosen parent (enclosing component, or largest by area), when the

@@ -9,7 +9,10 @@
 // a click adds a component to the selection, or takes it out.
 
 import { setMoveCursor, cursorRing, isSelectMode } from "../cursor.js";
-import { clearDrawSelection, editing, exitDrawHoverSync, hideDrawChip, isDrawHit, isHoveringDraw, isPressed, refreshDrawChip } from "../draw-mode.js";
+import { hideDrawChip, refreshDrawChip } from "../draw-chip.js";
+import { isDrawHit } from "../draw-geometry.js";
+import { clearDrawSelection, exitDrawHoverSync } from "../draw-hover.js";
+import { drawState, isHoveringDraw, isPressed } from "../draw-state.js";
 import { api, post, postPointer, live } from "../scene.js";
 import { typeMenu, selection, selectedFrames, isHandle, deleteComponent, selectGroup, toggleSelected, showHandles, hideHandles } from "./chip.js";
 import { kindNames, newData, changedKind, changedData, wireframeElements, frameOf, componentAt, rebuild } from "./components.js";
@@ -43,13 +46,13 @@ const isSecondary = (event) => event.button === 2 && !event.ctrlKey;
 
 // ⌃ and a click on a component adds it to the selection, as ⌘ does: no context menu opens.
 export function controlClick(event) {
-  if (!isWireframeEditing() || editing || !event.ctrlKey || !componentAt(event.clientX, event.clientY)) return;
+  if (!isWireframeEditing() || drawState.editing || !event.ctrlKey || !componentAt(event.clientX, event.clientY)) return;
   event.stopImmediatePropagation();
   event.preventDefault();
 }
 
 export function pointerCameBack(x, y) {
-  if (editing || (!isWireframeEditing() && !isSelectMode) || adjusting) return;
+  if (drawState.editing || (!isWireframeEditing() && !isSelectMode) || adjusting) return;
   const target = document.elementFromPoint(x, y) ?? document.body;
   target.dispatchEvent(new PointerEvent("pointermove", {
     bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true,
@@ -296,7 +299,7 @@ function editWireframe(event) {
       hideHandles();
       return false;
     }
-    if (event.type === "pointermove" && !isPressed && isDrawHit(event.clientX, event.clientY, event.target, true)) {
+    if (event.type === "pointermove" && !isPressed() && isDrawHit(event.clientX, event.clientY, event.target, true)) {
       cancelHoverHide();
       if (selection.hovered && !selection.menu) {
         selection.hovered = null;
@@ -327,7 +330,7 @@ function editWireframe(event) {
       }
       hideHandles();
     }
-    if (event.type === "pointermove" && !isPressed) {
+    if (event.type === "pointermove" && !isPressed()) {
       const prevHovered = selection.hovered;
       const prevMenu = selection.menu;
       const group = componentAt(event.clientX, event.clientY)?.groupIds[0] ?? null;
@@ -430,7 +433,7 @@ export function snapAgain() {
 
 export function snapPointer(event) {
   if (retargeted.has(event)) return;
-  const active = isWireframeEditing() && !editing;
+  const active = isWireframeEditing() && !drawState.editing;
   if (!active && !adjusting && !labelled) return;
   if (active) {
     lastPointer = {
@@ -469,7 +472,7 @@ export function snapPointer(event) {
   }
   const tool = api?.getAppState().activeTool.type;
   const pointer = { x: event.clientX, y: event.clientY };
-  if (tool !== "rectangle" || editing || labelled || isOverComponent) {
+  if (tool !== "rectangle" || drawState.editing || labelled || isOverComponent) {
     hideGuides();
     return;
   }

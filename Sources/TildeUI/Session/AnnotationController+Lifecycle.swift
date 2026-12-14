@@ -41,7 +41,7 @@ extension AnnotationController {
             }
             drafts = SessionSaver.drafts(from: pending.record, archive: archive, into: session.id)
         }
-        liveDrawGroup = nil
+        _ = drawLifecycle.takeLiveBackup()
         saver.start(created: created)
         keyMonitors.startHold()
         picker.windows.start()
@@ -98,7 +98,7 @@ extension AnnotationController {
         holdsKeyboard = false
         drafts = []
         layouts = [:]
-        pendingEditDraft = nil
+        drawLifecycle.cancelPendingEdit()
         scope.reset()
         browserOffer.reset()
 
@@ -135,18 +135,7 @@ extension AnnotationController {
         tracker.stop()
         notices.clearPause()
         // Reset wireframe window-tracking and canvas interaction state on session end.
-        editWireframeTask?.cancel()
-        editWireframeTask = nil
-        drawSaveTime.cancel()
-        liveDrawGroup = nil
-        liveDrawToken = UUID()
-        keepingDrawToken = UUID()
-        keepingDraw = nil
-        movingDrawToken = UUID()
-        movingDraw = nil
-        pendingDrawBackup = nil
-        movingDrawBackup = nil
-        pendingEditDraft = nil
+        resetDrawLifecycle(incrementingEpoch: false, discardCanvasIfEditing: false)
         wireframe.reset()
         drawing.panel.endSession()
         commentBox.close()
@@ -203,8 +192,9 @@ extension AnnotationController {
         }
         Task {
             // Draw and Wireframe shapes finish capturing first so Send includes them.
-            await keepingDraw?.value
-            await movingDraw?.value
+            for task in drawLifecycle.activeTasks {
+                await task.value
+            }
             guard self.session?.id == session.id,
                   case .sending(let activeOperation, _) = self.mode,
                   activeOperation == operation
@@ -279,14 +269,8 @@ extension AnnotationController {
             )
             unfinished.append(SessionSaver.Unfinished(note: note, capture: pending.capture))
         }
-        if let pendingDrawBackup {
-            unfinished.append(SessionSaver.Unfinished(note: pendingDrawBackup, capture: nil))
-        }
-        if let movingDrawBackup {
-            unfinished.append(SessionSaver.Unfinished(note: movingDrawBackup, capture: nil))
-        }
-        if let liveDrawGroup {
-            unfinished.append(SessionSaver.Unfinished(note: liveDrawGroup, capture: nil))
+        for backup in drawLifecycle.recoveryBackups {
+            unfinished.append(SessionSaver.Unfinished(note: backup, capture: nil))
         }
         return SessionSaver.Snapshot(
             session: session, drafts: drafts, pageURL: scope.isBrowser ? browser.pageURL : nil, scopeApp: scope.name, unfinished: unfinished
@@ -323,24 +307,7 @@ extension AnnotationController {
     /// The session on screen takes a saved session's notes, in their order, and its page in
     /// Tilde's browser.
     func replaceDrafts(with record: SessionRecord) {
-        draftsEpoch += 1
-        drawSaveTime.cancel()
-        liveDrawGroup = nil
-        liveDrawToken = UUID()
-        keepingDrawToken = UUID()
-        keepingDraw = nil
-        movingDrawToken = UUID()
-        movingDraw = nil
-        pendingDrawBackup = nil
-        movingDrawBackup = nil
-        pendingEditDraft = nil
-        let hadShownNote = wireframe.shownNote != nil
-        wireframe.shownNote = nil
-        wireframe.hasLoadedShownNote = false
-        drawing.panel.cancelPendingRestore()
-        if hadShownNote {
-            drawing.panel.discardNewShapes()
-        }
+        resetDrawLifecycle(incrementingEpoch: true, discardCanvasIfEditing: true)
         saver.markRestored(record)
         if let session {
             drafts = SessionSaver.drafts(from: record, archive: archive, into: session.id)

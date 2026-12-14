@@ -4,7 +4,7 @@
 
 import { convertToExcalidrawElements, restoreElements } from "@excalidraw/excalidraw";
 import { isSelectMode, setMoveCursor } from "../cursor.js";
-import { hasHoveredDrawShape } from "../draw-mode.js";
+import { isHoveringDraw as hasHoveredDrawShape } from "../draw-state.js";
 import { api, taken, live, changeElements, isTextField, post } from "../scene.js";
 import { selection, setKindIcons, deleteComponent, selectGroup, showHandles, hideHandles } from "./chip.js";
 import { kindNames, kindKeys, wireframeElements, frameOf, changedKind, rebuild } from "./components.js";

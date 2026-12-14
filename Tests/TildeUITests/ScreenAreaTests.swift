@@ -288,19 +288,19 @@ struct ScreenAreaTests {
     @Test func hasWaitingDraftSaveCoversKeepingDrawAndClearDraftsBumpsEpoch() async throws {
         let controller = try await Fixtures.controller()
         controller.setStateForTesting(session: Fixtures.session(), drafts: Fixtures.drafts(1, withImages: false), mode: .open(SessionFlow.Open()))
-        let initialEpoch = controller.draftsEpoch
+        let initialEpoch = controller.drawLifecycle.epoch
 
         let waiter = Task<Void, Never> {
             try? await Task.sleep(for: .seconds(5))
         }
         defer { waiter.cancel() }
-        controller.keepingDraw = waiter
+        controller.drawLifecycle.setKeepingForTesting(waiter)
         #expect(controller.hasWaitingDraftSave)
 
         controller.dispatch(.requestClearAll)
         controller.dispatch(.confirm)
-        #expect(controller.draftsEpoch == initialEpoch + 1)
-        #expect(controller.keepingDraw == nil)
+        #expect(controller.drawLifecycle.epoch == initialEpoch + 1)
+        #expect(controller.drawLifecycle.keeping == nil)
     }
 
     @MainActor
@@ -338,7 +338,7 @@ struct ScreenAreaTests {
             try? await Task.sleep(for: .seconds(10))
         }
         defer { stalled.cancel() }
-        controller.movingDraw = stalled
+        controller.drawLifecycle.setMovingForTesting(stalled)
         let noteCount = controller.facts.notes
         let waiting = controller.hasWaitingDraftSave
         #expect(noteCount == 1)
@@ -358,8 +358,7 @@ struct ScreenAreaTests {
         var open = SessionFlow.Open()
         open.isDrawing = true
         controller.setStateForTesting(session: Fixtures.session(), drafts: [draft], mode: .open(open))
-        controller.wireframe.shownNote = draft.id
-        controller.wireframe.hasLoadedShownNote = false
+        controller.wireframe.editingNote = .loading(draft.id)
 
         // Pressing Done before the restored shapes finished loading must keep the saved note.
         controller.dispatch(.finishDrawing)
@@ -368,8 +367,7 @@ struct ScreenAreaTests {
 
         // Once the restored note has loaded and the user deletes all shapes, Done deletes the note.
         controller.setStateForTesting(session: Fixtures.session(), drafts: [draft], mode: .open(open))
-        controller.wireframe.shownNote = draft.id
-        controller.wireframe.hasLoadedShownNote = true
+        controller.wireframe.editingNote = .loaded(draft.id)
         controller.dispatch(.finishDrawing)
         let remaining = controller.drafts.count
         #expect(remaining == 0)
@@ -470,10 +468,11 @@ struct ScreenAreaTests {
             frame: CGRect(x: 10, y: 10, width: 100, height: 80), marker: CGPoint(x: 110, y: 10),
             chip: "Drawing", anchor: nil, isUnfinished: true
         )
-        controller.liveDrawGroup = backup
-        controller.movingDrawBackup = backup
-        controller.wireframe.shownNote = draft.id
-        controller.wireframe.hasLoadedShownNote = true
+        controller.drawLifecycle.setLiveBackupForTesting(backup)
+        let movingWaiter = Task<Void, Never> { try? await Task.sleep(for: .seconds(5)) }
+        defer { movingWaiter.cancel() }
+        controller.drawLifecycle.setMovingForTesting(movingWaiter, backup: backup)
+        controller.wireframe.editingNote = .loaded(draft.id)
 
         let beforeUnfinished = controller.snapshot?.unfinished.count ?? 0
         #expect(beforeUnfinished >= 2)
@@ -481,14 +480,12 @@ struct ScreenAreaTests {
         controller.dispatch(.requestClearAll)
         controller.dispatch(.confirm)
 
-        let clearedLive = controller.liveDrawGroup == nil
-        let clearedMoving = controller.movingDrawBackup == nil
-        let clearedShown = controller.wireframe.shownNote == nil
-        let clearedLoaded = !controller.wireframe.hasLoadedShownNote
+        let clearedLive = controller.drawLifecycle.liveBackup == nil
+        let clearedMoving = controller.drawLifecycle.moving == nil
+        let clearedEditing = controller.wireframe.editingNote == .none
         #expect(clearedLive)
         #expect(clearedMoving)
-        #expect(clearedShown)
-        #expect(clearedLoaded)
+        #expect(clearedEditing)
     }
 
     @MainActor
@@ -532,15 +529,12 @@ struct ScreenAreaTests {
         var open = SessionFlow.Open()
         open.isDrawing = true
         controller.setStateForTesting(session: Fixtures.session(), drafts: [draft], mode: .open(open))
-        controller.wireframe.shownNote = draft.id
-        controller.wireframe.hasLoadedShownNote = true
+        controller.wireframe.editingNote = .loaded(draft.id)
 
         // Pressing Esc to discard canvas shapes cancels the edit without deleting the saved note on Done.
         controller.discardDrawnShapes()
-        let clearedShown = controller.wireframe.shownNote == nil
-        let clearedLoaded = !controller.wireframe.hasLoadedShownNote
-        #expect(clearedShown)
-        #expect(clearedLoaded)
+        let clearedEditing = controller.wireframe.editingNote == .none
+        #expect(clearedEditing)
 
         controller.dispatch(.finishDrawing)
         let remaining = controller.drafts.count
@@ -553,18 +547,15 @@ struct ScreenAreaTests {
         controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .open(SessionFlow.Open()))
         let waiter = Task<Void, Never> { try? await Task.sleep(for: .seconds(5)) }
         defer { waiter.cancel() }
-        controller.movingDraw = waiter
-        controller.movingDrawBackup = SessionRecord.Note(
+        controller.drawLifecycle.setMovingForTesting(waiter, backup: SessionRecord.Note(
             id: UUID(), comment: "", target: .drawing(shapes: "{}"),
             frame: CGRect(x: 10, y: 10, width: 100, height: 80), marker: CGPoint(x: 110, y: 10),
             chip: "Drawing", anchor: nil, isUnfinished: true
-        )
+        ))
 
         controller.stopAnnotating()
-        let clearedTask = controller.movingDraw == nil
-        let clearedBackup = controller.movingDrawBackup == nil
-        #expect(clearedTask)
-        #expect(clearedBackup)
+        let clearedMoving = controller.drawLifecycle.moving == nil
+        #expect(clearedMoving)
     }
 
     @MainActor

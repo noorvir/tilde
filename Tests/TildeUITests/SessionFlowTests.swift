@@ -91,7 +91,7 @@ struct SessionFlowTests {
         .startDrawing, .finishDrawing, .undoDrawing, .redoDrawing, .shapeFinished,
         .toggleRecordingMode, .record, .stop,
         .clipStarted(3), .clipStarted(2), .clipStartFailed(3), .clipStartFailed(2), .clipFinished(3), .clipFinished(2),
-        .clipFailed(3), .clipFailed(2), .captureStopped, .windowClosed, .pickSource, .openPicker, .selectArea, .choose, .chooseAndRecord,
+        .clipFailed(3), .clipFailed(2), .captureStopped, .windowClosed, .pickSource, .openSourceDropdown, .openPicker, .selectArea, .choose, .chooseAndRecord,
         .send, .sendFinished(3), .sendFinished(2), .sendFailed(3), .sendFailed(2), .sentShown(3), .sentShown(2), .pushFailed,
     ]
 
@@ -293,7 +293,7 @@ struct SessionFlowTests {
                 return
             }
             switch event {
-            case .escape, .pickSource, .openPicker, .selectArea, .choose, .chooseAndRecord, .toggleRecordingMode, .toggleAnnotating, .startDrawing, .holdEnded,
+            case .escape, .pickSource, .openSourceDropdown, .openPicker, .selectArea, .choose, .chooseAndRecord, .toggleRecordingMode, .toggleAnnotating, .startDrawing, .holdEnded,
                  .otherAppInFront, .scopeAppInFront, .ended:
                 return
             case .clipStarted, .clipFinished:

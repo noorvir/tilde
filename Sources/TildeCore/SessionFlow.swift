@@ -244,7 +244,7 @@ public struct SessionFlow: Equatable, Sendable {
         /// A click on the recording bar's source button, and the menu's Record a Specific Window:
         /// choosing what to record starts, or ends with no change. Then "Use window picker" or
         /// "Select screen area" in the source dropdown.
-        case pickSource, openPicker, selectArea
+        case pickSource, openSourceDropdown, openPicker, selectArea
         /// A window, a screen, an area or a phone was chosen to record; `chooseAndRecord`
         /// applies a selected screen area and starts recording right away.
         case choose, chooseAndRecord
@@ -549,6 +549,12 @@ public struct SessionFlow: Equatable, Sendable {
         case .pickSource:
             open.activity = back
             return stop
+        case .openSourceDropdown:
+            guard kind == .picker else {
+                return []
+            }
+            open.activity = .picking(.onScreen)
+            return [.closePicker]
         case .openPicker:
             guard kind != .picker else {
                 return []
@@ -849,6 +855,18 @@ public struct SessionFlow: Equatable, Sendable {
                 return ask
             }
             return finishDrawingAndPanel(&open) + startPicking(&open)
+
+        case .openSourceDropdown:
+            // Opens the compact source dropdown without mutating `choosesInPicker` (used by onboarding tours).
+            guard open.activity == .recording(.ready) else {
+                return []
+            }
+            if let ask = guardOpenComment(&open) {
+                return ask
+            }
+            let closes = finishDrawingAndPanel(&open)
+            open.activity = .picking(.onScreen)
+            return closes + [.startPicking]
 
         case .openPicker, .selectArea, .choose, .chooseAndRecord:
             return []

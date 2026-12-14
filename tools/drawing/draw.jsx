@@ -5,7 +5,11 @@
 //   scene.js                 the Excalidraw scene, and what the page posts to Tilde
 //   bridge.js                what Tilde calls (window.tildeDraw), and the keys Tilde must know of
 //   cursor.js, rings.js      the cursor on the canvas and the rings at the pointer
-//   draw-mode.js             Draw mode
+//   draw-state.js            explicit Draw state machines (hover, chip, press)
+//   draw-geometry.js         Draw shape bounds and hit-testing
+//   draw-chip.js             compact hover pill (Comment + Delete) for Draw shapes
+//   draw-hover.js            Draw hover-editing transitions and dashed selection outlines
+//   draw-mode.js             Draw tools, groups, text-edit history, and pointer lifecycle
 //   wireframe/mode.js        wireframe mode on and off, a note's components shown again, its keys
 //   wireframe/components.js  what a component is: its kinds and its data
 //   wireframe/look.js        what a component looks like, in the construction style
@@ -27,7 +31,9 @@ import { post, setAPI } from "./scene.js";
 import { contextMenu, contextMenuKey, contextMenuPointer, contextMenuRequested, contextMenuStyle } from "./context-menu.js";
 import { escapePressed, focusChanged, swallowToolKey } from "./bridge.js";
 import { cursorRing, labelCursor, moveCursor } from "./cursor.js";
-import { blockPressWithNoTool, captureTextBeforeEdit, commitTextHistory, deleteKey, drawChip, drawChipPointer, drawChipStyle, drawSelection, selectionLayer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, nudgeKey, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
+import { drawChip, drawChipStyle } from "./draw-chip.js";
+import { drawSelection, selectionLayer } from "./draw-hover.js";
+import { blockPressWithNoTool, captureTextBeforeEdit, commitTextHistory, deleteKey, drawChipPointer, enterEndsGroup, enterEndsText, groupChanged, hideShapesForText, moveToRelease, nudgeKey, showShapesAgain, pointerLeft, pointerMoved, pointerPressed, pointerReleased } from "./draw-mode.js";
 import { chip, chipStyle, corners, grip, handleOutline, otherOutlines, selectionOutline, typeMenu } from "./wireframe/chip.js";
 import { labelField } from "./wireframe/labels.js";
 import { drawLook, lookLayer } from "./wireframe/look.js";

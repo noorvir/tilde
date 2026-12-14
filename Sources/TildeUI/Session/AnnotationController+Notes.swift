@@ -63,7 +63,7 @@ extension AnnotationController {
                 return
             }
             self.onboarding.did(.clipSaved)
-            guard self.isRecordMode, !self.isDrawing, self.pendingEditDraft == nil else {
+            guard self.isRecordMode, !self.isDrawing, !self.drawLifecycle.hasQueuedEdit else {
                 return
             }
             self.preview(draft.id)
@@ -228,7 +228,7 @@ extension AnnotationController {
             return
         }
         // Keep the canvas visible while untaken shapes or an active capture still need it.
-        if !drawing.panel.hasGroup && keepingDraw == nil {
+        if !drawing.panel.hasGroup && drawLifecycle.keeping == nil {
             drawing.panel.hide()
         }
         makeOverlayKey()

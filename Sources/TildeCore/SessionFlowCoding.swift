@@ -226,7 +226,7 @@ extension SessionFlow.Event: Codable {
             "redoDrawing": .redoDrawing, "shapeFinished": .shapeFinished, "toggleRecordingMode": .toggleRecordingMode, "record": .record,
             "stop": .stop, "clipStarted": .clipStarted(operation), "clipStartFailed": .clipStartFailed(operation),
             "clipFinished": .clipFinished(operation), "clipFailed": .clipFailed(operation), "captureStopped": .captureStopped, "windowClosed": .windowClosed,
-            "pickSource": .pickSource, "openPicker": .openPicker, "selectArea": .selectArea, "choose": .choose, "chooseAndRecord": .chooseAndRecord,
+            "pickSource": .pickSource, "openSourceDropdown": .openSourceDropdown, "openPicker": .openPicker, "selectArea": .selectArea, "choose": .choose, "chooseAndRecord": .chooseAndRecord,
             "send": .send, "sendFinished": .sendFinished(operation), "sendFailed": .sendFailed(operation), "sentShown": .sentShown(operation),
             "pushFailed": .pushFailed,
         ]

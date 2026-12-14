@@ -3,7 +3,11 @@
 
 import { isContextMenuOpen } from "./context-menu.js";
 import { isSelectMode, setOverLabel } from "./cursor.js";
-import { clickArrow, cancelClickArrow, clearDrawHover, isDrawChipAt, isDrawHit, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged, isNoToolDragging, drawSelection } from "./draw-mode.js";
+import { isDrawChipAt } from "./draw-chip.js";
+import { isDrawHit } from "./draw-geometry.js";
+import { clearDrawHover, drawSelection } from "./draw-hover.js";
+import { cancelClickArrow, setTool, editShapes, endEditing, resetEditing, setColor, setNoTool, deselect, endGroup, pointerLeft, groupChanged } from "./draw-mode.js";
+import { drawState, isNoToolDragging } from "./draw-state.js";
 import { api, taken, post, live, changeElements, describe, withGroups, isTextField } from "./scene.js";
 import { selection, showHandles } from "./wireframe/chip.js";
 import { frameOf } from "./wireframe/components.js";
@@ -152,7 +156,7 @@ export function escapePressed(event) {
     showHandles();
     return;
   }
-  if (clickArrow) {
+  if (drawState.clickArrow) {
     event.stopPropagation();
     cancelClickArrow();
     return;
