@@ -1651,22 +1651,20 @@ struct WireframeCanvasTests {
         try await page.draw("setColor('#FF3B30')")
         try await page.drag(from: CGPoint(x: 200, y: 180), to: CGPoint(x: 340, y: 280))
         let taken = try await page.takeShapes()
-        let id = try #require(taken.ids.first)
-        let initialRect = try #require(taken.shapes.first?["rect"]?.doubles)
+        let shape = try #require(taken.first)
+        let id = shape.id
+        let initialRect = shape.rect
 
         try await page.draw("editShapes(['\(id)'])")
         // Drag the border of the edited rectangle by (+60, +40).
         try await page.drag(from: CGPoint(x: 200, y: 230), to: CGPoint(x: 260, y: 270))
-        let movedJSON = try #require(try await page.run("window.tildeDraw.shapesOf(['\(id)'])") as? String)
-        let movedShapes = try JSONDecoder().decode([JSONObject].self, from: Data(movedJSON.utf8))
-        let movedRect = try #require(movedShapes.first?["rect"]?.doubles)
-        #expect(movedRect[0] > initialRect[0] + 20)
+        let movedRect = (try await page.run("JSON.parse(window.tildeDraw.shapesOf(['\(id)']))[0].rect") as? [NSNumber] ?? []).map(\.doubleValue)
+        #expect(movedRect.count == 4 && movedRect[0] > initialRect[0] + 20)
 
         let beforeMessages = page.messages.count
         try await page.draw("undoCanvas()")
-        let restoredJSON = try #require(try await page.run("window.tildeDraw.shapesOf(['\(id)'])") as? String)
-        let restoredShapes = try JSONDecoder().decode([JSONObject].self, from: Data(restoredJSON.utf8))
-        #expect(restoredShapes.first?["rect"]?.doubles == initialRect)
+        let restoredRect = (try await page.run("JSON.parse(window.tildeDraw.shapesOf(['\(id)']))[0].rect") as? [NSNumber] ?? []).map(\.doubleValue)
+        #expect(restoredRect == initialRect)
         #expect(page.messages.dropFirst(beforeMessages).contains("edited"))
     }
 
