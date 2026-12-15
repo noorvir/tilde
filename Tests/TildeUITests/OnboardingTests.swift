@@ -31,7 +31,7 @@ struct OnboardingTests {
     private func tearDownTour(window: NSWindow) {
         controller.areaSelection.close()
         controller.drawing.panel.hide()
-        show(.closed)
+        show(.idle)
         window.contentView = nil
         window.close()
     }
