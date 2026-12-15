@@ -28,6 +28,14 @@ struct OnboardingTests {
         controller.setStateForTesting(session: Fixtures.session(), drafts: drafts, mode: mode)
     }
 
+    private func tearDownTour(window: NSWindow) {
+        controller.areaSelection.close()
+        controller.drawing.panel.hide()
+        show(.closed)
+        window.contentView = nil
+        window.close()
+    }
+
     // MARK: - The offer
 
     @Test func theOfferShowsWhileTheHUDHasNoBarBelowAndNothingElseOnShow() {
@@ -252,6 +260,7 @@ struct OnboardingTests {
         let onboarding = controller.onboarding
         let hud = NSWindow(contentRect: NSRect(x: 400, y: 800, width: 520, height: 60), styleMask: .borderless, backing: .buffered, defer: true)
         onboarding.showTours(beside: hud)
+        defer { tearDownTour(window: hud) }
         show(.open(root))
         onboarding.model.send(.takeTour)
         onboarding.model.send(.next)
@@ -487,7 +496,7 @@ struct OnboardingTests {
         let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
         onboarding.showTours(beside: window)
-        defer { controller.areaSelection.close() }
+        defer { tearDownTour(window: window) }
 
         // Simulate a user who previously opened the full window picker.
         show(.open(SessionFlow.Open()))
@@ -557,6 +566,7 @@ struct OnboardingTests {
         let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
         onboarding.showTours(beside: window)
+        defer { tearDownTour(window: window) }
 
         // Start in active (unpaused) Annotate with ChoosesInPicker = true.
         show(.open(SessionFlow.Open()))
@@ -603,6 +613,7 @@ struct OnboardingTests {
         let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
         onboarding.showTours(beside: window)
+        defer { tearDownTour(window: window) }
 
         show(.open(SessionFlow.Open()))
         controller.dispatch(.toggleRecordingMode)
@@ -654,6 +665,7 @@ struct OnboardingTests {
         let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
         onboarding.showTours(beside: window)
+        defer { tearDownTour(window: window) }
 
         show(.open(SessionFlow.Open()))
         try await until { onboarding.anchors.frames["hud"] != nil }
@@ -691,6 +703,7 @@ struct OnboardingTests {
         let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
         onboarding.showTours(beside: window)
+        defer { tearDownTour(window: window) }
 
         show(.open(SessionFlow.Open()))
         try await until { onboarding.anchors.frames["hud"] != nil }
@@ -747,6 +760,7 @@ struct OnboardingTests {
         let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
         onboarding.showTours(beside: window)
+        defer { tearDownTour(window: window) }
 
         show(.open(SessionFlow.Open()))
         try await until { onboarding.anchors.frames["hud"] != nil }
