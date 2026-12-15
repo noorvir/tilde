@@ -264,8 +264,8 @@ extension AnnotationController {
         }
     }
 
-    /// Persists an adjusted screen area immediately on mouse-up so Cancel and app restarts keep
-    /// the latest position, and updates the active source when already in Record-ready mode.
+    /// Persists an adjusted screen area and marks screen-area mode active so Cancel and app
+    /// restarts remember both the mode and the position.
     func areaSelectionChanged(_ area: ScreenArea) {
         guard isPickingArea || recording == .ready else {
             return
@@ -273,11 +273,8 @@ extension AnnotationController {
         let displays = activeDisplays()
         lastDisplays = displays
         ScreenArea.save(area, to: defaults, displays: displays)
-        guard !isPickingArea, recording == .ready else {
-            return
-        }
         defaults.set(true, forKey: ScreenArea.usesSavedKey)
-        if scope.source != .area(area) {
+        if !isPickingArea, recording == .ready, scope.source != .area(area) {
             scope.set(.area(area))
         }
     }

@@ -717,6 +717,7 @@ final class AnnotationController: ObservableObject {
         case .startAreaSelection:
             hover = nil
             sourcePicker.stopLoading()
+            defaults.set(true, forKey: ScreenArea.usesSavedKey)
             onboarding.did(.screenAreaPicked)
             syncAreaOverlay()
             placeHUD()
