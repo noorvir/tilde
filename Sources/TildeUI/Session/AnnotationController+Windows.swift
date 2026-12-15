@@ -250,14 +250,8 @@ extension AnnotationController {
             switch clip {
             case .ready:
                 areaSelection.present(.adjustable(area))
-            case .starting:
-                areaSelection.present(.recording(area, .starting))
-            case .recording:
-                areaSelection.present(.recording(area, .recording))
-            case .paused:
-                areaSelection.present(.recording(area, .paused))
-            case .finishing:
-                areaSelection.present(.recording(area, .finishing))
+            case .starting, .recording, .paused, .finishing:
+                areaSelection.present(.recording(area, isRecording: clip == .recording))
             }
         case .annotating, .picking(.onScreen), .picking(.picker):
             areaSelection.close()

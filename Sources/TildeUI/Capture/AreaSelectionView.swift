@@ -153,6 +153,7 @@ final class AreaSelectionView: NSView {
         } else {
             switch controller.state.hitTest(at: point, on: display.displayID) {
             case .handle(let handle): desired = cursor(for: handle)
+            case .move: desired = .openHand
             case .interior: desired = controller.presentation.allowsCreateAnywhere ? .openHand : .arrow
             case .outside: desired = controller.presentation.allowsCreateAnywhere ? .crosshair : .arrow
             }
@@ -230,13 +231,13 @@ final class AreaSelectionView: NSView {
                 drawDimensionsBadge(for: localRect)
             }
 
-        case .recording(_, let phase):
+        case .recording(_, let isRecording):
             let frame = localRect.insetBy(dx: -1, dy: -1)
             let border = NSBezierPath(rect: frame)
             border.lineWidth = 1.5
             let dash: [CGFloat] = [6, 4]
             border.setLineDash(dash, count: dash.count, phase: 0)
-            let color = phase == .recording ? NSColor.systemRed.withAlphaComponent(0.8) : NSColor.tildeBlue.withAlphaComponent(0.65)
+            let color = isRecording ? NSColor.systemRed.withAlphaComponent(0.8) : NSColor.tildeBlue.withAlphaComponent(0.65)
             color.setStroke()
             border.stroke()
         }
@@ -281,6 +282,38 @@ final class AreaSelectionView: NSView {
         for bar in verticalEdges {
             drawHandleShape(NSBezierPath(roundedRect: bar, xRadius: 2.5, yRadius: 2.5))
         }
+
+        if rect.width >= 96 {
+            let gripWidth: CGFloat = 24
+            let gripHeight: CGFloat = 8
+            let gripX = rect.minX + min(40, rect.width * 0.25) - gripWidth / 2
+            let gripRect = CGRect(x: gripX, y: rect.minY - gripHeight / 2, width: gripWidth, height: gripHeight)
+            drawMoveGrip(in: gripRect)
+        }
+    }
+
+    private func drawMoveGrip(in rect: CGRect) {
+        let pill = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 4
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+        shadow.set()
+        NSColor.tildeBlue.setFill()
+        pill.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        NSColor.white.withAlphaComponent(0.9).setStroke()
+        let lines = NSBezierPath()
+        lines.lineWidth = 1.2
+        lines.lineCapStyle = .round
+        let inset: CGFloat = 6
+        lines.move(to: NSPoint(x: rect.minX + inset, y: rect.midY - 1.5))
+        lines.line(to: NSPoint(x: rect.maxX - inset, y: rect.midY - 1.5))
+        lines.move(to: NSPoint(x: rect.minX + inset, y: rect.midY + 1.5))
+        lines.line(to: NSPoint(x: rect.maxX - inset, y: rect.midY + 1.5))
+        lines.stroke()
     }
 
     private func drawHandleShape(_ path: NSBezierPath) {
@@ -312,24 +345,11 @@ final class AreaSelectionView: NSView {
 
         var x = rect.midX - boxWidth / 2
         var y: CGFloat
-        switch controller.actionBarPlacement {
-        case .above:
-            if rect.maxY + gap + boxHeight <= bounds.height - 8 {
-                y = rect.maxY + gap
-            } else {
-                x = rect.minX + 8
-                y = rect.maxY - boxHeight - 8
-            }
-        case .below, .hidden:
-            if rect.minY - gap - boxHeight >= 8 {
-                y = rect.minY - gap - boxHeight
-            } else {
-                x = rect.minX + 8
-                y = rect.minY + 8
-            }
-        case .insideBottom:
+        if rect.maxY + gap + boxHeight <= bounds.height - 8 {
+            y = rect.maxY + gap
+        } else {
             x = rect.minX + 8
-            y = rect.minY + 8
+            y = rect.maxY - boxHeight - 8
         }
         x = min(max(x, 8), max(8, bounds.width - boxWidth - 8))
         y = min(max(y, 8), max(8, bounds.height - boxHeight - 8))

@@ -276,14 +276,6 @@ final class HUDPanel {
         return true
     }
 
-    /// Visible HUD chrome (pill and any open accessory bar) in AppKit screen coordinates.
-    var visibleChromeRect: NSRect? {
-        guard window.isVisible, contentFrame != .zero else {
-            return nil
-        }
-        return Self.screenRect(ofContent: contentFrame, inWindow: window.frame)
-    }
-
     /// Converts a frame in the panel's SwiftUI space (top-left origin) to AppKit screen
     /// coordinates.
     static func screenRect(ofContent content: CGRect, inWindow frame: NSRect) -> NSRect {

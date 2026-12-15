@@ -199,8 +199,6 @@ final class AnnotationController: ObservableObject {
         let selection = AreaSelectionController()
         selection.onRecord = { [weak self] area in self?.recordSelectedArea(area) }
         selection.onAreaChanged = { [weak self] area in self?.areaSelectionChanged(area) }
-        selection.onTogglePause = { [weak self] in self?.dispatch(.record) }
-        selection.onStop = { [weak self] in self?.dispatch(.stop) }
         selection.onCancel = { [weak self] in self?.cancelAreaMode() }
         selection.onKey = { [weak self] event in self?.handleKey(event, in: .overlay(hoveredNote: nil)) ?? false }
         selection.matchesRecordShortcut = { [weak self] event in
@@ -213,9 +211,7 @@ final class AnnotationController: ObservableObject {
             self.overlays.makeKey()
         }
         selection.isOverPanel = { [weak self] point in self?.isOverPanel(point) ?? false }
-        selection.hudAvoidRect = { [weak self] in self?.hud.visibleChromeRect?.flipped }
         selection.hintDisplayID = { [weak self] in self?.hud.display }
-        selection.onLayoutChanged = { [weak self] in self?.onboarding.refreshPlacement() }
         return selection
     }()
     /// What the HUD says for a moment: a notice, the note after a pause, the confirmation after Send.

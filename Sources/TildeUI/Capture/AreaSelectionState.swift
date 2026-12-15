@@ -10,6 +10,7 @@ struct AreaSelectionState: Equatable, Sendable {
 
     enum HitTarget: Equatable, Sendable {
         case handle(Handle)
+        case move
         case interior
         case outside
     }
@@ -34,6 +35,7 @@ struct AreaSelectionState: Equatable, Sendable {
 
     private static let cornerHitRadius: CGFloat = 12
     private static let edgeHitBand: CGFloat = 10
+    private static let edgeNotchHalfLength: CGFloat = 18
 
     var selection: ScreenArea?
     var drag: Drag?
@@ -55,7 +57,7 @@ struct AreaSelectionState: Equatable, Sendable {
     }
 
     /// Hit-tests `point` (Quartz global points) against the active selection on `displayID`.
-    /// Priority: corners > edges > interior > outside.
+    /// Priority: corners > mid-edge resize notches > frame edges (move) > interior > outside.
     func hitTest(at point: CGPoint, on displayID: CGDirectDisplayID) -> HitTarget {
         guard let selection, selection.displayID == displayID else {
             return .outside
@@ -74,7 +76,11 @@ struct AreaSelectionState: Equatable, Sendable {
         }
 
         let band = Self.edgeHitBand
-        if point.x >= rect.minX - band && point.x <= rect.maxX + band {
+        let notch = Self.edgeNotchHalfLength
+        let onHorizontal = point.x >= rect.minX - band && point.x <= rect.maxX + band
+        let onVertical = point.y >= rect.minY - band && point.y <= rect.maxY + band
+
+        if onHorizontal, abs(point.x - rect.midX) <= notch {
             if abs(point.y - rect.minY) <= band {
                 return .handle(.top)
             }
@@ -82,7 +88,7 @@ struct AreaSelectionState: Equatable, Sendable {
                 return .handle(.bottom)
             }
         }
-        if point.y >= rect.minY - band && point.y <= rect.maxY + band {
+        if onVertical, abs(point.y - rect.midY) <= notch {
             if abs(point.x - rect.minX) <= band {
                 return .handle(.left)
             }
@@ -91,19 +97,16 @@ struct AreaSelectionState: Equatable, Sendable {
             }
         }
 
+        if (onHorizontal && (abs(point.y - rect.minY) <= band || abs(point.y - rect.maxY) <= band))
+            || (onVertical && (abs(point.x - rect.minX) <= band || abs(point.x - rect.maxX) <= band))
+        {
+            return .move
+        }
+
         if rect.contains(point) {
             return .interior
         }
         return .outside
-    }
-
-    /// Begins moving the active selection from an external drag handle (such as the floating pill).
-    mutating func beginMoving(at point: CGPoint, display: DisplayBounds) {
-        guard let selection, selection.displayID == display.displayID else {
-            return
-        }
-        let clampedPoint = Self.clamp(point, to: display.frame)
-        drag = .moving(displayID: display.displayID, startPoint: clampedPoint, initialRect: selection.rect)
     }
 
     mutating func mouseDown(at point: CGPoint, display: DisplayBounds) {
@@ -114,7 +117,7 @@ struct AreaSelectionState: Equatable, Sendable {
                 return
             }
             drag = .resizing(displayID: display.displayID, handle: handle, startPoint: clampedPoint, initialRect: rect)
-        case .interior:
+        case .move, .interior:
             guard let rect = selection?.rect else {
                 return
             }

@@ -1,8 +1,8 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Owns the per-screen dimmed cutout panels and floating action pill for selecting and recording
-/// a screen area. All windows belong to Tilde's process and are excluded from ScreenCaptureKit.
+/// Owns the per-screen dimmed cutout panels for selecting and recording a screen area.
+/// All windows belong to Tilde's process and are excluded from ScreenCaptureKit.
 @MainActor
 final class AreaSelectionController {
     enum Presentation: Equatable {
@@ -11,12 +11,11 @@ final class AreaSelectionController {
         /// Explicit area-picking mode ("Select screen area"): full-screen drag creation across all
         /// displays while still letting the user move/resize any seeded selection.
         case selecting(ScreenArea?)
-        /// Record-ready mode on an `.area` source: dimmed cutout, 8 resize handles, W×H badge,
-        /// draggable Record / Cancel pill. Once a selection exists, clicks inside and outside pass
-        /// through to apps behind.
+        /// Record-ready mode on an `.area` source: dimmed cutout, 8 resize handles, edge move grip,
+        /// and W×H badge. Once a selection exists, clicks inside and outside pass through to apps behind.
         case adjustable(ScreenArea?)
-        /// Click-through dimmed cutout while recording/paused with Pause/Resume + Stop pill.
-        case recording(ScreenArea, AreaActionBar.Mode)
+        /// Click-through dimmed cutout while recording or paused.
+        case recording(ScreenArea, isRecording: Bool)
 
         var isOpen: Bool {
             self != .closed
@@ -37,28 +36,15 @@ final class AreaSelectionController {
         }
     }
 
-    enum ActionBarPlacement: Equatable {
-        case hidden
-        case above
-        case below
-        case insideBottom
-    }
-
     private(set) var state = AreaSelectionState()
     private(set) var presentation: Presentation = .closed
-    private(set) var actionBarPlacement: ActionBarPlacement = .hidden
 
     private var panels: [AreaSelectionPanel] = []
-    private var actionBarPanel: AreaActionBarPanel?
 
-    /// Starts recording the selected area from `.adjustable` mode.
+    /// Starts recording the selected area on Return / Record shortcut while the panel is key.
     var onRecord: (ScreenArea) -> Void = { _ in }
     /// Called on mouse-up after a drag/move/resize commits a valid selection so callers persist immediately.
     var onAreaChanged: (ScreenArea) -> Void = { _ in }
-    /// Pauses or resumes an active recording.
-    var onTogglePause: () -> Void = {}
-    /// Stops and saves an active recording.
-    var onStop: () -> Void = {}
     /// Leaves area mode / cancels selection.
     var onCancel: () -> Void = {}
     var onKey: (NSEvent) -> Bool = { _ in false }
@@ -69,12 +55,8 @@ final class AreaSelectionController {
     /// Called when leaving interactive mode (e.g. starting recording) so another Tilde window takes key focus.
     var onRelinquishKey: () -> Void = {}
     var isOverPanel: (CGPoint) -> Bool = { _ in false }
-    /// Visible HUD + accessory bar rect in Quartz screen coordinates, so the pill avoids overlapping it.
-    var hudAvoidRect: () -> CGRect? = { nil }
     /// Preferred display for the empty-state hint (typically the HUD's or pointer's display).
     var hintDisplayID: () -> CGDirectDisplayID? = { nil }
-    /// Notifies observers (such as onboarding tour pulse placement) when the floating pill updates.
-    var onLayoutChanged: () -> Void = {}
 
     var isOpen: Bool {
         presentation.isOpen
@@ -140,11 +122,8 @@ final class AreaSelectionController {
     }
 
     func close() {
-        let wasOpen = presentation.isOpen || !panels.isEmpty || actionBarPanel != nil
+        let wasOpen = presentation.isOpen || !panels.isEmpty
         presentation = .closed
-        actionBarPanel?.close()
-        actionBarPanel = nil
-        actionBarPlacement = .hidden
         for panel in panels {
             panel.close()
         }
@@ -152,7 +131,6 @@ final class AreaSelectionController {
         state.drag = nil
         if wasOpen {
             NSCursor.arrow.set()
-            onLayoutChanged()
         }
     }
 
@@ -212,10 +190,12 @@ final class AreaSelectionController {
         guard selection.displayID == displayID else {
             return false
         }
-        if case .handle = state.hitTest(at: point, on: displayID) {
+        switch state.hitTest(at: point, on: displayID) {
+        case .handle, .move:
             return true
+        case .interior, .outside:
+            return false
         }
-        return false
     }
 
     func mouseDown(at point: CGPoint, on display: DisplayBounds) {
@@ -239,36 +219,6 @@ final class AreaSelectionController {
             return
         }
         state.mouseUp(display: display)
-        refreshPanels()
-        if let selection = state.selection {
-            onAreaChanged(selection)
-        }
-    }
-
-    private func pillMoveChanged(to point: CGPoint) {
-        guard presentation.isInteractive,
-              let selection = state.selection,
-              let display = panels.first(where: { $0.display.displayID == selection.displayID })?.display
-        else {
-            return
-        }
-        if state.drag == nil {
-            state.beginMoving(at: point, display: display)
-            NSCursor.closedHand.set()
-        }
-        state.mouseDragged(to: point, display: display)
-        refreshPanels()
-    }
-
-    private func pillMoveEnded() {
-        guard presentation.isInteractive,
-              case .moving(let displayID, _, _) = state.drag,
-              let display = panels.first(where: { $0.display.displayID == displayID })?.display
-        else {
-            return
-        }
-        state.mouseUp(display: display)
-        NSCursor.arrow.set()
         refreshPanels()
         if let selection = state.selection {
             onAreaChanged(selection)
@@ -305,105 +255,13 @@ final class AreaSelectionController {
         for panel in panels {
             panel.orderFrontRegardless()
         }
-        if actionBarPanel == nil {
-            let panel = AreaActionBarPanel()
-            panel.callbacks.onRecord = { [weak self] in self?.record() }
-            panel.callbacks.onCancel = { [weak self] in self?.cancel() }
-            panel.callbacks.onTogglePause = { [weak self] in self?.onTogglePause() }
-            panel.callbacks.onStop = { [weak self] in self?.onStop() }
-            panel.callbacks.onDragChanged = { [weak self] in
-                self?.pillMoveChanged(to: NSEvent.mouseLocation.flipped)
-            }
-            panel.callbacks.onDragEnded = { [weak self] in
-                self?.pillMoveEnded()
-            }
-            panel.callbacks.isDragging = { [weak self] in
-                if case .moving = self?.state.drag {
-                    return true
-                }
-                return false
-            }
-            actionBarPanel = panel
-        }
     }
 
     private func refreshPanels() {
-        syncActionBarPanel()
         for panel in panels {
             panel.syncPassThrough()
             panel.selectionView.needsDisplay = true
         }
-        onLayoutChanged()
-    }
-
-    private func syncActionBarPanel() {
-        guard let actionBarPanel else {
-            actionBarPlacement = .hidden
-            return
-        }
-        let activeSelection: ScreenArea?
-        let barMode: AreaActionBar.Mode
-        switch presentation {
-        case .closed:
-            activeSelection = nil
-            barMode = .adjustable
-        case .selecting, .adjustable:
-            if case .moving = state.drag {
-                activeSelection = state.selection
-            } else {
-                activeSelection = state.canConfirm ? state.selection : nil
-            }
-            barMode = .adjustable
-        case .recording(let area, let mode):
-            activeSelection = state.selection ?? area
-            barMode = mode
-        }
-
-        guard let selection = activeSelection,
-              let display = panels.first(where: { $0.display.displayID == selection.displayID })?.display
-        else {
-            actionBarPlacement = .hidden
-            actionBarPanel.orderOut(nil)
-            return
-        }
-
-        let size = actionBarPanel.setMode(barMode)
-        let pad = AreaActionBar.shadowInset
-        let pillWidth = size.width - 2 * pad
-        let pillHeight = size.height - 2 * pad
-        let gap = HUDAccessory.gap
-        let margin: CGFloat = 12
-
-        let minPillX = display.frame.minX + margin
-        let maxPillX = max(minPillX, display.frame.maxX - pillWidth - margin)
-        let pillX = min(max(selection.rect.midX - pillWidth / 2, minPillX), maxPillX)
-
-        let avoid = hudAvoidRect()?.insetBy(dx: -gap, dy: -gap)
-        let aboveRect = CGRect(x: pillX, y: selection.rect.minY - gap - pillHeight, width: pillWidth, height: pillHeight)
-        let belowRect = CGRect(x: pillX, y: selection.rect.maxY + gap, width: pillWidth, height: pillHeight)
-
-        let pillY: CGFloat
-        if aboveRect.minY >= display.frame.minY + margin, !(avoid?.intersects(aboveRect) ?? false) {
-            pillY = aboveRect.minY
-            actionBarPlacement = .above
-        } else if belowRect.maxY <= display.frame.maxY - margin, !(avoid?.intersects(belowRect) ?? false) {
-            pillY = belowRect.minY
-            actionBarPlacement = .below
-        } else {
-            let minPillY = display.frame.minY + margin
-            let maxPillY = max(minPillY, display.frame.maxY - pillHeight - margin)
-            pillY = min(max(selection.rect.maxY - pillHeight - 14, minPillY), maxPillY)
-            actionBarPlacement = .insideBottom
-        }
-
-        let targetFrame = CGRect(x: pillX - pad, y: pillY - pad, width: size.width, height: size.height).flipped
-        if actionBarPanel.frame != targetFrame {
-            actionBarPanel.setFrame(targetFrame, display: true)
-        }
-        if !actionBarPanel.isVisible {
-            actionBarPanel.orderFrontRegardless()
-        }
-        actionBarPanel.syncPassThrough()
     }
 }
 
