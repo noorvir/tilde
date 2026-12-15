@@ -327,9 +327,9 @@ final class AreaSelectionView: NSView {
                 x = rect.minX + 8
                 y = rect.minY + 8
             }
-        case .insideTop:
+        case .insideBottom:
             x = rect.minX + 8
-            y = rect.maxY - boxHeight - 8
+            y = rect.minY + 8
         }
         x = min(max(x, 8), max(8, bounds.width - boxWidth - 8))
         y = min(max(y, 8), max(8, bounds.height - boxHeight - 8))

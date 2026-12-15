@@ -41,7 +41,7 @@ final class AreaSelectionController {
         case hidden
         case above
         case below
-        case insideTop
+        case insideBottom
     }
 
     private(set) var state = AreaSelectionState()
@@ -69,6 +69,8 @@ final class AreaSelectionController {
     /// Called when leaving interactive mode (e.g. starting recording) so another Tilde window takes key focus.
     var onRelinquishKey: () -> Void = {}
     var isOverPanel: (CGPoint) -> Bool = { _ in false }
+    /// Visible HUD + accessory bar rect in Quartz screen coordinates, so the pill avoids overlapping it.
+    var hudAvoidRect: () -> CGRect? = { nil }
     /// Preferred display for the empty-state hint (typically the HUD's or pointer's display).
     var hintDisplayID: () -> CGDirectDisplayID? = { nil }
     /// Notifies observers (such as onboarding tour pulse placement) when the floating pill updates.
@@ -376,18 +378,22 @@ final class AreaSelectionController {
         let maxPillX = max(minPillX, display.frame.maxX - pillWidth - margin)
         let pillX = min(max(selection.rect.midX - pillWidth / 2, minPillX), maxPillX)
 
+        let avoid = hudAvoidRect()?.insetBy(dx: -gap, dy: -gap)
+        let aboveRect = CGRect(x: pillX, y: selection.rect.minY - gap - pillHeight, width: pillWidth, height: pillHeight)
+        let belowRect = CGRect(x: pillX, y: selection.rect.maxY + gap, width: pillWidth, height: pillHeight)
+
         let pillY: CGFloat
-        if selection.rect.minY - gap - pillHeight >= display.frame.minY + margin {
-            pillY = selection.rect.minY - gap - pillHeight
+        if aboveRect.minY >= display.frame.minY + margin, !(avoid?.intersects(aboveRect) ?? false) {
+            pillY = aboveRect.minY
             actionBarPlacement = .above
-        } else if selection.rect.maxY + gap + pillHeight <= display.frame.maxY - margin {
-            pillY = selection.rect.maxY + gap
+        } else if belowRect.maxY <= display.frame.maxY - margin, !(avoid?.intersects(belowRect) ?? false) {
+            pillY = belowRect.minY
             actionBarPlacement = .below
         } else {
             let minPillY = display.frame.minY + margin
             let maxPillY = max(minPillY, display.frame.maxY - pillHeight - margin)
-            pillY = min(max(selection.rect.minY + 14, minPillY), maxPillY)
-            actionBarPlacement = .insideTop
+            pillY = min(max(selection.rect.maxY - pillHeight - 14, minPillY), maxPillY)
+            actionBarPlacement = .insideBottom
         }
 
         let targetFrame = CGRect(x: pillX - pad, y: pillY - pad, width: size.width, height: size.height).flipped

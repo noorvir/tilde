@@ -213,6 +213,7 @@ final class AnnotationController: ObservableObject {
             self.overlays.makeKey()
         }
         selection.isOverPanel = { [weak self] point in self?.isOverPanel(point) ?? false }
+        selection.hudAvoidRect = { [weak self] in self?.hud.visibleChromeRect?.flipped }
         selection.hintDisplayID = { [weak self] in self?.hud.display }
         selection.onLayoutChanged = { [weak self] in self?.onboarding.refreshPlacement() }
         return selection
