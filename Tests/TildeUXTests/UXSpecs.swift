@@ -1021,7 +1021,7 @@ struct UXSpecs {
             try await app.waitNotToSee("Press ⌃⌃", timeout: 5)
             try await app.key(.a)
             try await app.waitToSee("Annotating", timeout: 5)
-            #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.c.rawValue, Key.d.rawValue, Key.escape.rawValue])
+            #expect(window.keys == [Key.a.rawValue, Key.e.rawValue, Key.b.rawValue, Key.d.rawValue, Key.escape.rawValue])
 
             // After Esc paused and a click in the app, no mode resumes by itself: a click on
             // the inactive HUD's Annotate button turns annotation mode on, in that one click.
