@@ -11,6 +11,7 @@ final class AreaActionBarCallbacks {
     var onDragChanged: () -> Void = {}
     var onDragEnded: () -> Void = {}
     var isDragging: () -> Bool = { false }
+    var onRecordFrameChanged: (CGRect) -> Void = { _ in }
 }
 
 /// Separate floating panel for the compact area action pill so it remains clickable even while
@@ -25,6 +26,7 @@ final class AreaActionBarPanel: FloatingPanel, TildeChromeWindow {
     private let passThrough = PointerPassThrough()
     private var currentMode: AreaActionBar.Mode?
     private var cachedSize: CGSize = .zero
+    private var recordButtonContentRect: CGRect = .zero
 
     init() {
         hosting = AreaActionBarHostingView(rootView: AreaActionBar(mode: .adjustable, callbacks: callbacks))
@@ -33,6 +35,9 @@ final class AreaActionBarPanel: FloatingPanel, TildeChromeWindow {
         acceptsMouseMovedEvents = true
         ignoresMouseEvents = false
         contentView = hosting
+        callbacks.onRecordFrameChanged = { [weak self] rect in
+            self?.recordButtonContentRect = rect
+        }
         passThrough.window = self
         passThrough.takesPointerSync = { [weak self] point in
             guard let self else { return false }
@@ -73,6 +78,15 @@ final class AreaActionBarPanel: FloatingPanel, TildeChromeWindow {
 
     func containsChrome(_ point: NSPoint) -> Bool {
         isVisible && frame.insetBy(dx: AreaActionBar.shadowInset, dy: AreaActionBar.shadowInset).contains(point)
+    }
+
+    /// Screen point for an onboarding pulse dot over the floating pill's Record button, when visible.
+    var recordPulsePoint: NSPoint? {
+        guard isVisible, currentMode == .adjustable, recordButtonContentRect.width > 0 else {
+            return nil
+        }
+        let rect = HUDPanel.screenRect(ofContent: recordButtonContentRect, inWindow: frame)
+        return NSPoint(x: rect.maxX - 6, y: rect.maxY - 6)
     }
 
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
@@ -123,6 +137,7 @@ struct AreaActionBar: View {
                     help: "Record selected area",
                     action: { callbacks.onRecord() }
                 )
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { callbacks.onRecordFrameChanged($0) }
                 PillTextButton(title: "Cancel", key: "esc", isDestructive: false, action: { callbacks.onCancel() })
                     .help("Cancel area selection")
                     .accessibilityHint("Cancel area selection")

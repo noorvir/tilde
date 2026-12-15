@@ -47,6 +47,7 @@ No other keys. No ellipsis (`…` or `...`) in any text.
 | `recordStart` | Button of Record's bar that starts and pauses a clip. |
 | `screenArea` | Select screen area option in Record's source dropdown and picker. |
 | `wireframeTool` | Wireframe tool button in Draw's accessory bar. |
+| `drawDone` | Done button in Draw's accessory bar. |
 
 Defined in `HUDOnboarding.Anchor` (`Sources/TildeUI/HUD/HUDOnboarding.swift`). A new anchor needs a code change there.
 

@@ -472,9 +472,11 @@ struct OnboardingTests {
     }
 
     /// Taking the 0.3.16 tour always opens the source dropdown (even when the user previously
+    /// Taking the 0.3.16 tour always opens the source dropdown (even when the user previously
     /// used the window picker), places the coach mark to the right of "Select screen area"
-    /// below the recording bar, and finishes cleanly when "Select screen area" is chosen.
-    @Test func screenAreaTourOpensDropdownAndPlacesCoachMarkToTheRight() async throws {
+    /// below the recording bar, keeps the tour active below the recording bar once "Select screen
+    /// area" is clicked, and walks into step 2 ("Introducing wireframes") after recording or cancelling.
+    @Test func screenAreaTourOpensDropdownAndWalksIntoWireframeStep() async throws {
         let defaults = MemoryDefaults()
         defaults.set(SessionFlow.StartMode.annotating.rawValue, forKey: "LastMode")
         controller.onboarding = HUDOnboarding(controller: controller, version: "0.3.16", defaults: defaults)
@@ -485,6 +487,7 @@ struct OnboardingTests {
         let window = NSPanel(contentRect: hudFrame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HUDView(controller: controller))
         onboarding.showTours(beside: window)
+        defer { controller.areaSelection.close() }
 
         // Simulate a user who previously opened the full window picker.
         show(.open(SessionFlow.Open()))
@@ -515,10 +518,32 @@ struct OnboardingTests {
         #expect(placed.placement.frame.maxY <= recordBarBottom)
         #expect(abs((placed.placement.frame.maxY - placed.placement.arrow.x) - rowOnScreen.midY) < 0.01)
 
+        // Clicking the pulsing "Select screen area" row keeps Step 1 alive below the recording bar.
         controller.dispatch(.selectArea)
-        try await until { onboarding.model.flow.phase == .idle }
-        #expect(controller.isPickingArea)
+        try await until {
+            controller.isPickingArea
+                && onboarding.machine.phase == .coachMark(step: 1, anchor: "screenArea")
+        }
+        let areaPlaced = try #require(onboarding.coachMark(hudFrame: hudFrame, bounds: screen, verifiedVisible: true))
+        #expect(areaPlaced.placement.arrow.edge == .top)
         // Taking the tour must not overwrite the user's saved window-picker preference.
+        #expect(controller.flow.choosesInPicker)
+
+        // Finishing a clip (or cancelling out of area selection) walks automatically into Step 2 (Draw / Wireframe).
+        onboarding.did(.clipSaved)
+        try await until {
+            controller.isDrawing
+                && onboarding.machine.phase == .coachMark(step: 2, anchor: "wireframeTool")
+                && onboarding.anchors.frames["wireframeTool"] != nil
+        }
+
+        // Saving a wireframe note enters the "You're all set" end chip and restores the root mode.
+        onboarding.did(.noteSaved)
+        try await until {
+            onboarding.machine.phase == .ended
+                && onboarding.endTitle == "You're all set"
+                && !controller.isDrawing
+        }
         #expect(controller.flow.choosesInPicker)
     }
 
@@ -690,9 +715,15 @@ struct OnboardingTests {
         }
 
         onboarding.advanceTour()
-        try await until { onboarding.model.flow.phase == .idle }
-        #expect(!controller.isDrawing)
-        #expect(!controller.isRecordMode)
+        try await until {
+            onboarding.machine.phase == .ended
+                && onboarding.endTitle == "You're all set"
+                && !controller.isDrawing
+                && !controller.isRecordMode
+        }
         #expect(controller.pauses.isEmpty)
+
+        onboarding.advanceTour()
+        try await until { onboarding.model.flow.phase == .idle }
     }
 }

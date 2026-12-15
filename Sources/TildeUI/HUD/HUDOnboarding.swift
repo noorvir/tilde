@@ -31,6 +31,8 @@ final class HUDOnboarding {
         case screenArea
         /// Wireframe tool button in Draw's accessory bar.
         case wireframeTool
+        /// Done button in Draw's accessory bar.
+        case drawDone
     }
 
     /// Named placeholders that a step's title or text can interpolate, such as `{startShortcut}`.
@@ -90,10 +92,25 @@ final class HUDOnboarding {
     }
 
     func did(_ action: Action) {
-        if action == .screenAreaPicked || action == .wireframeToolPicked {
-            machine.markSourceChosen()
+        if action == .reportSent, !model.flow.isWelcome, model.flow.touring != nil {
+            while model.flow.touring != nil, model.flow.end == nil {
+                model.send(.next)
+            }
+            if model.flow.end != nil {
+                sourceCleanupClearedForSend()
+            }
         }
         model.send(.did(action.rawValue))
+    }
+
+    private func sourceCleanupClearedForSend() {
+        machine.markSourceChosen()
+    }
+
+    func refreshPlacement() {
+        if let hud = tourHUD {
+            placeTour(beside: hud)
+        }
     }
 
     func didChooseSource() {
@@ -143,8 +160,8 @@ final class HUDOnboarding {
         model = Onboarding(version: version ?? bundleVersion ?? "", isNewInstall: isNewInstall, anchors: anchors, content: content, defaults: defaults)
 
         let parts = [
-            controller.objectWillChange, controller.hud.objectWillChange, controller.notices.objectWillChange,
-            controller.browserOffer.objectWillChange, controller.savedVideos.objectWillChange,
+            controller.objectWillChange, controller.hud.objectWillChange, controller.drawing.objectWillChange,
+            controller.notices.objectWillChange, controller.browserOffer.objectWillChange, controller.savedVideos.objectWillChange,
         ]
         hudChanges = Publishers.MergeMany(parts)
             .receive(on: RunLoop.main)
@@ -214,7 +231,7 @@ final class HUDOnboarding {
         }
         let clipBusy = controller.recording != nil && controller.recording != .ready
         let hasQuestion = controller.flow.session?.question != nil
-        let canSwitchMode = !clipBusy && !hasQuestion && !controller.isPickingArea
+        let canSwitchMode = !clipBusy && !hasQuestion && !controller.pendingClipPreview
             && controller.flow.session?.panel != .preview && !controller.commentBox.hasText
         let pickKind: SessionFlow.PickKind?
         if case .picking(let kind) = controller.flow.session?.activity {
@@ -233,7 +250,8 @@ final class HUDOnboarding {
             hasQuestion: hasQuestion,
             hasRoomForOnboarding: controller.hasRoomForOnboarding,
             canSwitchMode: canSwitchMode,
-            pickKind: pickKind
+            pickKind: pickKind,
+            clipBusy: clipBusy
         )
     }
 
@@ -423,8 +441,16 @@ final class HUDOnboarding {
             target = .recordStart
         case .screenArea where controller?.isPickingOnScreen == true || controller?.isSourcePickerOpen == true:
             target = .screenArea
+        case .screenArea where controller?.isPickingArea == true:
+            return controller?.areaSelection.recordPulsePoint
         case .wireframeTool where controller?.isDrawing == true:
-            target = .wireframeTool
+            if controller?.drawing.isWireframeTool != true || controller?.drawing.isToolDown == true {
+                target = .wireframeTool
+            } else if controller?.drawing.panel.hasWireframes == true || controller?.drawing.panel.hasGroup == true {
+                target = .drawDone
+            } else {
+                return nil
+            }
         case .send where controller?.canSend == true:
             target = .send
         default:
@@ -467,7 +493,9 @@ final class HUDOnboarding {
             }
         }
 
-        let axis: CoachMarkPlacement.Axis = shown.anchor == Anchor.screenArea.rawValue ? .horizontal : .vertical
+        let isSideScreenArea = shown.anchor == Anchor.screenArea.rawValue
+            && (controller?.isPickingOnScreen == true || controller?.isSourcePickerOpen == true)
+        let axis: CoachMarkPlacement.Axis = isSideScreenArea ? .horizontal : .vertical
         let key = SizeKey(step: shown, number: number, count: count, values: values, keys: keys, axis: axis)
         let size: CGSize
         if let cached = cachedSize, cached.key == key {
@@ -523,7 +551,9 @@ final class HUDOnboarding {
         guard let pill = anchors.frames[Anchor.hud.rawValue] else {
             return nil
         }
-        if step.anchor == Anchor.screenArea.rawValue {
+        if step.anchor == Anchor.screenArea.rawValue,
+           controller?.isPickingOnScreen == true || controller?.isSourcePickerOpen == true
+        {
             guard let control = anchors.frames[step.anchor] else {
                 return nil
             }
@@ -536,6 +566,8 @@ final class HUDOnboarding {
                 return nil
             }
             control = button
+        } else if step.anchor == Anchor.screenArea.rawValue {
+            control = anchors.frames[Anchor.recordStart.rawValue] ?? pill
         } else {
             control = anchors.frames[step.anchor] ?? pill
         }
@@ -585,6 +617,7 @@ struct HUDTourMachine: Equatable {
         var hasRoomForOnboarding: Bool
         var canSwitchMode: Bool
         var pickKind: SessionFlow.PickKind? = nil
+        var clipBusy: Bool = false
 
         var isPickingSource: Bool {
             pickKind == .onScreen || pickKind == .picker
@@ -630,7 +663,7 @@ struct HUDTourMachine: Equatable {
     mutating func takeCleanupEffects(in snapshot: Snapshot) -> [Effect] {
         let cleanup = sourceCleanup
         sourceCleanup = .none
-        guard snapshot.isPickingSource || (snapshot.mode == .record && !snapshot.isPickingArea) || snapshot.mode == .draw else {
+        guard snapshot.isPickingSource || snapshot.isPickingArea || (snapshot.mode == .record && !snapshot.clipBusy) || snapshot.mode == .draw else {
             return []
         }
         switch cleanup {
@@ -650,7 +683,7 @@ struct HUDTourMachine: Equatable {
             if snapshot.mode == .draw {
                 return [.dispatchSession(.toggleRecordingMode)]
             }
-            return snapshot.isPickingSource ? [.dispatchSession(.pickSource)] : []
+            return (snapshot.isPickingSource || snapshot.isPickingArea) ? [.dispatchSession(.pickSource)] : []
         }
     }
 
@@ -674,7 +707,7 @@ struct HUDTourMachine: Equatable {
         }
         if !flow.isWelcome {
             if step.anchor == HUDOnboarding.Anchor.screenArea.rawValue {
-                guard snapshot.isPickingSource else {
+                guard snapshot.isPickingSource || snapshot.isPickingArea else {
                     return .waiting(step: number, anchor: step.anchor)
                 }
             } else if step.anchor == HUDOnboarding.Anchor.wireframeTool.rawValue {
@@ -739,6 +772,8 @@ struct HUDTourMachine: Equatable {
                     effects.append(.sendOnboarding(.next))
                 case (.draw, .noMode) where previous.mode == .draw:
                     effects.append(.sendOnboarding(.next))
+                case (.wireframeTool, .noMode) where previous.mode == .draw:
+                    effects.append(.sendOnboarding(.next))
                 case (.wireframeTool, let newMode) where previous.mode == .draw && newMode != .draw:
                     effects.append(.sendOnboarding(.skip))
                     sourceCleanup = .none
@@ -746,14 +781,12 @@ struct HUDTourMachine: Equatable {
                     break
                 }
             }
-            if step.anchor == HUDOnboarding.Anchor.screenArea.rawValue,
-               previous.isPickingSource, !snapshot.isPickingSource
-            {
-                effects.append(.sendOnboarding(.skip))
-                if !snapshot.isPickingArea {
+            if step.anchor == HUDOnboarding.Anchor.screenArea.rawValue {
+                if previous.isPickingArea, !snapshot.isPickingArea, !snapshot.clipBusy {
+                    effects.append(.sendOnboarding(.next))
+                } else if previous.isPickingSource, !snapshot.isPickingSource, !snapshot.isPickingArea {
+                    effects.append(.sendOnboarding(.skip))
                     effects.append(contentsOf: takeCleanupEffects(in: snapshot))
-                } else {
-                    sourceCleanup = .none
                 }
             }
             if !effects.isEmpty {
@@ -775,6 +808,7 @@ struct HUDTourMachine: Equatable {
             }
             if step.isEnd {
                 phase = .ended
+                effects.append(contentsOf: takeCleanupEffects(in: snapshot))
                 effects.append(.startEndTimer)
                 return effects
             }

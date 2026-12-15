@@ -71,6 +71,13 @@ final class AreaSelectionController {
     var isOverPanel: (CGPoint) -> Bool = { _ in false }
     /// Preferred display for the empty-state hint (typically the HUD's or pointer's display).
     var hintDisplayID: () -> CGDirectDisplayID? = { nil }
+    /// Notifies observers (such as onboarding tour pulse placement) when the floating pill updates.
+    var onLayoutChanged: () -> Void = {}
+
+    /// Screen point for pulsing the floating pill's Record button once an area is selected.
+    var recordPulsePoint: NSPoint? {
+        actionBarPanel?.recordPulsePoint
+    }
 
     var isOpen: Bool {
         presentation.isOpen
@@ -143,6 +150,7 @@ final class AreaSelectionController {
         state.drag = nil
         if wasOpen {
             NSCursor.arrow.set()
+            onLayoutChanged()
         }
     }
 
@@ -319,6 +327,7 @@ final class AreaSelectionController {
             panel.syncPassThrough()
             panel.selectionView.needsDisplay = true
         }
+        onLayoutChanged()
     }
 
     private func syncActionBarPanel() {

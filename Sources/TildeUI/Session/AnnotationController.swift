@@ -214,6 +214,7 @@ final class AnnotationController: ObservableObject {
         }
         selection.isOverPanel = { [weak self] point in self?.isOverPanel(point) ?? false }
         selection.hintDisplayID = { [weak self] in self?.hud.display }
+        selection.onLayoutChanged = { [weak self] in self?.onboarding.refreshPlacement() }
         return selection
     }()
     /// What the HUD says for a moment: a notice, the note after a pause, the confirmation after Send.
@@ -232,6 +233,8 @@ final class AnnotationController: ObservableObject {
     let drawLifecycle = DrawLifecycle()
     /// Draw's shapes that ↩ has not finished, as the canvas counted them at the last Esc.
     var countedShapes = 0
+    /// True between `.clipFinished` and `keepClip`'s deferred `preview(...)` open.
+    var pendingClipPreview = false
     /// The note that the delete question asks about.
     var deleteAsked: Draft.ID?
     /// The id that the open comment has in the saved record, until it is a note.

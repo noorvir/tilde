@@ -68,13 +68,19 @@
         {
           "anchor": "screenArea",
           "title": "Record a screen area",
-          "text": "Pick part of your screen to record."
+          "text": "Pick part of your screen to record.",
+          "advance": "clipSaved"
         },
         {
           "anchor": "wireframeTool",
           "title": "Introducing wireframes",
           "text": "Draw wireframes directly on your screen.",
-          "advance": "wireframeToolPicked"
+          "advance": "noteSaved"
+        },
+        {
+          "anchor": "hud",
+          "title": "You're all set",
+          "end": true
         }
       ]
     },

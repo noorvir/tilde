@@ -56,7 +56,9 @@ extension AnnotationController {
     func keepClip(_ draft: Draft) {
         let sessionID = session?.id
         drafts.append(draft)
+        pendingClipPreview = true
         Task { @MainActor in
+            defer { self.pendingClipPreview = false }
             guard self.session?.id == sessionID,
                   self.drafts.contains(where: { $0.id == draft.id })
             else {

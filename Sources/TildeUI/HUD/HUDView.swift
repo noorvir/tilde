@@ -215,6 +215,7 @@ struct HUDView: View {
             controller.dispatch(.finishDrawing)
         }
         .fixedSize()
+        .onboardingAnchor(.drawDone)
     }
 
     /// Draw's tools and colours. No tool is on after Esc put the tool down.
