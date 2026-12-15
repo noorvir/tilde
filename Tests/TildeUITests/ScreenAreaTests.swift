@@ -304,7 +304,7 @@ struct ScreenAreaTests {
     }
 
     @MainActor
-    @Test func draggingReplacementInSelectingDoesNotOverwriteSavedDefaults() async throws {
+    @Test func draggingReplacementInSelectingSavesPositionAcrossCancel() async throws {
         let controller = try await Fixtures.controller()
         let display = try #require(DisplayBounds.active.first)
         let committed = ScreenArea(
@@ -324,9 +324,10 @@ struct ScreenAreaTests {
         controller.dispatch(.pickSource)
         controller.dispatch(.selectArea)
         controller.areaSelectionChanged(replacement)
+        controller.cancelAreaMode()
 
         let saved = ScreenArea.load(from: controller.defaults, displays: [display])
-        #expect(saved == committed)
+        #expect(saved == replacement)
     }
 
     @MainActor

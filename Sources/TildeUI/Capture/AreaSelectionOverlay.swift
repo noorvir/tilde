@@ -94,6 +94,9 @@ final class AreaSelectionController {
             return
         }
         let previous = presentation
+        if previous == next, !panels.isEmpty {
+            return
+        }
         presentation = next
 
         switch (previous, next) {
@@ -119,8 +122,10 @@ final class AreaSelectionController {
         }
 
         let interactive = next.isInteractive
-        for panel in panels {
-            panel.setInteractive(interactive)
+        if !previous.isOpen || previous.isInteractive != interactive {
+            for panel in panels {
+                panel.setInteractive(interactive)
+            }
         }
 
         refreshPanels()
@@ -169,7 +174,11 @@ final class AreaSelectionController {
         guard isOpen else {
             return
         }
-        let previous = previousDisplays.isEmpty ? panels.map(\.display) : previousDisplays
+        let currentPanels = panels.map(\.display)
+        if currentPanels == displays {
+            return
+        }
+        let previous = previousDisplays.isEmpty ? currentPanels : previousDisplays
         state.revalidate(from: previous, to: displays)
         for panel in panels {
             panel.close()
@@ -386,9 +395,13 @@ final class AreaSelectionController {
             actionBarPlacement = .insideTop
         }
 
-        let quartzFrame = CGRect(x: pillX - pad, y: pillY - pad, width: size.width, height: size.height)
-        actionBarPanel.setFrame(quartzFrame.flipped, display: true)
-        actionBarPanel.orderFrontRegardless()
+        let targetFrame = CGRect(x: pillX - pad, y: pillY - pad, width: size.width, height: size.height).flipped
+        if actionBarPanel.frame != targetFrame {
+            actionBarPanel.setFrame(targetFrame, display: true)
+        }
+        if !actionBarPanel.isVisible {
+            actionBarPanel.orderFrontRegardless()
+        }
         actionBarPanel.syncPassThrough()
     }
 }
