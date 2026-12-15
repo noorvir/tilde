@@ -37,6 +37,11 @@ final class HUDPlacement: ObservableObject {
         return shown ?? NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main
     }
 
+    /// Visible HUD chrome (pill and accessory bar) in AppKit screen coordinates, when shown.
+    var visibleChromeRect: NSRect? {
+        isShown ? panel.visibleChromeRect : nil
+    }
+
     init(browser: BrowserController, makePanel: @escaping () -> HUDPanel) {
         self.browser = browser
         self.makePanel = makePanel
