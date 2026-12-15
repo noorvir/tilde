@@ -235,8 +235,9 @@ struct ScreenAreaTests {
             controller.defaults.removeObject(forKey: ScreenArea.usesSavedKey)
         }
 
-        // Opening the source dropdown, choosing Select screen area, and pressing Escape cancels
-        // picking without wiping the committed area.
+        // With no saved area in defaults, Select screen area enters `.picking(.area)`, and
+        // finishing a drag commits straight into Record-ready adjustable mode with saved defaults.
+        controller.defaults.removeObject(forKey: ScreenArea.storageKey)
         controller.dispatch(.pickSource)
         controller.dispatch(.selectArea)
         let enteredPicking = controller.isPickingArea
@@ -251,12 +252,22 @@ struct ScreenAreaTests {
         #expect(keptSource == .area(committed))
         #expect(keptSavedFlag)
 
-        // Cancelling from Record-ready clears the committed area and saved preference.
+        // With a saved area in defaults, Select screen area commits directly into Record-ready
+        // adjustable mode so the dropdown shows the area and clicks pass through.
+        ScreenArea.save(committed, to: controller.defaults, displays: [display])
+        controller.scope.set(nil)
+        controller.dispatch(.pickSource)
+        controller.dispatch(.selectArea)
+        let committedDirectly = !controller.isPickingArea && controller.recording == .ready && controller.scope.source == .area(committed)
+        #expect(committedDirectly)
+
+        // Cancelling from Record-ready clears the active source while preserving the saved rect.
         controller.cancelAreaMode()
         let clearedSource = controller.scope.source
         let clearedSavedFlag = controller.defaults.bool(forKey: ScreenArea.usesSavedKey)
         #expect(clearedSource == nil)
         #expect(!clearedSavedFlag)
+        #expect(ScreenArea.load(from: controller.defaults, displays: [display]) == committed)
     }
 
     @MainActor
@@ -304,30 +315,30 @@ struct ScreenAreaTests {
     }
 
     @MainActor
-    @Test func draggingReplacementInSelectingSavesPositionAcrossCancel() async throws {
+    @Test func draggingInSelectingCommitsDirectlyIntoAdjustableModeAndSavesPosition() async throws {
         let controller = try await Fixtures.controller()
         let display = try #require(DisplayBounds.active.first)
-        let committed = ScreenArea(
-            displayID: display.displayID,
-            rect: CGRect(x: display.frame.minX + 40, y: display.frame.minY + 40, width: 220, height: 160)
-        )
-        let replacement = ScreenArea(
+        let drawn = ScreenArea(
             displayID: display.displayID,
             rect: CGRect(x: display.frame.minX + 300, y: display.frame.minY + 200, width: 320, height: 240)
         )
-        ScreenArea.save(committed, to: controller.defaults, displays: [display])
-        controller.defaults.set(true, forKey: ScreenArea.usesSavedKey)
+        controller.defaults.removeObject(forKey: ScreenArea.storageKey)
+        controller.defaults.removeObject(forKey: ScreenArea.usesSavedKey)
         controller.setStateForTesting(session: Fixtures.session(), drafts: [], mode: .open(SessionFlow.Open(activity: .recording(.ready))))
-        controller.scope.set(.area(committed))
         defer { controller.areaSelection.close() }
 
         controller.dispatch(.pickSource)
         controller.dispatch(.selectArea)
-        controller.areaSelectionChanged(replacement)
-        controller.cancelAreaMode()
+        let inPicking = controller.isPickingArea
+        #expect(inPicking)
 
+        controller.areaSelectionChanged(drawn)
+        let committed = !controller.isPickingArea && controller.recording == .ready && controller.scope.source == .area(drawn)
+        let usesSaved = controller.defaults.bool(forKey: ScreenArea.usesSavedKey)
         let saved = ScreenArea.load(from: controller.defaults, displays: [display])
-        #expect(saved == replacement)
+        #expect(committed)
+        #expect(usesSaved)
+        #expect(saved == drawn)
     }
 
     @MainActor
