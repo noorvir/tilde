@@ -66,16 +66,15 @@
       ],
       "steps": [
         {
+          "anchor": "wireframeTool",
+          "title": "Introducing wireframes",
+          "text": "Draw wireframes directly on your screen."
+        },
+        {
           "anchor": "screenArea",
           "title": "Record a screen area",
           "text": "Pick part of your screen to record.",
-          "advance": "clipSaved"
-        },
-        {
-          "anchor": "wireframeTool",
-          "title": "Introducing wireframes",
-          "text": "Draw wireframes directly on your screen.",
-          "advance": "noteSaved"
+          "advance": "screenAreaPicked"
         },
         {
           "anchor": "hud",

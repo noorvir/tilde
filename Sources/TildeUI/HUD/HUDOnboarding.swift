@@ -92,6 +92,9 @@ final class HUDOnboarding {
     }
 
     func did(_ action: Action) {
+        if action == .screenAreaPicked {
+            machine.markSourceChosen()
+        }
         if action == .reportSent, !model.flow.isWelcome, model.flow.touring != nil {
             while model.flow.touring != nil, model.flow.end == nil {
                 model.send(.next)
@@ -441,13 +444,9 @@ final class HUDOnboarding {
             target = .recordStart
         case .screenArea where controller?.isPickingOnScreen == true || controller?.isSourcePickerOpen == true:
             target = .screenArea
-        case .screenArea where controller?.isPickingArea == true:
-            return controller?.areaSelection.recordPulsePoint
         case .wireframeTool where controller?.isDrawing == true:
             if controller?.drawing.isWireframeTool != true || controller?.drawing.isToolDown == true {
                 target = .wireframeTool
-            } else if controller?.drawing.panel.hasWireframes == true || controller?.drawing.panel.hasGroup == true {
-                target = .drawDone
             } else {
                 return nil
             }
@@ -707,7 +706,7 @@ struct HUDTourMachine: Equatable {
         }
         if !flow.isWelcome {
             if step.anchor == HUDOnboarding.Anchor.screenArea.rawValue {
-                guard snapshot.isPickingSource || snapshot.isPickingArea else {
+                guard snapshot.isPickingSource else {
                     return .waiting(step: number, anchor: step.anchor)
                 }
             } else if step.anchor == HUDOnboarding.Anchor.wireframeTool.rawValue {
