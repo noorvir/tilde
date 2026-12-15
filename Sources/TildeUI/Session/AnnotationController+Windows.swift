@@ -264,19 +264,17 @@ extension AnnotationController {
         }
     }
 
-    /// Persists an adjusted screen area and marks screen-area mode active so Cancel and app
-    /// restarts remember both the mode and the position.
+    /// Persists an adjusted screen area immediately on mouse-up and commits `.picking(.area)`
+    /// into Record-ready `.adjustable` mode so the dropdown updates and clicks pass through.
     func areaSelectionChanged(_ area: ScreenArea) {
-        guard isPickingArea || recording == .ready else {
+        if isPickingArea {
+            choose(.area(area))
             return
         }
-        let displays = activeDisplays()
-        lastDisplays = displays
-        ScreenArea.save(area, to: defaults, displays: displays)
-        defaults.set(true, forKey: ScreenArea.usesSavedKey)
-        if !isPickingArea, recording == .ready, scope.source != .area(area) {
-            scope.set(.area(area))
+        guard recording == .ready else {
+            return
         }
+        commitSavedArea(area)
     }
 
     /// Starts recording the selected area from either area-picking or Record-ready mode.
