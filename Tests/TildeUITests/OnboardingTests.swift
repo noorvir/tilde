@@ -33,7 +33,7 @@ struct OnboardingTests {
         controller.drawing.panel.hide()
         show(.idle)
         window.contentView = nil
-        window.close()
+        window.orderOut(nil)
     }
 
     // MARK: - The offer
