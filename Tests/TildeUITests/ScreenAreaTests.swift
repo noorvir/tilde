@@ -106,12 +106,13 @@ struct ScreenAreaTests {
         #expect(state.hitTest(at: CGPoint(x: 200, y: 500), on: primary.displayID) == .handle(.bottomLeft))
         #expect(state.hitTest(at: CGPoint(x: 598, y: 498), on: primary.displayID) == .handle(.bottomRight))
 
-        #expect(state.hitTest(at: CGPoint(x: 400, y: 202), on: primary.displayID) == .handle(.top))
+        // Top-center notch moves the frame; bottom/left/right notches resize.
+        #expect(state.hitTest(at: CGPoint(x: 400, y: 202), on: primary.displayID) == .move)
         #expect(state.hitTest(at: CGPoint(x: 400, y: 498), on: primary.displayID) == .handle(.bottom))
         #expect(state.hitTest(at: CGPoint(x: 203, y: 350), on: primary.displayID) == .handle(.left))
         #expect(state.hitTest(at: CGPoint(x: 597, y: 350), on: primary.displayID) == .handle(.right))
 
-        // Frame border outside corners and mid-edge resize notches moves the area.
+        // Frame border outside corners and resize notches moves the area.
         #expect(state.hitTest(at: CGPoint(x: 260, y: 202), on: primary.displayID) == .move)
         #expect(state.hitTest(at: CGPoint(x: 597, y: 260), on: primary.displayID) == .move)
 

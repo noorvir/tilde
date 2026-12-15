@@ -267,13 +267,8 @@ final class AreaSelectionView: NSView {
             drawHandleShape(circle)
         }
 
-        let horizontalEdges = [
-            CGRect(x: rect.midX - 8, y: rect.minY - 2.5, width: 16, height: 5),
-            CGRect(x: rect.midX - 8, y: rect.maxY - 2.5, width: 16, height: 5),
-        ]
-        for bar in horizontalEdges {
-            drawHandleShape(NSBezierPath(roundedRect: bar, xRadius: 2.5, yRadius: 2.5))
-        }
+        let bottomEdge = CGRect(x: rect.midX - 8, y: rect.maxY - 2.5, width: 16, height: 5)
+        drawHandleShape(NSBezierPath(roundedRect: bottomEdge, xRadius: 2.5, yRadius: 2.5))
 
         let verticalEdges = [
             CGRect(x: rect.minX - 2.5, y: rect.midY - 8, width: 5, height: 16),
@@ -283,13 +278,10 @@ final class AreaSelectionView: NSView {
             drawHandleShape(NSBezierPath(roundedRect: bar, xRadius: 2.5, yRadius: 2.5))
         }
 
-        if rect.width >= 96 {
-            let gripWidth: CGFloat = 24
-            let gripHeight: CGFloat = 8
-            let gripX = rect.minX + min(40, rect.width * 0.25) - gripWidth / 2
-            let gripRect = CGRect(x: gripX, y: rect.minY - gripHeight / 2, width: gripWidth, height: gripHeight)
-            drawMoveGrip(in: gripRect)
-        }
+        let gripWidth: CGFloat = 24
+        let gripHeight: CGFloat = 8
+        let gripRect = CGRect(x: rect.midX - gripWidth / 2, y: rect.minY - gripHeight / 2, width: gripWidth, height: gripHeight)
+        drawMoveGrip(in: gripRect)
     }
 
     private func drawMoveGrip(in rect: CGRect) {

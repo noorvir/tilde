@@ -82,7 +82,7 @@ struct AreaSelectionState: Equatable, Sendable {
 
         if onHorizontal, abs(point.x - rect.midX) <= notch {
             if abs(point.y - rect.minY) <= band {
-                return .handle(.top)
+                return .move
             }
             if abs(point.y - rect.maxY) <= band {
                 return .handle(.bottom)
