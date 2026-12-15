@@ -339,7 +339,7 @@ export function clearPointerPress() {
 // With no tool nothing draws: presses on Draw shapes (or their handles) go to Excalidraw's
 // selection tool; presses on empty space are blocked from starting a marquee box and clear selection.
 export function blockPressWithNoTool(event) {
-  if (!isSelectMode || drawState.editing || isTextField(event.target)) return;
+  if (!isSelectMode || drawState.editing || isTextField(event.target) || api?.getAppState().editingTextElement) return;
   if (isNoToolDragging()) {
     if (event.type === "pointerup") {
       if (drawState.press.kind === "active") drawState.press.noTool = false;

@@ -31,8 +31,6 @@ final class HUDOnboarding {
         case screenArea
         /// Wireframe tool button in Draw's accessory bar.
         case wireframeTool
-        /// Done button in Draw's accessory bar.
-        case drawDone
     }
 
     /// Named placeholders that a step's title or text can interpolate, such as `{startShortcut}`.
@@ -56,7 +54,6 @@ final class HUDOnboarding {
         case clipSaved
         case reportSent
         case screenAreaPicked
-        case wireframeToolPicked
     }
 
     private var values: [String: String] {
@@ -100,14 +97,10 @@ final class HUDOnboarding {
                 model.send(.next)
             }
             if model.flow.end != nil {
-                sourceCleanupClearedForSend()
+                machine.markSourceChosen()
             }
         }
         model.send(.did(action.rawValue))
-    }
-
-    private func sourceCleanupClearedForSend() {
-        machine.markSourceChosen()
     }
 
     func refreshPlacement() {
@@ -628,7 +621,7 @@ struct HUDTourMachine: Equatable {
     }
 
     /// Restoration work owed when the tour switched modes or opened Record's source dropdown.
-    enum SourceCleanup: Equatable {
+    enum ModeCleanup: Equatable {
         case none
         case restoreMode(Mode)
     }
@@ -642,7 +635,7 @@ struct HUDTourMachine: Equatable {
 
     private(set) var phase: Phase = .idle
     private(set) var preparedStep: Int?
-    private(set) var sourceCleanup: SourceCleanup = .none
+    private(set) var modeCleanup: ModeCleanup = .none
     private var lastSnapshot: Snapshot?
     /// Mode transition requested by the tour itself, so it is not misread as a user action.
     private var requestedMode: Mode?
@@ -650,18 +643,18 @@ struct HUDTourMachine: Equatable {
     /// Clears a pending mode request if the session declined the dispatch.
     mutating func clearRequestedMode() {
         requestedMode = nil
-        sourceCleanup = .none
+        modeCleanup = .none
     }
 
-    /// Clears pending source-dropdown cleanup once the user chooses a source or screen area.
+    /// Clears pending mode/dropdown cleanup once the user chooses a source or screen area.
     mutating func markSourceChosen() {
-        sourceCleanup = .none
+        modeCleanup = .none
     }
 
-    /// Consumes `sourceCleanup` and returns any session events needed to restore the prior mode or close the dropdown.
+    /// Consumes `modeCleanup` and returns any session events needed to restore the prior mode or close the dropdown.
     mutating func takeCleanupEffects(in snapshot: Snapshot) -> [Effect] {
-        let cleanup = sourceCleanup
-        sourceCleanup = .none
+        let cleanup = modeCleanup
+        modeCleanup = .none
         guard snapshot.isPickingSource || snapshot.isPickingArea || (snapshot.mode == .record && !snapshot.clipBusy) || snapshot.mode == .draw else {
             return []
         }
@@ -671,7 +664,7 @@ struct HUDTourMachine: Equatable {
         case .restoreMode(.draw):
             return snapshot.mode == .draw ? [] : [.dispatchSession(.startDrawing)]
         case .restoreMode(.annotate):
-            return [.dispatchSession(.toggleAnnotating)]
+            return snapshot.mode == .annotate ? [] : [.dispatchSession(.toggleAnnotating)]
         case .restoreMode(.noMode):
             switch snapshot.mode {
             case .record: return [.dispatchSession(.toggleRecordingMode)]
@@ -733,7 +726,7 @@ struct HUDTourMachine: Equatable {
             phase = .idle
             preparedStep = nil
             requestedMode = nil
-            sourceCleanup = .none
+            modeCleanup = .none
             lastSnapshot = snapshot
             effects.append(.sendOnboarding(.interrupt))
             return effects
@@ -746,7 +739,7 @@ struct HUDTourMachine: Equatable {
             phase = .idle
             preparedStep = nil
             requestedMode = nil
-            sourceCleanup = .none
+            modeCleanup = .none
             lastSnapshot = snapshot
             return effects
         }
@@ -775,7 +768,7 @@ struct HUDTourMachine: Equatable {
                     effects.append(.sendOnboarding(.next))
                 case (.wireframeTool, let newMode) where previous.mode == .draw && newMode != .draw:
                     effects.append(.sendOnboarding(.skip))
-                    sourceCleanup = .none
+                    modeCleanup = .none
                 default:
                     break
                 }
@@ -785,7 +778,11 @@ struct HUDTourMachine: Equatable {
                     effects.append(.sendOnboarding(.next))
                 } else if previous.isPickingSource, !snapshot.isPickingSource, !snapshot.isPickingArea {
                     effects.append(.sendOnboarding(.skip))
-                    effects.append(contentsOf: takeCleanupEffects(in: snapshot))
+                    if snapshot.mode == previous.mode {
+                        effects.append(contentsOf: takeCleanupEffects(in: snapshot))
+                    } else {
+                        modeCleanup = .none
+                    }
                 }
             }
             if !effects.isEmpty {
@@ -823,8 +820,8 @@ struct HUDTourMachine: Equatable {
                     requestedMode = .record
                     effects.append(.dispatchSession(.toggleRecordingMode))
                 case .screenArea:
-                    if sourceCleanup == .none {
-                        sourceCleanup = .restoreMode(snapshot.mode)
+                    if modeCleanup == .none {
+                        modeCleanup = .restoreMode(snapshot.mode)
                     }
                     if snapshot.mode != .record {
                         requestedMode = .record
@@ -834,8 +831,8 @@ struct HUDTourMachine: Equatable {
                         effects.append(.dispatchSession(.openSourceDropdown))
                     }
                 case .wireframeTool:
-                    if sourceCleanup == .none {
-                        sourceCleanup = .restoreMode(snapshot.mode)
+                    if modeCleanup == .none {
+                        modeCleanup = .restoreMode(snapshot.mode)
                     }
                     if snapshot.mode != .draw {
                         requestedMode = .draw

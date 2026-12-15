@@ -74,11 +74,6 @@ final class AreaSelectionController {
     /// Notifies observers (such as onboarding tour pulse placement) when the floating pill updates.
     var onLayoutChanged: () -> Void = {}
 
-    /// Screen point for pulsing the floating pill's Record button once an area is selected.
-    var recordPulsePoint: NSPoint? {
-        actionBarPanel?.recordPulsePoint
-    }
-
     var isOpen: Bool {
         presentation.isOpen
     }

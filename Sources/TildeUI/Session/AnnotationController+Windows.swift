@@ -323,6 +323,9 @@ extension AnnotationController {
         if !previous.isEmpty, displays == previous {
             return
         }
+        // Revalidate any live overlay selection before updating `scope.source` so display-local
+        // translation runs once rather than twice.
+        areaSelection.screensChanged(from: previous, to: displays)
         if case .area(let area) = scope.source {
             if let valid = ScreenArea.resolve(area, from: previous, to: displays) {
                 let areaMoved = valid != area
@@ -344,7 +347,6 @@ extension AnnotationController {
         {
             scope.set(.area(saved))
         }
-        areaSelection.screensChanged(from: previous, to: displays)
         syncAreaOverlay()
         if isOpen, !overlays.isEmpty {
             layoutOverlays()

@@ -27,12 +27,17 @@ extension AnnotationController {
         if discardCanvasIfEditing, hadShownNote {
             drawing.panel.discardNewShapes()
         }
+        if !isDrawing {
+            wireframe.reset()
+            drawing.panel.hide()
+        }
     }
 
     func openShapeComment() {
         let sessionID = session?.id
         let epoch = drawLifecycle.epoch
         let generation = flowGeneration
+        let hasShapes = drawing.panel.hasGroup || drawing.panel.hasWireframes
         // Claim any restored-note identity synchronously so a rapid Done before `takeNewShapes`
         // completes cannot see the same `editingNote` and delete the note being saved here.
         let replaces = wireframe.editingNote.id
@@ -40,7 +45,7 @@ extension AnnotationController {
         wireframe.editingNote = .none
         wireframe.resetWindow()
         let outgoingBackup = drawLifecycle.takeLiveBackup()
-        drawLifecycle.startKeeping(initialBackup: outgoingBackup) { [self] token, previous in
+        drawLifecycle.startKeeping(hasShapes: hasShapes, initialBackup: outgoingBackup) { [self] token, previous in
             await previous?.value
             if session?.id == sessionID, drawLifecycle.epoch == epoch, drawLifecycle.isKeeping(token), isDrawing {
                 await addDrawingNote(replacing: replaces, targetWindow: targetWindow, generation: generation)
@@ -143,9 +148,6 @@ extension AnnotationController {
     func setDrawingTool(_ tool: String) {
         drawing.setTool(tool)
         updateOverlayInput()
-        if tool == "wireframe" {
-            onboarding.did(.wireframeToolPicked)
-        }
         if commentBox.isOpen {
             commentBox.focus()
         }

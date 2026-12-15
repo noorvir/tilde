@@ -201,7 +201,9 @@ final class DrawLifecycle {
             _ = takeLiveBackup()
         }
         cancelPendingEdit()
+        keeping?.task.cancel()
         keeping = nil
+        moving?.task.cancel()
         moving = nil
     }
 
