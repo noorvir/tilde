@@ -111,6 +111,10 @@ struct ScreenAreaTests {
         #expect(state.hitTest(at: CGPoint(x: 203, y: 350), on: primary.displayID) == .handle(.left))
         #expect(state.hitTest(at: CGPoint(x: 597, y: 350), on: primary.displayID) == .handle(.right))
 
+        // Frame border outside corners and mid-edge resize notches moves the area.
+        #expect(state.hitTest(at: CGPoint(x: 260, y: 202), on: primary.displayID) == .move)
+        #expect(state.hitTest(at: CGPoint(x: 597, y: 260), on: primary.displayID) == .move)
+
         #expect(state.hitTest(at: CGPoint(x: 400, y: 350), on: primary.displayID) == .interior)
         #expect(state.hitTest(at: CGPoint(x: 50, y: 50), on: primary.displayID) == .outside)
         #expect(state.hitTest(at: CGPoint(x: 400, y: 350), on: secondary.displayID) == .outside)
@@ -216,7 +220,7 @@ struct ScreenAreaTests {
         #expect(AreaSelectionController.Presentation.selecting(area).allowsCreateAnywhere)
         #expect(AreaSelectionController.Presentation.adjustable(area).isInteractive)
         #expect(!AreaSelectionController.Presentation.adjustable(area).allowsCreateAnywhere)
-        #expect(!AreaSelectionController.Presentation.recording(area, .recording).isInteractive)
+        #expect(!AreaSelectionController.Presentation.recording(area, isRecording: true).isInteractive)
     }
 
     @MainActor
