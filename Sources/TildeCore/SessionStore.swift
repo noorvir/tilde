@@ -164,7 +164,18 @@ public final class SessionStore: ObservableObject {
 
     /// Whether text has the form of a session id that Tilde makes, such as `14d2dc23`.
     public static func isSessionID(_ text: String) -> Bool {
-        text.wholeMatch(of: #/[0-9a-f]{8}/#) != nil
+        let utf8 = text.utf8
+        guard utf8.count == 8 else {
+            return false
+        }
+        for byte in utf8 {
+            let isDigit = byte >= 0x30 && byte <= 0x39
+            let isHexLower = byte >= 0x61 && byte <= 0x66
+            if !isDigit && !isHexLower {
+                return false
+            }
+        }
+        return true
     }
 
     public static func newID() -> String {

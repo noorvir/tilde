@@ -13,19 +13,32 @@ struct NoteFingerprint: Equatable, Sendable {
     static let context: CGFloat = 40
     /// Grey levels, row by row.
     let levels: [UInt8]
-
+    private let mean: Double
+    private let sumSqCentered: Double
     /// A plain area looks the same on any page, so it confirms nothing about an element.
-    var isPlain: Bool {
+    let isPlain: Bool
+
+    static func == (lhs: NoteFingerprint, rhs: NoteFingerprint) -> Bool {
+        lhs.levels == rhs.levels
+    }
+
+    private static func stats(of levels: [UInt8]) -> (mean: Double, sumSqCentered: Double, isPlain: Bool) {
         guard !levels.isEmpty else {
-            return true
+            return (0, 0, true)
         }
-        let n = vDSP_Length(levels.count)
-        var floats = [Float](repeating: 0, count: levels.count)
+        let count = levels.count
+        let n = vDSP_Length(count)
+        var floats = [Float](repeating: 0, count: count)
         vDSP_vfltu8(levels, 1, &floats, 1, n)
-        var mean: Float = 0
-        var stdDev: Float = 0
-        vDSP_normalize(floats, 1, nil, 1, &mean, &stdDev, n)
-        return Double(stdDev) < 3
+        var meanF: Float = 0
+        var sumSqF: Float = 0
+        vDSP_meanv(floats, 1, &meanF, n)
+        vDSP_svesq(floats, 1, &sumSqF, n)
+        let denom = Double(count)
+        let mean = Double(meanF)
+        let sumSqCentered = max(0, Double(sumSqF) - denom * mean * mean)
+        let isPlain = (sumSqCentered / denom).squareRoot() < 3
+        return (mean, sumSqCentered, isPlain)
     }
 
     /// How alike two pictures are in structure, from 0 to 1. It compares the pattern of light
@@ -36,37 +49,22 @@ struct NoteFingerprint: Equatable, Sendable {
         guard levels.count == other.levels.count, !levels.isEmpty else {
             return 0
         }
+        if isPlain && other.isPlain {
+            return max(0, 1 - abs(mean - other.mean) / 255 * 8)
+        }
+        if isPlain || other.isPlain {
+            return 0
+        }
         let count = levels.count
         let n = vDSP_Length(count)
         var a = [Float](repeating: 0, count: count)
         var b = [Float](repeating: 0, count: count)
         vDSP_vfltu8(levels, 1, &a, 1, n)
         vDSP_vfltu8(other.levels, 1, &b, 1, n)
-        var meanA: Float = 0
-        var meanB: Float = 0
-        vDSP_meanv(a, 1, &meanA, n)
-        vDSP_meanv(b, 1, &meanB, n)
-        var negA = -meanA
-        var negB = -meanB
-        vDSP_vsadd(a, 1, &negA, &a, 1, n)
-        vDSP_vsadd(b, 1, &negB, &b, 1, n)
         var dot: Float = 0
-        var sumSqA: Float = 0
-        var sumSqB: Float = 0
         vDSP_dotpr(a, 1, b, 1, &dot, n)
-        vDSP_svesq(a, 1, &sumSqA, n)
-        vDSP_svesq(b, 1, &sumSqB, n)
-
-        let denom = Double(count)
-        let isPlainA = (Double(sumSqA) / denom).squareRoot() < 3
-        let isPlainB = (Double(sumSqB) / denom).squareRoot() < 3
-        if isPlainA && isPlainB {
-            return max(0, 1 - abs(Double(meanA) - Double(meanB)) / 255 * 8)
-        }
-        if isPlainA || isPlainB {
-            return 0
-        }
-        return max(0, Double(dot) / (Double(sumSqA) * Double(sumSqB)).squareRoot())
+        let cov = Double(dot) - Double(count) * mean * other.mean
+        return max(0, cov / (sumSqCentered * other.sumSqCentered).squareRoot())
     }
 
     /// Scales any image down to a fingerprint, at its own size or at `size`.
@@ -75,8 +73,8 @@ struct NoteFingerprint: Equatable, Sendable {
         guard width > 0, height > 0 else {
             return nil
         }
-        if image.width == width, image.height == height, let fast = Self.fastGrayLevels(of: image, width: width, height: height) {
-            self.levels = fast
+        if let fast = Self.fastGrayLevels(of: image, width: width, height: height) {
+            self.init(levels: fast)
             return
         }
         var levels = [UInt8](repeating: 0, count: width * height)
@@ -94,12 +92,14 @@ struct NoteFingerprint: Equatable, Sendable {
         guard drawn else {
             return nil
         }
-        self.levels = levels
+        self.init(levels: levels)
     }
 
-    /// SIMD RGBA/BGRA-to-luma conversion when the image is already at target pixel dimensions,
+    /// SIMD RGBA/BGRA-to-luma conversion (with optional vImage downscale),
     /// avoiding CoreGraphics ColorSync overhead on ScreenCaptureKit frames.
     private static func fastGrayLevels(of image: CGImage, width: Int, height: Int) -> [UInt8]? {
+        let srcW = image.width
+        let srcH = image.height
         guard image.bitsPerComponent == 8, image.bitsPerPixel == 32,
               let cfData = image.dataProvider?.data,
               let srcPtr = CFDataGetBytePtr(cfData)
@@ -107,7 +107,7 @@ struct NoteFingerprint: Equatable, Sendable {
             return nil
         }
         let srcRowBytes = image.bytesPerRow
-        guard CFDataGetLength(cfData) >= srcRowBytes * height else {
+        guard CFDataGetLength(cfData) >= srcRowBytes * srcH else {
             return nil
         }
         let info = image.bitmapInfo
@@ -124,17 +124,35 @@ struct NoteFingerprint: Equatable, Sendable {
         } else {
             return nil
         }
-        var levels = [UInt8](repeating: 0, count: width * height)
-        let err: vImage_Error = levels.withUnsafeMutableBufferPointer { dstBuf in
-            var src = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: srcPtr), height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: srcRowBytes)
-            var dst = vImage_Buffer(data: dstBuf.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width)
+        var gray = [UInt8](repeating: 0, count: srcW * srcH)
+        let lumaErr: vImage_Error = gray.withUnsafeMutableBufferPointer { dstBuf in
+            var src = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: srcPtr), height: vImagePixelCount(srcH), width: vImagePixelCount(srcW), rowBytes: srcRowBytes)
+            var dst = vImage_Buffer(data: dstBuf.baseAddress, height: vImagePixelCount(srcH), width: vImagePixelCount(srcW), rowBytes: srcW)
             return vImageMatrixMultiply_ARGB8888ToPlanar8(&src, &dst, matrix, 256, nil, 0, vImage_Flags(kvImageNoFlags))
         }
-        return err == kvImageNoError ? levels : nil
+        guard lumaErr == kvImageNoError else {
+            return nil
+        }
+        if srcW == width && srcH == height {
+            return gray
+        }
+        var scaled = [UInt8](repeating: 0, count: width * height)
+        let scaleErr: vImage_Error = gray.withUnsafeMutableBufferPointer { srcBuf in
+            scaled.withUnsafeMutableBufferPointer { dstBuf in
+                var src = vImage_Buffer(data: srcBuf.baseAddress, height: vImagePixelCount(srcH), width: vImagePixelCount(srcW), rowBytes: srcW)
+                var dst = vImage_Buffer(data: dstBuf.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width)
+                return vImageScale_Planar8(&src, &dst, nil, vImage_Flags(kvImageNoFlags))
+            }
+        }
+        return scaleErr == kvImageNoError ? scaled : nil
     }
 
     init(levels: [UInt8]) {
         self.levels = levels
+        let s = Self.stats(of: levels)
+        self.mean = s.mean
+        self.sumSqCentered = s.sumSqCentered
+        self.isPlain = s.isPlain
     }
 
     /// What the picture check looks at for a note at a point of a window that shows no elements.

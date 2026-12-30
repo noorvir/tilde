@@ -81,7 +81,7 @@ private struct Thumbnail: View {
 
     var body: some View {
         Group {
-            if let image = decoded.image(of: data) {
+            if let image = decoded.image(of: data, maxPixelSize: 256) {
                 Image(nsImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)

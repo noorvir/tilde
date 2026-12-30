@@ -73,6 +73,8 @@ final class SessionArchive: @unchecked Sendable {
     /// The records read so far, each with the time its file was written, so that a read
     /// decodes only the files that changed. Only on `queue`.
     private var readRecords: [String: (written: Date, record: SessionRecord)] = [:]
+    /// Folder paths already created with 0700 permissions on `queue`, avoiding repeated mkdir/chmod syscalls.
+    private var createdFolders: Set<String> = []
 
     /// Kept at least this long, and at least `keptCount` sessions whatever their age.
     static let keptDays = 30
@@ -141,14 +143,20 @@ final class SessionArchive: @unchecked Sendable {
 
     func delete(_ id: String) {
         queue.async { [self] in
-            try? FileManager.default.removeItem(at: folder(id))
+            let dir = folder(id)
+            try? FileManager.default.removeItem(at: dir)
+            createdFolders.remove(dir.path)
+            readRecords[id] = nil
         }
     }
 
     func deleteAll(except kept: String? = nil) {
         queue.async { [self] in
             for record in readAll() where record.id != kept {
-                try? FileManager.default.removeItem(at: folder(record.id))
+                let dir = folder(record.id)
+                try? FileManager.default.removeItem(at: dir)
+                createdFolders.remove(dir.path)
+                readRecords[record.id] = nil
             }
         }
     }
@@ -286,7 +294,6 @@ final class SessionArchive: @unchecked Sendable {
 
     private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
         return encoder
     }()
@@ -297,18 +304,32 @@ final class SessionArchive: @unchecked Sendable {
         return decoder
     }()
 
+    private func ensurePrivateFolder(_ url: URL) throws {
+        let path = url.path
+        if createdFolders.contains(path) {
+            return
+        }
+        try createPrivateFolder(url)
+        createdFolders.insert(path)
+    }
+
     /// Saves a session's record; false when it could not.
     @discardableResult
     private func write(_ record: SessionRecord) -> Bool {
         let folder = folder(record.id)
+        let file = folder.appendingPathComponent("session.json")
         readRecords[record.id] = nil
         do {
-            try createPrivateFolder(root)
-            try createPrivateFolder(folder)
+            try ensurePrivateFolder(root)
+            try ensurePrivateFolder(folder)
             // Atomic: a crash mid-write leaves the previous file.
-            try writePrivate(Self.encoder.encode(record), to: folder.appendingPathComponent("session.json"))
+            try writePrivate(Self.encoder.encode(record), to: file)
+            if let written = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
+                readRecords[record.id] = (written, record)
+            }
             return true
         } catch {
+            createdFolders.remove(folder.path)
             Logger(subsystem: "dev.tilde.app", category: "archive").error("could not save session \(record.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return false
         }

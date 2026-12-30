@@ -36,13 +36,25 @@ final class HUDPanel {
 
     init(controller: AnnotationController) {
         self.controller = controller
-        hosting = FirstMouseHostingView(rootView: HUDView(controller: controller))
-        hosting.sizingOptions = []
         // Not key: clicks on the HUD leave keyboard focus with the overlay for Esc and ⌘↩.
         let panel = HUDChromePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         window = panel
         window.configureBorderlessChrome(level: .screenSaver)
+        var dragHandler: (() -> Void)?
+        var frameHandler: ((CGRect) -> Void)?
+        hosting = FirstMouseHostingView(rootView: HUDView(controller: controller) {
+            dragHandler?()
+        } onContentFrame: { frame in
+            frameHandler?(frame)
+        })
+        hosting.sizingOptions = []
         window.contentView = hosting
+        dragHandler = { [weak self] in
+            self?.dragPill()
+        }
+        frameHandler = { [weak self] frame in
+            self?.contentFrame = frame
+        }
         // A click on the HUD gives Tilde the keyboard, for Esc and ↩.
         monitors.addLocal(matching: [.leftMouseDown, .leftMouseUp]) { [weak window, weak controller] event in
             let isDown = event.type == .leftMouseDown
@@ -70,11 +82,6 @@ final class HUDPanel {
             MainActor.assumeIsolated {
                 _ = self?.closeListOutside(at: NSEvent.mouseLocation)
             }
-        }
-        hosting.rootView = HUDView(controller: controller) { [weak self] in
-            self?.dragPill()
-        } onContentFrame: { [weak self] frame in
-            self?.contentFrame = frame
         }
         // A drag can take the HUD to another screen; Record and the picker follow it there.
         screenObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification, object: window, queue: .main) { [weak self] _ in

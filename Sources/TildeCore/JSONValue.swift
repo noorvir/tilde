@@ -115,6 +115,97 @@ public enum JSONValue: Equatable, Sendable, Codable {
         encoder.outputFormatting = [.withoutEscapingSlashes]
         return (try? encoder.encode(value)) ?? Data()
     }
+
+    public static func encodeData(_ value: JSONObject) -> Data {
+        let raw = value.mapValues(\.anyObject)
+        return (try? JSONSerialization.data(withJSONObject: raw, options: [.withoutEscapingSlashes])) ?? Data()
+    }
+
+    public static func encodeData(_ value: [JSONObject]) -> Data {
+        let raw = value.map { $0.mapValues(\.anyObject) }
+        return (try? JSONSerialization.data(withJSONObject: raw, options: [.withoutEscapingSlashes])) ?? Data()
+    }
+
+    /// Converts a `JSONSerialization` Foundation value into a typed `JSONValue` without throwing.
+    public static func fromFoundation(_ raw: Any) -> JSONValue? {
+        if raw is NSNull {
+            return .null
+        }
+        if let string = raw as? String {
+            return .string(string)
+        }
+        if let number = raw as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return .bool(number.boolValue)
+            }
+            if !CFNumberIsFloatType(number) {
+                return .int(number.intValue)
+            }
+            return .double(number.doubleValue)
+        }
+        if let array = raw as? [Any] {
+            var out: [JSONValue] = []
+            out.reserveCapacity(array.count)
+            for item in array {
+                guard let converted = fromFoundation(item) else { return nil }
+                out.append(converted)
+            }
+            return .array(out)
+        }
+        if let dict = raw as? [String: Any] {
+            var out: [String: JSONValue] = [:]
+            out.reserveCapacity(dict.count)
+            for (k, v) in dict {
+                guard let converted = fromFoundation(v) else { return nil }
+                out[k] = converted
+            }
+            return .object(out)
+        }
+        return nil
+    }
+
+    /// Fast single-pass JSON decoding via `JSONSerialization` (avoids per-value `DecodingError` throws).
+    public static func decode(_ data: Data) -> JSONValue? {
+        guard let raw = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
+            return nil
+        }
+        return fromFoundation(raw)
+    }
+
+    public static func decodeObject(_ data: Data) -> JSONObject? {
+        guard let raw = try? JSONSerialization.jsonObject(with: data, options: []),
+              let dict = raw as? [String: Any]
+        else {
+            return nil
+        }
+        var out: JSONObject = [:]
+        out.reserveCapacity(dict.count)
+        for (k, v) in dict {
+            guard let converted = fromFoundation(v) else { return nil }
+            out[k] = converted
+        }
+        return out
+    }
+
+    public static func decodeObjects(_ data: Data) -> [JSONObject]? {
+        guard let raw = try? JSONSerialization.jsonObject(with: data, options: []),
+              let array = raw as? [[String: Any]]
+        else {
+            return nil
+        }
+        var out: [JSONObject] = []
+        out.reserveCapacity(array.count)
+        for dict in array {
+            var obj: JSONObject = [:]
+            obj.reserveCapacity(dict.count)
+            for (k, v) in dict {
+                guard let converted = fromFoundation(v) else { return nil }
+                obj[k] = converted
+            }
+            out.append(obj)
+        }
+        return out
+    }
 }
 
 extension JSONValue: ExpressibleByNilLiteral {
@@ -161,9 +252,7 @@ public struct JSONRPCRequest: Sendable {
 
     /// Parses one JSON object into a request; returns nil if input is not a JSON object.
     public static func parse(_ data: Data) -> JSONRPCRequest? {
-        guard let value = try? JSONDecoder().decode(JSONValue.self, from: data),
-              case .object(let object) = value
-        else {
+        guard let object = JSONValue.decodeObject(data) else {
             return nil
         }
         return JSONRPCRequest(

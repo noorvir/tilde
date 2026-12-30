@@ -13,9 +13,29 @@ export function distanceToSegment(x, y, [ax, ay], [bx, by]) {
 
 // Left, top, right and bottom of a shape, with the points of a line.
 export function boundsOf(element) {
-  const xs = element.points?.map(([px]) => element.x + px) ?? [element.x, element.x + element.width];
-  const ys = element.points?.map(([, py]) => element.y + py) ?? [element.y, element.y + element.height];
-  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const pts = element.points;
+  if (!pts || !pts.length) {
+    const x1 = element.x;
+    const x2 = element.x + element.width;
+    const y1 = element.y;
+    const y2 = element.y + element.height;
+    return [x1 < x2 ? x1 : x2, y1 < y2 ? y1 : y2, x1 > x2 ? x1 : x2, y1 > y2 ? y1 : y2];
+  }
+  const ex = element.x;
+  const ey = element.y;
+  let minX = ex + pts[0][0];
+  let maxX = minX;
+  let minY = ey + pts[0][1];
+  let maxY = minY;
+  for (let i = 1; i < pts.length; i++) {
+    const px = ex + pts[i][0];
+    const py = ey + pts[i][1];
+    if (px < minX) minX = px;
+    else if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    else if (py > maxY) maxY = py;
+  }
+  return [minX, minY, maxX, maxY];
 }
 
 // The wings of a line's arrowheads, as Excalidraw draws them: about 25 pt back from the tip,
@@ -50,11 +70,28 @@ export function outlineOf(element) {
   return [centre[0] - width / 2, centre[1] - height / 2, width, height].map(Math.round);
 }
 
+function distanceToSegmentSq(x, y, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSquared = dx * dx + dy * dy;
+  const along = lengthSquared ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / lengthSquared)) : 0;
+  const rx = x - ax - along * dx;
+  const ry = y - ay - along * dy;
+  return rx * rx + ry * ry;
+}
+
 // Whether a point is on a shape, within `reach`: near an arrow's line, or in a box around another shape.
 export function isOnShape(element, x, y, reach) {
   if (element.type === "arrow") {
-    const points = element.points.map(([px, py]) => [element.x + px, element.y + py]);
-    return points.slice(1).some((point, index) => distanceToSegment(x, y, points[index], point) <= reach);
+    const pts = element.points;
+    if (!pts || pts.length < 2) return false;
+    const ex = element.x;
+    const ey = element.y;
+    const reachSq = reach * reach;
+    for (let i = 1; i < pts.length; i++) {
+      if (distanceToSegmentSq(x, y, ex + pts[i - 1][0], ey + pts[i - 1][1], ex + pts[i][0], ey + pts[i][1]) <= reachSq) return true;
+    }
+    return false;
   }
   const [left, top, right, bottom] = boundsOf(element);
   return x >= left - reach && x <= right + reach && y >= top - reach && y <= bottom + reach;
@@ -69,11 +106,21 @@ export function isOnEditedShape(x, y) {
 // stay free for drawing new shapes inside them.
 export function isOnShapeBody(element, x, y, reach = 8) {
   if (element.type === "arrow" || element.type === "line" || element.type === "freedraw") {
-    const points = element.points.map(([px, py]) => [element.x + px, element.y + py]);
-    if (!points.length) return false;
-    if (points.length === 1) return Math.hypot(x - points[0][0], y - points[0][1]) <= reach;
+    const pts = element.points;
+    if (!pts || !pts.length) return false;
+    const ex = element.x;
+    const ey = element.y;
+    if (pts.length === 1) {
+      const dx = x - (ex + pts[0][0]);
+      const dy = y - (ey + pts[0][1]);
+      return dx * dx + dy * dy <= reach * reach;
+    }
     const hitReach = Math.max(reach, 10);
-    return points.slice(1).some((point, index) => distanceToSegment(x, y, points[index], point) <= hitReach);
+    const hitReachSq = hitReach * hitReach;
+    for (let i = 1; i < pts.length; i++) {
+      if (distanceToSegmentSq(x, y, ex + pts[i - 1][0], ey + pts[i - 1][1], ex + pts[i][0], ey + pts[i][1]) <= hitReachSq) return true;
+    }
+    return false;
   }
   const [left, top, right, bottom] = boundsOf(element);
   if (element.type === "rectangle") {

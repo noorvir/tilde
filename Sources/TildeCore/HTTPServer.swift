@@ -174,6 +174,8 @@ public final class HTTPServer: @unchecked Sendable {
         }
     }
 
+    private static let headerDelimiter = Data("\r\n\r\n".utf8)
+
     private func receive(on connection: NWConnection, buffer: Data, reading: Reading) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self, !reading.isCancelled else {
@@ -186,7 +188,7 @@ public final class HTTPServer: @unchecked Sendable {
             }
             if reading.headerEnd == nil {
                 let searchStart = max(0, previousCount - 3)
-                if let range = buffer.range(of: Data("\r\n\r\n".utf8), in: searchStart..<buffer.count) {
+                if let range = buffer.range(of: Self.headerDelimiter, in: searchStart..<buffer.count) {
                     reading.headerEnd = range.lowerBound
                     reading.headerTimeoutWork?.cancel()
                     reading.headerTimeoutWork = nil
@@ -251,7 +253,7 @@ public final class HTTPServer: @unchecked Sendable {
         let headerEnd: Range<Data.Index>
         if let knownHeaderEnd {
             headerEnd = knownHeaderEnd..<(knownHeaderEnd + 4)
-        } else if let found = buffer.range(of: Data("\r\n\r\n".utf8)) {
+        } else if let found = buffer.range(of: Self.headerDelimiter) {
             headerEnd = found
         } else {
             return buffer.count > 64 * 1024 ? .invalid(status: 431) : .incomplete
@@ -260,29 +262,38 @@ public final class HTTPServer: @unchecked Sendable {
             return .invalid(status: 400)
         }
 
-        let lines = head.components(separatedBy: "\r\n")
-        let requestLine = lines[0].split(separator: " ")
+        let lines = head.split(separator: "\r\n", omittingEmptySubsequences: false)
+        guard let firstLine = lines.first else {
+            return .invalid(status: 400)
+        }
+        let requestLine = firstLine.split(separator: " ")
         // The target is a path, such as /mcp, with an optional query.
         guard requestLine.count >= 2, requestLine[1].hasPrefix("/") else {
             return .invalid(status: 400)
         }
 
         var headers: [String: String] = [:]
+        headers.reserveCapacity(max(0, lines.count - 1))
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":") else {
                 continue
             }
-            let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            headers[name] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            let name = Self.trimmedSpaces(line[..<colon]).lowercased()
+            headers[name] = String(Self.trimmedSpaces(line[line.index(after: colon)...]))
         }
 
         if headers["transfer-encoding"] != nil {
             return .invalid(status: 411)
         }
         // Digits only: Int() also takes a sign, and a negative length would end in a crash.
-        let lengthText = headers["content-length"] ?? "0"
-        guard !lengthText.isEmpty, lengthText.allSatisfy(\.isASCII), lengthText.allSatisfy(\.isNumber), let length = Int(lengthText) else {
-            return .invalid(status: 400)
+        let length: Int
+        if let lengthText = headers["content-length"] {
+            guard !lengthText.isEmpty, lengthText.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }), let parsed = Int(lengthText) else {
+                return .invalid(status: 400)
+            }
+            length = parsed
+        } else {
+            length = 0
         }
         if length > maxBodySize {
             return .invalid(status: 413)
@@ -293,10 +304,27 @@ public final class HTTPServer: @unchecked Sendable {
             return .incomplete
         }
 
-        let body = buffer.subdata(in: bodyStart..<(bodyStart + length))
+        let body = length == 0 ? Data() : Data(buffer[bodyStart..<(bodyStart + length)])
         let target = requestLine[1]
         let path = String(target[..<(target.firstIndex(of: "?") ?? target.endIndex)])
         return .request(HTTPRequest(method: String(requestLine[0]), path: path, headers: headers, body: body))
+    }
+
+    private static func trimmedSpaces(_ slice: Substring) -> Substring {
+        var start = slice.startIndex
+        var end = slice.endIndex
+        while start < end, slice[start] == " " || slice[start] == "\t" {
+            start = slice.index(after: start)
+        }
+        while end > start {
+            let prev = slice.index(before: end)
+            if slice[prev] == " " || slice[prev] == "\t" {
+                end = prev
+            } else {
+                break
+            }
+        }
+        return slice[start..<end]
     }
 
     /// Sends the head and the body, and closes the connection unless a stream follows.

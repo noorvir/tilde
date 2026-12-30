@@ -340,4 +340,9 @@ final class DrawingPanel {
         let data = JSONValue.encodeData(value)
         return data.isEmpty ? "[]" : String(decoding: data, as: UTF8.self)
     }
+
+    nonisolated static func json(_ value: [JSONObject]) -> String {
+        let data = JSONValue.encodeData(value)
+        return data.isEmpty ? "[]" : String(decoding: data, as: UTF8.self)
+    }
 }

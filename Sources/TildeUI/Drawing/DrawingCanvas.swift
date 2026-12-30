@@ -137,7 +137,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     func shapes(_ ids: [String]) async -> [JSONObject] {
         guard let webView, !ids.isEmpty,
               let text = try? await webView.evaluateJavaScript("window.tildeDraw ? window.tildeDraw.shapesOf(\(DrawingPanel.json(ids))) : \"\"") as? String,
-              let shapes = try? JSONDecoder().decode([JSONObject].self, from: Data(text.utf8))
+              let shapes = JSONValue.decodeObjects(Data(text.utf8))
         else {
             return []
         }
@@ -235,7 +235,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     /// The page's shapes, as the JSON text of `result`, moved from the canvas at `origin` onto
     /// the screen. Nil when `result` is not that text.
     private static func drawing(from result: Any?, origin: CGPoint) -> DrawingPanel.Drawing? {
-        guard let text = result as? String, let shapes = try? JSONDecoder().decode([JSONObject].self, from: Data(text.utf8)) else {
+        guard let text = result as? String, let shapes = JSONValue.decodeObjects(Data(text.utf8)) else {
             return nil
         }
         let moved = shapes.map { DrawingShapes.moved($0, by: CGVector(dx: origin.x, dy: origin.y)) }
@@ -435,10 +435,10 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
                 return
             }
             let result = await Task.detached(priority: .userInitiated) { () -> (CGImage, CGImage?)? in
-                guard let picture = UnderBlurView.picture(of: capture.image, size: size) else {
+                guard let blurred = UnderBlurView.scaledBlurred(of: capture.image, size: size, radius: radius) else {
                     return nil
                 }
-                return (picture, UnderBlurView.blurred(picture, radius: radius))
+                return (capture.image, blurred)
             }.value
             guard let self, !Task.isCancelled, let (picture, blurred) = result else {
                 return

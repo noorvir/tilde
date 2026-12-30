@@ -63,33 +63,35 @@ enum NoteCaptures {
         return await Captures(image: over, contextImage: under)
     }
 
-    /// Derives both close-up and context PNGs from one window/page capture off the main actor.
+    /// Derives both close-up and context PNGs in parallel from one window/page capture off the main actor.
     nonisolated static func cropAndEncode(
         from image: CGImage, capturedArea: CGRect, scale: CGFloat,
         closeUpRect: CGRect, frame: CGRect, outline: CGRect?,
         closeUpMaxSide: Double, contextMaxSide: Double
     ) -> Captures {
-        let clampedCloseUp = closeUpRect.intersection(capturedArea)
-        let closeUp: Data?
-        if !clampedCloseUp.isNull, clampedCloseUp.width >= 1, clampedCloseUp.height >= 1 {
-            let pixels = CGRect(
-                x: (clampedCloseUp.minX - capturedArea.minX) * scale,
-                y: (clampedCloseUp.minY - capturedArea.minY) * scale,
-                width: clampedCloseUp.width * scale,
-                height: clampedCloseUp.height * scale
-            ).integral
-            if let cropped = image.cropping(to: pixels) {
-                let actualScale = CGFloat(cropped.width) / clampedCloseUp.width
-                let box = outline.map { $0.offsetBy(dx: -clampedCloseUp.minX, dy: -clampedCloseUp.minY) }
-                closeUp = ScreenCapture.png(from: cropped, outline: box, scale: actualScale, maxSide: closeUpMaxSide)
+        nonisolated(unsafe) var closeUp: Data?
+        nonisolated(unsafe) var contextImage: Data?
+        DispatchQueue.concurrentPerform(iterations: 2) { index in
+            if index == 0 {
+                let clampedCloseUp = closeUpRect.intersection(capturedArea)
+                if !clampedCloseUp.isNull, clampedCloseUp.width >= 1, clampedCloseUp.height >= 1 {
+                    let pixels = CGRect(
+                        x: (clampedCloseUp.minX - capturedArea.minX) * scale,
+                        y: (clampedCloseUp.minY - capturedArea.minY) * scale,
+                        width: clampedCloseUp.width * scale,
+                        height: clampedCloseUp.height * scale
+                    ).integral
+                    if let cropped = image.cropping(to: pixels) {
+                        let actualScale = CGFloat(cropped.width) / clampedCloseUp.width
+                        let box = outline.map { $0.offsetBy(dx: -clampedCloseUp.minX, dy: -clampedCloseUp.minY) }
+                        closeUp = ScreenCapture.png(from: cropped, outline: box, scale: actualScale, maxSide: closeUpMaxSide)
+                    }
+                }
             } else {
-                closeUp = nil
+                let contextBox = frame.offsetBy(dx: -capturedArea.minX, dy: -capturedArea.minY)
+                contextImage = ScreenCapture.png(from: image, outline: contextBox, scale: scale, maxSide: contextMaxSide)
             }
-        } else {
-            closeUp = nil
         }
-        let contextBox = frame.offsetBy(dx: -capturedArea.minX, dy: -capturedArea.minY)
-        let contextImage = ScreenCapture.png(from: image, outline: contextBox, scale: scale, maxSide: contextMaxSide)
         return Captures(image: closeUp, contextImage: contextImage)
     }
 

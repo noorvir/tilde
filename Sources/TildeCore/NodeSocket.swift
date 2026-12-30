@@ -129,13 +129,18 @@ public final class NodeSocket: @unchecked Sendable {
                     return
                 }
 
-                var buffer = buffer + (data ?? Data())
-                while let end = buffer.firstIndex(of: 0x0A) {
-                    let line = Data(buffer[..<end])
-                    buffer = Data(buffer[buffer.index(after: end)...])
-                    guard !line.allSatisfy({ $0 == 0x20 || $0 == 0x0D }) else {
+                var buffer = buffer
+                if let data {
+                    buffer.append(data)
+                }
+                var offset = buffer.startIndex
+                while let end = buffer[offset...].firstIndex(of: 0x0A) {
+                    let lineSlice = buffer[offset..<end]
+                    offset = buffer.index(after: end)
+                    guard !lineSlice.allSatisfy({ $0 == 0x20 || $0 == 0x0D }) else {
                         continue
                     }
+                    let line = Data(lineSlice)
                     guard let message = JSONRPCRequest.parse(line) else {
                         self.send(MCPServer.parseError, on: connection, session: session)
                         continue
@@ -171,6 +176,9 @@ public final class NodeSocket: @unchecked Sendable {
                         session.calls[call] = nil
                         self.openCalls -= 1
                     }
+                }
+                if offset > buffer.startIndex {
+                    buffer = offset < buffer.endIndex ? Data(buffer[offset...]) : Data()
                 }
 
                 if isComplete || error != nil || buffer.count > self.maxLine {

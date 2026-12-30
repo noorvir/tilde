@@ -150,6 +150,16 @@ enum ScreenCapture {
         return png(from: captured.image, outline: box, scale: captured.scale, maxSide: maxSide)
     }
 
+    private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+    private static let pngType = UTType.png.identifier as CFString
+    /// Sub filter (0x08) avoids evaluating all 5 PNG row filters per scanline while staying
+    /// optimal for UI screenshots with horizontal runs.
+    private static let pngProperties: CFDictionary = [
+        kCGImagePropertyPNGDictionary: [
+            kCGImagePropertyPNGCompressionFilter: IMAGEIO_PNG_FILTER_SUB,
+        ],
+    ] as CFDictionary
+
     /// Draws the optional outline (rect in points, relative to the image), limits the long
     /// side to `maxSide` px and encodes PNG. `scale` is image pixels per point.
     static func png(from image: CGImage, outline: CGRect?, scale: CGFloat, maxSide: Double) -> Data? {
@@ -162,14 +172,14 @@ enum ScreenCapture {
 
         guard let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            space: sRGB,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else {
             return nil
         }
 
         let canvas = CGRect(x: 0, y: 0, width: width, height: height)
-        context.interpolationQuality = .high
+        context.interpolationQuality = factor < 1 ? .medium : .none
         context.draw(image, in: canvas)
 
         if let outline {
@@ -195,10 +205,10 @@ enum ScreenCapture {
 
     static func encodePNG(_ image: CGImage) -> Data? {
         let data = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
+        guard let destination = CGImageDestinationCreateWithData(data, pngType, 1, nil) else {
             return nil
         }
-        CGImageDestinationAddImage(destination, image, nil)
+        CGImageDestinationAddImage(destination, image, pngProperties)
         return CGImageDestinationFinalize(destination) ? (data as Data) : nil
     }
 }
