@@ -97,6 +97,17 @@ final class UnderBlurView: NSView {
         return context.createCGImage(points, from: points.extent)
     }
 
+    /// Downscales `screen` to 1 px/pt and blurs in a single CoreImage pass (avoids intermediate CGImage readback).
+    nonisolated static func scaledBlurred(of screen: CGImage, size: CGSize, radius: Double) -> CGImage? {
+        var ci = CIImage(cgImage: screen)
+        if screen.width != Int(size.width.rounded()) || screen.height != Int(size.height.rounded()) {
+            ci = ci.transformed(by: CGAffineTransform(scaleX: size.width / CGFloat(screen.width), y: size.height / CGFloat(screen.height)))
+        }
+        let extent = ci.extent
+        let blurred = ci.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: extent)
+        return context.createCGImage(blurred, from: extent)
+    }
+
     /// Lets go of the picture: the screen under the view will have changed.
     func forget() {
         blurTask?.cancel()

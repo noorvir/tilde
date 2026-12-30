@@ -277,7 +277,7 @@ struct PerformanceTests {
             var totalBounds: CGFloat = 0
             var totalCount = 0
             for _ in 0..<100 {
-                let decoded = try JSONDecoder().decode([JSONObject].self, from: encodedData)
+                let decoded = try #require(JSONValue.decodeObjects(encodedData))
                 let moved = decoded.map { DrawingShapes.moved($0, by: CGVector(dx: 10, dy: 20)) }
                 totalBounds += DrawingShapes.bounds(of: moved).width
                 totalCount += DrawingShapes.count(of: moved)
@@ -295,9 +295,7 @@ struct PerformanceTests {
             let started = ContinuousClock.now
             var blurredCount = 0
             for _ in 0..<10 {
-                if let pic = UnderBlurView.picture(of: screen, size: size),
-                   UnderBlurView.blurred(pic, radius: WireframeLook.blur) != nil
-                {
+                if UnderBlurView.scaledBlurred(of: screen, size: size, radius: WireframeLook.blur) != nil {
                     blurredCount += 1
                 }
             }
@@ -360,7 +358,7 @@ struct PerformanceTests {
             var totalPixels = 0
             for _ in 0..<20 {
                 let dec = DecodedImage()
-                if let img = dec.image(of: png) {
+                if let img = dec.image(of: png, maxPixelSize: 120) {
                     totalPixels += Int(img.size.width * img.size.height)
                 }
             }

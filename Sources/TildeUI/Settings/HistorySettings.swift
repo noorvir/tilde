@@ -324,8 +324,20 @@ private struct NoteThumbnail: View {
             let archive = self.archive
             let note = self.note
             let session = self.session
-            let data = await Task.detached { archive.closeUp(of: note, in: session) }.value
-            image = data.flatMap { NSImage(data: $0) }
+            let (cg, raw) = await Task.detached { () -> (CGImage?, Data?) in
+                guard let data = archive.closeUp(of: note, in: session) else {
+                    return (nil, nil)
+                }
+                if let thumb = DecodedImage.thumbnailCGImage(of: data, maxPixelSize: 100) {
+                    return (thumb, nil)
+                }
+                return (nil, data)
+            }.value
+            if let cg {
+                image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            } else {
+                image = raw.flatMap { NSImage(data: $0) }
+            }
         }
     }
 }

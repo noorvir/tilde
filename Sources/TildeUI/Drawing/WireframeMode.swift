@@ -264,18 +264,21 @@ final class WireframeMode {
 
     /// Encodes shapes relative to `origin` (window or screen top-left) with wireframe metadata.
     nonisolated static func report(of shapes: [JSONObject], origin: CGPoint, isOnWindow: Bool) -> String {
-        let relative = shapes.map { shape -> JSONObject in
+        let relative = shapes.map { shape -> [String: Any] in
             var moved = DrawingShapes.moved(shape, by: CGVector(dx: -origin.x, dy: -origin.y))
             moved["id"] = nil
-            return moved
+            return moved.mapValues(\.anyObject)
         }
-        let payload = DrawingShapes.ReportPayload(
-            origin: [origin.x, origin.y],
-            shapes: relative,
-            wireframe: "A wireframe of the change: the image shows it drawn over the screen, the context image the screen under it. A component's comment, where it has one, is what the user said about it.",
-            originIs: isOnWindow ? "window" : "screen"
-        )
-        return DrawingPanel.json(payload)
+        let payload: [String: Any] = [
+            "origin": [origin.x, origin.y],
+            "shapes": relative,
+            "wireframe": "A wireframe of the change: the image shows it drawn over the screen, the context image the screen under it. A component's comment, where it has one, is what the user said about it.",
+            "originIs": isOnWindow ? "window" : "screen",
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.withoutEscapingSlashes]) {
+            return String(decoding: data, as: UTF8.self)
+        }
+        return "[]"
     }
 
     /// A drawing note's saved shapes and origin, for restoring back onto the canvas.
@@ -318,16 +321,26 @@ final class WireframeMode {
 
         init?(_ draft: Draft) {
             guard case .drawing(let json) = draft.annotation.target,
-                  let report = try? JSONDecoder().decode(DrawingShapes.ReportPayload.self, from: Data(json.utf8)),
-                  report.origin.count == 2,
-                  !report.shapes.isEmpty,
-                  report.shapes.allSatisfy(Self.isRestorableShape)
+                  let object = JSONValue.decodeObject(Data(json.utf8)),
+                  let originValues = object["origin"]?.doubles,
+                  originValues.count == 2,
+                  let rawShapes = object["shapes"]?.arrayValue,
+                  !rawShapes.isEmpty
             else {
                 return nil
             }
-            shapes = report.shapes
-            origin = CGPoint(x: report.origin[0], y: report.origin[1])
-            isOnWindow = report.originIs == "window" || (report.originIs == nil && draft.sourceWindow != nil)
+            var parsedShapes: [JSONObject] = []
+            parsedShapes.reserveCapacity(rawShapes.count)
+            for item in rawShapes {
+                guard case .object(let shape) = item, Self.isRestorableShape(shape) else {
+                    return nil
+                }
+                parsedShapes.append(shape)
+            }
+            shapes = parsedShapes
+            origin = CGPoint(x: originValues[0], y: originValues[1])
+            let originIs = object["originIs"]?.stringValue
+            isOnWindow = originIs == "window" || (originIs == nil && draft.sourceWindow != nil)
         }
     }
 

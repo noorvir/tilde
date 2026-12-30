@@ -223,7 +223,7 @@ struct HUDView: View {
         let size = HUDAccessory.size
         ForEach(Self.drawingTools, id: \.tool) { entry in
             let isOn = drawing.tool == entry.tool && !drawing.isToolDown
-            let button = HUDButton(image: Image(systemName: entry.symbol), isOn: isOn, keys: keys(ShortcutStore.Action.allCases.first { $0.drawingTool == entry.tool }), help: entry.help) {
+            let button = HUDButton(image: Image(systemName: entry.symbol), isOn: isOn, keys: keys(Self.toolActions[entry.tool]), help: entry.help) {
                 controller.setDrawingTool(entry.tool)
             }
             if entry.tool == "wireframe" {
@@ -245,7 +245,7 @@ struct HUDView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .tildeTooltip(entry.name, keys: keys(ShortcutStore.Action.allCases.first { $0.drawingColor?.hex == entry.hex }))
+            .tildeTooltip(entry.name, keys: keys(Self.colorActions[entry.hex]))
             .accessibilityLabel(entry.name)
         }
     }
@@ -258,6 +258,18 @@ struct HUDView: View {
         }
         return [shortcut.chip]
     }
+
+    private nonisolated static let toolActions: [String: ShortcutStore.Action] = Dictionary(
+        uniqueKeysWithValues: ShortcutStore.Action.allCases.compactMap { action in
+            action.drawingTool.map { ($0, action) }
+        }
+    )
+
+    private nonisolated static let colorActions: [String: ShortcutStore.Action] = Dictionary(
+        uniqueKeysWithValues: ShortcutStore.Action.allCases.compactMap { action in
+            action.drawingColor.map { ($0.hex, action) }
+        }
+    )
 
     nonisolated static let drawingTools = [
         (tool: "arrow", symbol: "arrow.up.right", help: "Arrow"),

@@ -5,24 +5,35 @@ import TildeCore
 enum DrawingShapes {
     static func moved(_ shape: JSONObject, by offset: CGVector) -> JSONObject {
         var shape = shape
-        func point(_ value: JSONValue?) -> JSONValue? {
-            guard let values = value?.doubles, values.count >= 2 else {
+        func movePoint(_ value: JSONValue) -> JSONValue? {
+            guard case .array(let items) = value, items.count >= 2,
+                  let x = items[0].doubleValue, let y = items[1].doubleValue
+            else {
                 return nil
             }
-            return .array([.double(values[0] + offset.dx), .double(values[1] + offset.dy)])
+            return .array([.double(x + offset.dx), .double(y + offset.dy)])
         }
-        if let rect = shape["rect"]?.doubles, rect.count == 4 {
-            shape["rect"] = .array([
-                .double(rect[0] + offset.dx), .double(rect[1] + offset.dy), .double(rect[2]), .double(rect[3]),
-            ])
+        if case .array(let items) = shape["rect"], items.count == 4,
+           let x = items[0].doubleValue, let y = items[1].doubleValue,
+           let w = items[2].doubleValue, let h = items[3].doubleValue
+        {
+            shape["rect"] = .array([.double(x + offset.dx), .double(y + offset.dy), .double(w), .double(h)])
         }
-        for key in ["from", "to"] {
-            if let moved = point(shape[key]) {
-                shape[key] = moved
+        if let from = shape["from"], let moved = movePoint(from) {
+            shape["from"] = moved
+        }
+        if let to = shape["to"], let moved = movePoint(to) {
+            shape["to"] = moved
+        }
+        if case .array(let points) = shape["points"] {
+            var movedPoints: [JSONValue] = []
+            movedPoints.reserveCapacity(points.count)
+            for point in points {
+                if let moved = movePoint(point) {
+                    movedPoints.append(moved)
+                }
             }
-        }
-        if let points = shape["points"]?.arrayValue {
-            shape["points"] = .array(points.compactMap(point))
+            shape["points"] = .array(movedPoints)
         }
         return shape
     }
@@ -41,37 +52,69 @@ enum DrawingShapes {
 
     /// The origin of `encode`.
     static func origin(of text: String) -> CGPoint {
-        guard let report = try? JSONDecoder().decode(ReportPayload.self, from: Data(text.utf8)),
-              report.origin.count == 2
+        guard let object = JSONValue.decodeObject(Data(text.utf8)),
+              let origin = object["origin"]?.doubles,
+              origin.count == 2
         else {
             return .zero
         }
-        return CGPoint(x: report.origin[0], y: report.origin[1])
+        return CGPoint(x: origin[0], y: origin[1])
+    }
+
+    private static func accumulateBounds(of shape: JSONObject, minX: inout Double, maxX: inout Double, minY: inout Double, maxY: inout Double, hasPoint: inout Bool) {
+        func include(_ x: Double, _ y: Double) {
+            if !hasPoint {
+                minX = x; maxX = x; minY = y; maxY = y
+                hasPoint = true
+            } else {
+                if x < minX { minX = x }
+                if x > maxX { maxX = x }
+                if y < minY { minY = y }
+                if y > maxY { maxY = y }
+            }
+        }
+        if case .array(let items) = shape["rect"], items.count == 4,
+           let x = items[0].doubleValue, let y = items[1].doubleValue,
+           let w = items[2].doubleValue, let h = items[3].doubleValue
+        {
+            include(x, y)
+            include(x + w, y + h)
+        }
+        if case .array(let from) = shape["from"], from.count >= 2,
+           let x = from[0].doubleValue, let y = from[1].doubleValue
+        {
+            include(x, y)
+        }
+        if case .array(let to) = shape["to"], to.count >= 2,
+           let x = to[0].doubleValue, let y = to[1].doubleValue
+        {
+            include(x, y)
+        }
+        if case .array(let points) = shape["points"] {
+            for point in points {
+                if case .array(let pair) = point, pair.count >= 2,
+                   let x = pair[0].doubleValue, let y = pair[1].doubleValue
+                {
+                    include(x, y)
+                }
+            }
+        }
+    }
+
+    private static func bounds(of shape: JSONObject) -> CGRect {
+        var minX = 0.0, maxX = 0.0, minY = 0.0, maxY = 0.0
+        var hasPoint = false
+        accumulateBounds(of: shape, minX: &minX, maxX: &maxX, minY: &minY, maxY: &maxY, hasPoint: &hasPoint)
+        return hasPoint ? CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY) : .zero
     }
 
     static func bounds(of shapes: [JSONObject]) -> CGRect {
-        var points: [[Double]] = []
+        var minX = 0.0, maxX = 0.0, minY = 0.0, maxY = 0.0
+        var hasPoint = false
         for shape in shapes {
-            if let rect = shape["rect"]?.doubles, rect.count == 4 {
-                points += [[rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]]]
-            }
-            for key in ["from", "to"] {
-                if let point = shape[key]?.doubles, point.count >= 2 {
-                    points.append(point)
-                }
-            }
-            for point in shape["points"]?.arrayValue ?? [] {
-                if let values = point.doubles, values.count >= 2 {
-                    points.append(values)
-                }
-            }
+            accumulateBounds(of: shape, minX: &minX, maxX: &maxX, minY: &minY, maxY: &maxY, hasPoint: &hasPoint)
         }
-        guard let minX = points.map({ $0[0] }).min(), let maxX = points.map({ $0[0] }).max(),
-              let minY = points.map({ $0[1] }).min(), let maxY = points.map({ $0[1] }).max()
-        else {
-            return .zero
-        }
-        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        return hasPoint ? CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY) : .zero
     }
 
     /// A text this near a shape is the shape's label.
@@ -80,13 +123,24 @@ enum DrawingShapes {
     /// How many shapes these are as the user counts them: a text on or beside a shape is that
     /// shape's label and counts with it; a text that stands alone is one.
     static func count(of shapes: [JSONObject]) -> Int {
-        let texts = shapes.filter { $0["type"]?.stringValue == "text" }
-        let bodies = shapes.filter { $0["type"]?.stringValue != "text" }.map { bounds(of: [$0]).insetBy(dx: -labelReach, dy: -labelReach) }
-        let lone = texts.filter { text in
-            let box = bounds(of: [text])
-            return !bodies.contains { $0.intersects(box) }
+        var bodies: [CGRect] = []
+        var texts: [JSONObject] = []
+        bodies.reserveCapacity(shapes.count)
+        for shape in shapes {
+            if shape["type"]?.stringValue == "text" {
+                texts.append(shape)
+            } else {
+                bodies.append(bounds(of: shape).insetBy(dx: -labelReach, dy: -labelReach))
+            }
         }
-        return bodies.count + lone.count
+        var lone = 0
+        for text in texts {
+            let box = bounds(of: text)
+            if !bodies.contains(where: { $0.intersects(box) }) {
+                lone += 1
+            }
+        }
+        return bodies.count + lone
     }
 
     /// Wireframe component types (serialized without a Draw stroke `color`).
@@ -109,6 +163,15 @@ enum DrawingShapes {
             var moved = Self.moved(shape, by: CGVector(dx: -origin.x, dy: -origin.y))
             moved["id"] = nil
             return moved
+        }
+        if element == nil {
+            let dict: [String: Any] = [
+                "origin": [origin.x, origin.y],
+                "shapes": relative.map { $0.mapValues(\.anyObject) },
+            ]
+            if let data = try? JSONSerialization.data(withJSONObject: dict, options: [.withoutEscapingSlashes]) {
+                return String(decoding: data, as: UTF8.self)
+            }
         }
         return DrawingPanel.json(ReportPayload(origin: [origin.x, origin.y], shapes: relative, element: element))
     }

@@ -50,7 +50,19 @@ final class DecodedImage: ObservableObject {
         }
     }
 
-    private static func thumbnail(of data: Data, maxPixelSize: Int) -> NSImage? {
+    nonisolated static func thumbnailCGImage(of data: Data, maxPixelSize: Int) -> CGImage? {
+        // Skip thumbnail downsampling when the PNG is already within maxPixelSize.
+        if data.count >= 24,
+           data[data.startIndex] == 0x89, data[data.startIndex + 1] == 0x50,
+           data[data.startIndex + 2] == 0x4E, data[data.startIndex + 3] == 0x47
+        {
+            let base = data.startIndex
+            let w = (Int(data[base + 16]) << 24) | (Int(data[base + 17]) << 16) | (Int(data[base + 18]) << 8) | Int(data[base + 19])
+            let h = (Int(data[base + 20]) << 24) | (Int(data[base + 21]) << 16) | (Int(data[base + 22]) << 8) | Int(data[base + 23])
+            if max(w, h) <= maxPixelSize {
+                return nil
+            }
+        }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
             return nil
         }
@@ -59,7 +71,11 @@ final class DecodedImage: ObservableObject {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
             kCGImageSourceCreateThumbnailWithTransform: true,
         ]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    private static func thumbnail(of data: Data, maxPixelSize: Int) -> NSImage? {
+        guard let cg = thumbnailCGImage(of: data, maxPixelSize: maxPixelSize) else {
             return nil
         }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))

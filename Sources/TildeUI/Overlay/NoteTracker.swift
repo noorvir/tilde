@@ -9,11 +9,17 @@ import AppKit
 final class NoteTracker: ObservableObject {
     /// Where followed elements are; a note missing here but in `hidden` scrolled out of view or
     /// lost its element.
-    @Published private(set) var frames: [Draft.ID: CGRect] = [:]
-    @Published private(set) var hidden: Set<Draft.ID> = []
+    @Published private(set) var frames: [Draft.ID: CGRect] = [:] {
+        didSet { labelCacheDirty = true }
+    }
+    @Published private(set) var hidden: Set<Draft.ID> = [] {
+        didSet { labelCacheDirty = true }
+    }
     /// Notes whose content is gone from their window. They stay in the session, the list and
     /// the report; only their marks hide.
-    @Published private(set) var contentGone: Set<Draft.ID> = []
+    @Published private(set) var contentGone: Set<Draft.ID> = [] {
+        didSet { labelCacheDirty = true }
+    }
     /// For each window with notes, the frames of the windows in front of it; a window not on
     /// screen (closed, minimised, on another Space) is in `hiddenWindows`, and its notes hide.
     @Published private(set) var windowCovers: [Int: [CGRect]] = [:]
@@ -22,11 +28,22 @@ final class NoteTracker: ObservableObject {
     private(set) var windowDepth: [Int: Int] = [:]
     /// Where the windows are, from the last read of the window stack.
     private(set) var windowFrames: [Int: CGRect] = [:]
+    /// Cached inputs of the last `refreshCovers()` so unchanged idle ticks skip dictionary/cover work.
+    private var lastCoverNotes: Set<Int> = []
+    private var lastCoverStack: [ElementPicker.WindowInfo] = []
+    private var coverNoteWindows: Set<Int> = []
+    private var coversDirty = true
+    /// Flat cache of non-anchored note markers in reverse order for zero-overhead pointer hit-testing.
+    private var cachedLabels: [(id: Draft.ID, x: CGFloat, y: CGFloat)] = []
+    private var labelCacheDirty = true
 
     /// The notes of the session, in their order.
     var notes: [Draft] = [] {
         didSet {
             let ids = Set(notes.map(\.id))
+            coverNoteWindows = Set(notes.compactMap(\.sourceWindow))
+            coversDirty = true
+            labelCacheDirty = true
             elements = elements.filter { ids.contains($0.key) }
             frames = frames.filter { ids.contains($0.key) }
             hidden = hidden.intersection(ids)
@@ -49,7 +66,9 @@ final class NoteTracker: ObservableObject {
     }
     /// The wireframe note whose components are on the canvas to change: it shows no frame and
     /// no label there, where a press on its top-right corner is for the component's handle.
-    @Published var onCanvas: Draft.ID?
+    @Published var onCanvas: Draft.ID? {
+        didSet { labelCacheDirty = true }
+    }
     /// While the comment box is open nothing moves: the user types, and typing must stay instant.
     var isHeld = false {
         didSet {
@@ -158,6 +177,7 @@ final class NoteTracker: ObservableObject {
     func follow(_ id: Draft.ID, element: TrackedElement) {
         elementRevisions[id, default: 0] += 1
         elements[id] = element
+        labelCacheDirty = true
         startTracking()
     }
 
@@ -172,6 +192,7 @@ final class NoteTracker: ObservableObject {
         searches.removeValue(forKey: id)
         visibilities.removeValue(forKey: id)
         contentGone.remove(id)
+        labelCacheDirty = true
     }
 
     func stop() {
@@ -195,6 +216,12 @@ final class NoteTracker: ObservableObject {
         windowCovers = [:]
         hiddenWindows = []
         windowDepth = [:]
+        lastCoverNotes = []
+        lastCoverStack = []
+        coverNoteWindows = []
+        coversDirty = true
+        cachedLabels = []
+        labelCacheDirty = true
     }
 
     // MARK: - Where a note is
@@ -261,9 +288,42 @@ final class NoteTracker: ObservableObject {
 
     /// The note whose numbered label is at this point.
     func label(at point: CGPoint) -> Draft.ID? {
-        let labels = notes.filter { $0.anchor == nil }.compactMap { draft in marker(of: draft).map { (draft.id, $0) } }
-            + anchoredNotes.map { ($0.draft.id, $0.marker) }
-        return labels.last { Self.isOnLabel(distance: hypot($0.1.x - point.x, $0.1.y - point.y)) }?.0
+        guard !notes.isEmpty else {
+            return nil
+        }
+        let px = point.x
+        let py = point.y
+        let hitRadiusSquared: CGFloat = 324 // 18 * 18
+        if !browser.anchorRects.isEmpty, let page = browser.pageFrame?.flipped {
+            let anchorRects = browser.anchorRects
+            for draft in notes.reversed() {
+                guard let rect = anchorRects[draft.id], rect.height > 0 else {
+                    continue
+                }
+                let dx = (rect.maxX + page.minX) - px
+                let dy = (rect.minY + page.minY) - py
+                if dx * dx + dy * dy <= hitRadiusSquared {
+                    return draft.id
+                }
+            }
+        }
+        if labelCacheDirty {
+            cachedLabels.removeAll(keepingCapacity: true)
+            for draft in notes.reversed() where draft.anchor == nil {
+                if let m = marker(of: draft) {
+                    cachedLabels.append((draft.id, m.x, m.y))
+                }
+            }
+            labelCacheDirty = false
+        }
+        for entry in cachedLabels {
+            let dx = entry.x - px
+            let dy = entry.y - py
+            if dx * dx + dy * dy <= hitRadiusSquared {
+                return entry.id
+            }
+        }
+        return nil
     }
 
     /// A label's circle has a radius of 10 points; 8 more around it make it easy to hit.
@@ -300,15 +360,29 @@ final class NoteTracker: ObservableObject {
         guard !isHeld else {
             return
         }
-        var withNotes = Set(notes.compactMap(\.sourceWindow))
+        let currentWindows = windows.windows
+        let hasBrowserPageNotes = !browser.showsNotes && !browser.anchorRects.isEmpty
+        if !coversDirty, !hasBrowserPageNotes, currentWindows == lastCoverStack {
+            return
+        }
+        var withNotes = coverNoteWindows
         // The window of Tilde's browser, while the overlay draws the notes of its page.
-        if !pageNotes.isEmpty, let page = browser.windowNumber {
+        if hasBrowserPageNotes, !pageNotes.isEmpty, let page = browser.windowNumber {
             withNotes.insert(page)
         }
         guard !withNotes.isEmpty else {
+            coversDirty = false
+            lastCoverNotes = []
+            lastCoverStack = currentWindows
             return
         }
-        let stack = windows.windows.map { StackWindow(number: $0.number, frame: $0.frame) }
+        if !coversDirty, withNotes == lastCoverNotes, currentWindows == lastCoverStack {
+            return
+        }
+        coversDirty = false
+        lastCoverNotes = withNotes
+        lastCoverStack = currentWindows
+        let stack = currentWindows.map { StackWindow(number: $0.number, frame: $0.frame) }
         windowFrames = Dictionary(stack.map { ($0.number, $0.frame) }, uniquingKeysWith: { first, _ in first })
         let result = Self.covers(of: withNotes, in: stack)
         windowDepth = Dictionary(uniqueKeysWithValues: stack.enumerated().filter { withNotes.contains($0.element.number) }.map { ($0.element.number, $0.offset) })

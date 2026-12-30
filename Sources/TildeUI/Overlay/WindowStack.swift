@@ -78,11 +78,13 @@ final class WindowStack {
         }
     }
 
+    private nonisolated static let ownPID = ProcessInfo.processInfo.processIdentifier
+
     /// What is under a Quartz point, from the last read; read now outside a session.
     func hit(at point: CGPoint) -> Hit {
         let browserWindow = browserWindow()
         let windows = isRunning ? windows : Self.read(browserWindow: browserWindow, tildeWindows: Self.tildeWindows, screenFrames: Self.screenFrames, overlayLevel: Self.overlayLevel)
-        return Self.hit(at: point, in: windows, browserWindow: browserWindow, ownPID: ProcessInfo.processInfo.processIdentifier)
+        return Self.hit(at: point, in: windows, browserWindow: browserWindow, ownPID: Self.ownPID)
     }
 
     /// The topmost window under a Quartz point that can be annotated; nil over one of Tilde's
@@ -217,34 +219,46 @@ final class WindowStack {
     }
 
     nonisolated static func read(browserWindow: Int?, tildeWindows: Set<Int>, screenFrames: [CGRect], overlayLevel: Int) -> [ElementPicker.WindowInfo] {
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let ownPID = Self.ownPID
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
 
-        return list.compactMap { info in
-            let number = info[kCGWindowNumber as String] as? Int ?? 0
-            let pid = info[kCGWindowOwnerPID as String] as? pid_t ?? 0
-            let alpha = info[kCGWindowAlpha as String] as? Double ?? 1
+        var result: [ElementPicker.WindowInfo] = []
+        result.reserveCapacity(list.count)
+        for info in list {
             let layer = info[kCGWindowLayer as String] as? Int ?? 0
+            guard layer < overlayLevel else {
+                continue
+            }
+            let alpha = info[kCGWindowAlpha as String] as? Double ?? 1
+            guard alpha > 0.01 else {
+                continue
+            }
+            let pid = info[kCGWindowOwnerPID as String] as? pid_t ?? 0
+            let number = info[kCGWindowNumber as String] as? Int ?? 0
+            guard pid != ownPID || tildeWindows.contains(number) else {
+                continue
+            }
             let app = info[kCGWindowOwnerName as String] as? String ?? "App"
+            // Windows above the overlay, such as the HUD, never receive its clicks; Window Server
+            // owns the menu bar.
+            guard app != "Window Server" else {
+                continue
+            }
             guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds)
             else {
-                return nil
-            }
-            // Windows above the overlay, such as the HUD, never receive its clicks; Window Server
-            // owns the menu bar.
-            guard alpha > 0.01, layer < overlayLevel, app != "Window Server",
-                  pid != ownPID || tildeWindows.contains(number)
-            else {
-                return nil
+                continue
             }
             // Screen-sized windows above the normal layer are invisible backdrops (the Dock's,
             // lock screen shields), not content.
             if layer != 0 && screenFrames.contains(frame) {
-                return nil
+                continue
             }
             let title = (info[kCGWindowName as String] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            return ElementPicker.WindowInfo(number: number, pid: pid, app: app, title: title, frame: frame)
+            result.append(ElementPicker.WindowInfo(number: number, pid: pid, app: app, title: title, frame: frame))
         }
+        return result
     }
 }

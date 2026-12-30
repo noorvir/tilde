@@ -44,7 +44,16 @@ final class PreviewPanel {
             return false
         }
 
-        let hosting = FirstMouseHostingView(rootView: PreviewView(controller: controller))
+        var dragHandler: (() -> Void)?
+        var resizeHandler: ((CGSize) -> Void)?
+        var resizeEndHandler: (() -> Void)?
+        let hosting = FirstMouseHostingView(rootView: PreviewView(controller: controller) {
+            dragHandler?()
+        } onResize: { distance in
+            resizeHandler?(distance)
+        } onResizeEnded: {
+            resizeEndHandler?()
+        })
         hosting.sizingOptions = []
 
         window = panel
@@ -54,11 +63,13 @@ final class PreviewPanel {
         window.hasShadow = true
         window.minSize = Self.minSize
         window.contentView = hosting
-        hosting.rootView = PreviewView(controller: controller) { [weak self] in
+        dragHandler = { [weak self] in
             self?.drag()
-        } onResize: { [weak self] distance in
+        }
+        resizeHandler = { [weak self] distance in
             self?.resize(by: distance)
-        } onResizeEnded: { [weak self] in
+        }
+        resizeEndHandler = { [weak self] in
             self?.endResize()
         }
         // The size is the user's only once a resize by an edge or the grip ends, never from
@@ -321,7 +332,7 @@ struct PreviewView: View {
                     }
                 }
                 if annotation.contextImage != nil {
-                    Screenshot(title: "Context", data: annotation.contextImage) {
+                    Screenshot(title: "Context", data: annotation.contextImage, maxPixelSize: 640) {
                         previewCard.expandedImage = .context
                     }
                     .frame(width: 240, height: 180)
@@ -364,13 +375,14 @@ struct PreviewView: View {
 private struct Screenshot: View {
     let title: String
     let data: Data?
+    var maxPixelSize: Int? = nil
     let enlarge: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SlotTitle(text: title)
-            ImageSlot(data: data)
+            ImageSlot(data: data, maxPixelSize: maxPixelSize)
                 .overlay(alignment: .topTrailing) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 11, weight: .semibold))
@@ -401,12 +413,13 @@ private struct SlotTitle: View {
 /// in points, which is twice their size on a Retina screen.
 private struct ImageSlot: View {
     let data: Data?
+    var maxPixelSize: Int? = nil
     @StateObject private var decoded = DecodedImage()
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.05))
-            if let image = decoded.image(of: data) {
+            if let image = decoded.image(of: data, maxPixelSize: maxPixelSize) {
                 Image(nsImage: image)
                     .resizable()
                     .interpolation(.high)

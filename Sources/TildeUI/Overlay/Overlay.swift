@@ -138,6 +138,48 @@ final class OverlayView: NSView {
             return (rect, progress >= 1)
         }
     }
+    private struct CachedLabel {
+        let lines: [String]
+        let text: NSAttributedString
+        let size: CGSize
+    }
+    private var cachedLabel: CachedLabel?
+    private static let labelAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium),
+        .foregroundColor: NSColor.white,
+    ]
+    private static let markerAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 11, weight: .bold),
+        .foregroundColor: NSColor.white,
+    ]
+    private static let markerShadow: NSShadow = {
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 6
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
+        return shadow
+    }()
+    private static let whiteCardShadow: NSShadow = {
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 12
+        shadow.shadowOffset = NSSize(width: 0, height: -2)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
+        return shadow
+    }()
+    private static let commentCardFont = NSFont.systemFont(ofSize: 12, weight: .medium)
+    private static let commentCardAttributes: [NSAttributedString.Key: Any] = {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        return [
+            .font: commentCardFont,
+            .foregroundColor: NSColor(white: 0.12, alpha: 1),
+            .paragraphStyle: paragraph,
+        ]
+    }()
+    private static let tooltipAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+        .foregroundColor: NSColor(white: 0.12, alpha: 1),
+    ]
     private var highlightMotion: HighlightMotion?
     private var animatedHighlightRect: CGRect?
     private var highlightDisplayLink: CADisplayLink?
@@ -150,7 +192,7 @@ final class OverlayView: NSView {
         // the notes' places, which change on their own.
         let changes = [
             controller.objectWillChange, controller.commentBox.objectWillChange, controller.scope.objectWillChange,
-            controller.browser.objectWillChange, controller.tracker.objectWillChange, controller.hud.objectWillChange,
+            controller.browser.objectWillChange, controller.tracker.objectWillChange,
         ]
         subscriptions = [
             Publishers.MergeMany(changes)
@@ -470,6 +512,16 @@ final class OverlayView: NSView {
         return region(for: highlight.rect, lines: highlight.lines, isDrag: highlight.isDrag)
     }
 
+    private func measuredLabel(for lines: [String]) -> CachedLabel {
+        if let cached = cachedLabel, cached.lines == lines {
+            return cached
+        }
+        let text = NSAttributedString(string: lines.joined(separator: "\n"), attributes: Self.labelAttributes)
+        let measured = CachedLabel(lines: lines, text: text, size: text.size())
+        cachedLabel = measured
+        return measured
+    }
+
     private func region(for rect: CGRect, lines: [String], isDrag: Bool) -> CGRect {
         if let cached = cachedHighlight, cached.rect == rect, cached.lines == lines,
            cached.isDrag == isDrag, cached.bounds == bounds
@@ -478,7 +530,7 @@ final class OverlayView: NSView {
         }
         // The outline is 1 pt outside the rectangle, and half of its 1.5 pt line is outside that.
         let outline = rect.insetBy(dx: -2, dy: -2)
-        let label = labelBox(of: Self.labelText(lines), near: rect)
+        let label = labelBox(size: measuredLabel(for: lines).size, near: rect)
         let region = outline.union(label).insetBy(dx: -1, dy: -1).integral
         cachedHighlight = HighlightCache(rect: rect, lines: lines, isDrag: isDrag, bounds: bounds, region: region)
         return region
@@ -561,6 +613,11 @@ final class OverlayView: NSView {
     /// notes panel is hidden), back window first: a note is drawn, then cleared where windows
     /// in front of its window cover it, so a window in front hides the notes behind it.
     private func drawNotes(in dirtyRect: NSRect) {
+        let drafts = controller.drafts
+        guard !drafts.isEmpty else {
+            noteCards.removeAll(keepingCapacity: true)
+            return
+        }
         struct Note {
             let number: Int
             let draft: Draft
@@ -569,31 +626,52 @@ final class OverlayView: NSView {
             let window: Int?
             let isOnPage: Bool
         }
+        let viewOrigin = origin
+        let hiddenWindows = controller.tracker.hiddenWindows
+        let selectedNote = controller.browser.selectedNote
         var notes: [Note] = []
-        for (index, draft) in controller.drafts.enumerated() where draft.anchor == nil {
+        notes.reserveCapacity(drafts.count)
+        for (index, draft) in drafts.enumerated() where draft.anchor == nil {
+            if let sourceWindow = draft.sourceWindow, hiddenWindows.contains(sourceWindow) {
+                continue
+            }
             // Notes on elements in other apps follow them, and hide while out of view.
             guard let frame = controller.tracker.frame(of: draft), let marker = controller.tracker.marker(of: draft) else {
+                continue
+            }
+            let localMarker = CGRect(x: marker.x - viewOrigin.x - 24, y: marker.y - viewOrigin.y - 24, width: 48, height: 48)
+            let showsBox = hoveredMarker == draft.id || selectedNote == draft.id
+            if showsBox {
+                let localFrame = frame.offsetBy(dx: -viewOrigin.x, dy: -viewOrigin.y)
+                if !localFrame.insetBy(dx: -4, dy: -4).union(localMarker).intersects(dirtyRect) {
+                    continue
+                }
+            } else if !localMarker.intersects(dirtyRect) {
                 continue
             }
             notes.append(Note(number: index + 1, draft: draft, frame: frame, marker: marker, window: draft.sourceWindow, isOnPage: false))
         }
         let browserWindow = controller.browser.windowNumber
-        let pageNotes = controller.tracker.pageNotes
-        for note in pageNotes {
-            notes.append(Note(number: note.number, draft: note.draft, frame: note.frame, marker: note.marker, window: browserWindow, isOnPage: true))
+        if browserWindow.map({ !hiddenWindows.contains($0) }) ?? true {
+            let pageNotes = controller.tracker.pageNotes
+            for note in pageNotes {
+                notes.append(Note(number: note.number, draft: note.draft, frame: note.frame, marker: note.marker, window: browserWindow, isOnPage: true))
+            }
         }
-        notes = notes.filter { note in note.window.map { !controller.tracker.hiddenWindows.contains($0) } ?? true }
-        notes.sort { (controller.tracker.windowDepth[$0.window ?? -1] ?? 0) > (controller.tracker.windowDepth[$1.window ?? -1] ?? 0) }
+        guard !notes.isEmpty else {
+            noteCards.removeAll(keepingCapacity: true)
+            return
+        }
+        if notes.count > 1 {
+            let windowDepth = controller.tracker.windowDepth
+            notes.sort { (windowDepth[$0.window ?? -1] ?? 0) > (windowDepth[$1.window ?? -1] ?? 0) }
+        }
 
         noteCards.removeAll(keepingCapacity: true)
         for note in notes {
-            let localFrame = note.frame.offsetBy(dx: -origin.x, dy: -origin.y)
-            let localMarker = CGRect(x: note.marker.x - origin.x - 24, y: note.marker.y - origin.y - 24, width: 48, height: 48)
-            let showsBox = hoveredMarker == note.draft.id || controller.browser.selectedNote == note.draft.id
-            let noteArea = showsBox ? localFrame.insetBy(dx: -4, dy: -4).union(localMarker) : localMarker
-            if !note.isOnPage, !noteArea.intersects(dirtyRect) {
-                continue
-            }
+            let localFrame = note.frame.offsetBy(dx: -viewOrigin.x, dy: -viewOrigin.y)
+            let localMarker = CGRect(x: note.marker.x - viewOrigin.x - 24, y: note.marker.y - viewOrigin.y - 24, width: 48, height: 48)
+            let showsBox = hoveredMarker == note.draft.id || selectedNote == note.draft.id
             // Once made, a note is only its number; its box shows on hover or selection.
             if showsBox {
                 drawNote(note.draft, frame: localFrame)
@@ -602,12 +680,12 @@ final class OverlayView: NSView {
                 drawMarker(note.number, at: note.marker)
             }
             if note.isOnPage {
-                let anchor = CGPoint(x: note.marker.x - origin.x, y: note.marker.y - origin.y)
+                let anchor = CGPoint(x: note.marker.x - viewOrigin.x, y: note.marker.y - viewOrigin.y)
                 let card = drawCommentCard(Self.commentText(note.draft), beside: anchor, element: localFrame, avoiding: noteCards.map(\.rect), maxLines: 3)
                 noteCards.append((note.draft.id, card))
             }
             for cover in note.window.flatMap({ controller.tracker.windowCovers[$0] }) ?? [] {
-                let localCover = cover.offsetBy(dx: -origin.x, dy: -origin.y)
+                let localCover = cover.offsetBy(dx: -viewOrigin.x, dy: -viewOrigin.y)
                 if localCover.intersects(dirtyRect) {
                     NSColor.clear.setFill()
                     localCover.fill(using: .copy)
@@ -692,11 +770,7 @@ final class OverlayView: NSView {
         let circle = NSRect(x: center.x - 10, y: center.y - 10, width: 20, height: 20)
 
         NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowBlurRadius = 6
-        shadow.shadowOffset = NSSize(width: 0, height: -1)
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.3)
-        shadow.set()
+        Self.markerShadow.set()
         NSColor.tildeBlue.setFill()
         NSBezierPath(ovalIn: circle).fill()
         NSGraphicsContext.restoreGraphicsState()
@@ -706,34 +780,23 @@ final class OverlayView: NSView {
         ring.lineWidth = 1.5
         ring.stroke()
 
-        let text = NSAttributedString(string: "\(number)", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .bold),
-            .foregroundColor: NSColor.white,
-        ])
+        let text = NSAttributedString(string: "\(number)", attributes: Self.markerAttributes)
         let size = text.size()
         text.draw(at: NSPoint(x: center.x - size.width / 2, y: center.y - size.height / 2))
     }
 
     /// Dark monospaced label above the highlight, or below it near the top of the screen.
     private func drawLabel(_ lines: [String], near rect: CGRect) {
-        let text = Self.labelText(lines)
-        let box = labelBox(of: text, near: rect)
+        let measured = measuredLabel(for: lines)
+        let box = labelBox(size: measured.size, near: rect)
 
         NSColor.tildeInk.setFill()
         NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6).fill()
-        text.draw(at: NSPoint(x: box.minX + 7, y: box.minY + 4))
-    }
-
-    private static func labelText(_ lines: [String]) -> NSAttributedString {
-        NSAttributedString(string: lines.joined(separator: "\n"), attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium),
-            .foregroundColor: NSColor.white,
-        ])
+        measured.text.draw(at: NSPoint(x: box.minX + 7, y: box.minY + 4))
     }
 
     /// Where a highlight's label goes, kept inside the view.
-    private func labelBox(of text: NSAttributedString, near rect: CGRect) -> NSRect {
-        let size = text.size()
+    private func labelBox(size: CGSize, near rect: CGRect) -> NSRect {
         var box = NSRect(x: rect.minX, y: rect.minY - size.height - 14, width: size.width + 14, height: size.height + 8)
         if box.minY < 4 {
             box.origin.y = rect.maxY + 6
@@ -747,14 +810,8 @@ final class OverlayView: NSView {
     /// of its marker, or left of the element when there is no room; moved down below cards in
     /// `avoiding`. Returns where it was drawn.
     private func drawCommentCard(_ comment: String, beside anchor: CGPoint, element: CGRect, avoiding placed: [CGRect], maxLines: Int) -> CGRect {
-        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byWordWrapping
-        let text = NSAttributedString(string: comment, attributes: [
-            .font: font,
-            .foregroundColor: NSColor(white: 0.12, alpha: 1),
-            .paragraphStyle: paragraph,
-        ])
+        let font = Self.commentCardFont
+        let text = NSAttributedString(string: comment, attributes: Self.commentCardAttributes)
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         let limit = NSSize(width: 240, height: lineHeight * CGFloat(maxLines))
         let size = text.boundingRect(with: limit, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]).size
@@ -776,10 +833,7 @@ final class OverlayView: NSView {
     }
 
     private func drawTooltip(_ comment: String, at point: CGPoint) {
-        let text = NSAttributedString(string: String(comment.prefix(140)), attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: NSColor(white: 0.12, alpha: 1),
-        ])
+        let text = NSAttributedString(string: String(comment.prefix(140)), attributes: Self.tooltipAttributes)
         let size = text.boundingRect(with: NSSize(width: 280, height: 200), options: [.usesLineFragmentOrigin]).size
         let anchor = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
         let box = NSRect(x: anchor.x + 16, y: anchor.y - size.height / 2 - 8, width: ceil(size.width) + 24, height: ceil(size.height) + 16)
@@ -790,11 +844,7 @@ final class OverlayView: NSView {
 
     private func drawWhiteCard(_ box: NSRect) {
         NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowBlurRadius = 12
-        shadow.shadowOffset = NSSize(width: 0, height: -2)
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
-        shadow.set()
+        Self.whiteCardShadow.set()
         let radius = min(12, box.height / 2)
         NSColor.white.setFill()
         NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()

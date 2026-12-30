@@ -15,8 +15,9 @@ const fractions = [[0, ""], [1 / 3, "⅓"], [1 / 2, "½"], [2 / 3, "⅔"], [1, "
 export function snapLines(pointer, except = []) {
   const lines = { x: [], y: [] };
   for (const [left, top, width, height] of snapRects.values()) {
-    const away = Math.hypot(Math.max(left - pointer.x, 0, pointer.x - left - width), Math.max(top - pointer.y, 0, pointer.y - top - height));
-    if (away > 400) continue;
+    const dx = Math.max(left - pointer.x, 0, pointer.x - left - width);
+    const dy = Math.max(top - pointer.y, 0, pointer.y - top - height);
+    if (dx * dx + dy * dy > 160000) continue;
     lines.x.push({ value: left }, { value: left + width });
     lines.y.push({ value: top }, { value: top + height });
   }
@@ -37,13 +38,21 @@ export function snapLines(pointer, except = []) {
 }
 
 export function nearest(lines, value) {
-  let best = null;
-  for (const line of lines) {
+  let bestLine = null;
+  let bestDistance = 0;
+  let bestScore = Infinity;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const distance = Math.abs(line.value - value);
+    if (distance > wireframeReach) continue;
     const score = distance - (line.own ? 3 : 0);
-    if (distance <= wireframeReach && (!best || score < best.score)) best = { ...line, distance, score };
+    if (score < bestScore) {
+      bestLine = line;
+      bestDistance = distance;
+      bestScore = score;
+    }
   }
-  return best;
+  return bestLine ? { ...bestLine, distance: bestDistance, score: bestScore } : null;
 }
 
 // The nearest snap of any of `values` (a component's edges and centre on one axis), with the
