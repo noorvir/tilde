@@ -80,6 +80,11 @@ final class DrawingPanel {
         active?.hasWireframes ?? false
     }
 
+    /// Cached untaken shape count on the active canvas, updated from JS without a round-trip.
+    var untakenShapeCount: Int {
+        active?.untakenShapeCount ?? 0
+    }
+
     /// Windows Tilde must keep in a screenshot of what was drawn.
     var windowNumbers: [Int] {
         canvases.compactMap(\.windowNumber)
@@ -299,11 +304,7 @@ final class DrawingPanel {
 
     /// The shapes that no comment has taken yet leave the canvas.
     func discardNewShapes() {
-        newShapes { [weak self] drawing in
-            if let ids = drawing?.ids, !ids.isEmpty {
-                self?.remove(ids)
-            }
-        }
+        active?.run("discardNewShapes()")
     }
 
     /// Off the screen, nothing can take the mouse or a scroll from the apps below.

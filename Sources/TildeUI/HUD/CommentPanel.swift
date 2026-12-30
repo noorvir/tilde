@@ -18,10 +18,12 @@ final class CommentPanel {
     private let controller: AnnotationController
     private let state = CommentPanelState()
     private var hosting: NSHostingView<AnyView>?
+    private var cachedEmptySize: CGSize?
 
     init(controller: AnnotationController) {
         self.controller = controller
         window = CommentCardPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        window.animationBehavior = .none
         window.configureBorderlessChrome(level: .screenSaver, collectionBehavior: [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle])
     }
 
@@ -29,13 +31,22 @@ final class CommentPanel {
     /// right, kept inside the screen. Both are in Quartz coordinates.
     func show(chip: String, near marker: CGPoint, below target: CGRect) {
         let text = controller.commentBox.text
-        state.chip = chip
-        state.isEmpty = text.isEmpty
+        if state.chip != chip {
+            state.chip = chip
+        }
+        if state.isEmpty != text.isEmpty {
+            state.isEmpty = text.isEmpty
+        }
         if let textView = state.textView {
-            textView.string = text
+            if !textView.string.isEmpty || !text.isEmpty {
+                textView.string = text
+            }
             textView.undoManager?.removeAllActions()
         }
-        state.editorHeight = CommentEditor.height(of: text)
+        let editorHeight = CommentEditor.height(of: text)
+        if state.editorHeight != editorHeight {
+            state.editorHeight = editorHeight
+        }
 
         let isFirstAttach = self.hosting == nil
         let hosting: NSHostingView<AnyView>
@@ -51,7 +62,16 @@ final class CommentPanel {
             self.hosting = created
             hosting = created
         }
-        let size = hosting.fittingSize
+        let size: CGSize
+        if text.isEmpty, controller.confirmation != .discardComment, let cachedEmptySize {
+            size = cachedEmptySize
+        } else {
+            let measured = hosting.fittingSize
+            if text.isEmpty, controller.confirmation != .discardComment {
+                cachedEmptySize = measured
+            }
+            size = measured
+        }
         let origin = Self.origin(size: size, near: marker, below: target)
 
         window.setFrame(NSRect(origin: origin, size: size), display: false)

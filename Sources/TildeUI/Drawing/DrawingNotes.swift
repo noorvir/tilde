@@ -61,18 +61,35 @@ final class DrawingNotes: ObservableObject {
 
     // MARK: - Shapes to notes
 
-    /// The note of shapes taken from the canvas, with their pictures.
-    func note(of drawing: DrawingPanel.Drawing) async -> NewNote? {
+    /// The note of shapes taken from the canvas, with their pictures. When `awaitCapture` is false,
+    /// screenshot capture runs asynchronously in `NewNote.captureTask` so the comment box opens at once.
+    func note(of drawing: DrawingPanel.Drawing, awaitCapture: Bool = true) async -> NewNote? {
         let point = DrawingShapes.linkPoint(of: drawing.shapes)
         let link = await link(at: point, fallback: drawing.bounds)
         let center = CGPoint(x: drawing.bounds.midX, y: drawing.bounds.midY)
         let screen = NSScreen.screens.first { $0.frame.flipped.contains(center) }?.frame.flipped
         let origin = (link.window?.frame ?? screen ?? drawing.bounds).origin
-        let captures = await captures(of: drawing.bounds, in: link.window?.frame)
+        let target = Target.drawing(shapes: DrawingShapes.encode(drawing.shapes, origin: origin, element: link.element))
+        let windowFrame = link.window?.frame
+        if awaitCapture {
+            let captures = await captures(of: drawing.bounds, in: windowFrame)
+            return NewNote(
+                target: target, frame: link.frame,
+                marker: link.marker, chip: "Drawing", window: link.window, anchor: link.anchor, tracked: link.tracked,
+                pictureArea: link.pictureArea, captures: captures, drawingIDs: drawing.ids, drawingBounds: drawing.bounds
+            )
+        }
+        let bounds = drawing.bounds
+        let captureTask = Task { [weak self] in
+            guard !Task.isCancelled, let self else {
+                return Captures(image: nil, contextImage: nil)
+            }
+            return await self.captures(of: bounds, in: windowFrame)
+        }
         return NewNote(
-            target: .drawing(shapes: DrawingShapes.encode(drawing.shapes, origin: origin, element: link.element)), frame: link.frame,
+            target: target, frame: link.frame,
             marker: link.marker, chip: "Drawing", window: link.window, anchor: link.anchor, tracked: link.tracked,
-            pictureArea: link.pictureArea, captures: captures, drawingIDs: drawing.ids, drawingBounds: drawing.bounds
+            pictureArea: link.pictureArea, captureTask: captureTask, drawingIDs: drawing.ids, drawingBounds: drawing.bounds
         )
     }
 
@@ -88,12 +105,20 @@ final class DrawingNotes: ObservableObject {
         return ShapeEdit(shapes: shapes, bounds: bounds, link: link)
     }
 
-    /// The comment of `pending` is saved: its shape leaves the canvas. Returns the note's
-    /// screenshots; an edited shape gets new ones first, without its handles.
+    /// The comment of `pending` is saved: its shape leaves the canvas once its screenshot finishes.
+    /// An edited shape gets new screenshots first, without its handles.
     func finish(_ pending: Pending, windowFrame: CGRect?) -> Task<Captures, Never> {
         guard pending.isDrawingEdited else {
-            panel.remove(pending.drawingIDs)
-            return pending.capture
+            let ids = pending.drawingIDs
+            guard !ids.isEmpty else {
+                return pending.capture
+            }
+            let capture = pending.capture
+            return Task {
+                let captures = await capture.value
+                panel.remove(ids)
+                return captures
+            }
         }
         let bounds = pending.drawingBounds ?? pending.frame
         return Task {

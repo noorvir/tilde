@@ -764,16 +764,7 @@ final class AnnotationController: ObservableObject {
         }
         // In Draw without wireframes, Esc depends on how many shapes ↩ has not finished.
         if isDrawing, !drawing.panel.hasWireframes, drawing.panel.hasGroup, confirmation == nil, !commentBox.isOpen {
-            let sessionID = session?.id
-            let generation = flowGeneration
-            drawing.panel.newShapes { [weak self] drawn in
-                guard let self, self.session?.id == sessionID, self.flowGeneration == generation, isDrawing else {
-                    return
-                }
-                self.countedShapes = drawn.map { DrawingShapes.count(of: $0.shapes) } ?? 0
-                self.dispatch(.escape)
-            }
-            return
+            countedShapes = drawing.panel.untakenShapeCount
         }
         dispatch(.escape)
     }

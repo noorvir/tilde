@@ -156,17 +156,77 @@ export function deselect() {
 
 // MARK: - Shape groups and deletion
 
+const labelReach = 24;
+
+function boundsOfElement(element) {
+  if (element.type === "arrow" || element.type === "freedraw" || element.type === "line") {
+    const pts = element.points;
+    if (!pts || !pts.length) return null;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const x = Math.round(element.x + pts[i][0]);
+      const y = Math.round(element.y + pts[i][1]);
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    return { minX, minY, maxX, maxY };
+  }
+  const x = Math.round(element.x);
+  const y = Math.round(element.y);
+  const w = Math.round(element.width);
+  const h = Math.round(element.height);
+  return { minX: Math.min(x, x + w), minY: Math.min(y, y + h), maxX: Math.max(x, x + w), maxY: Math.max(y, y + h) };
+}
+
+function rectsIntersect(a, b) {
+  return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+}
+
+// Mirrors DrawingShapes.count(of:) in Swift: a text near a shape counts as that shape's label.
+function countUntakenShapes(elements) {
+  const bodies = [];
+  const texts = [];
+  for (const element of elements) {
+    const box = boundsOfElement(element);
+    if (!box) continue;
+    if (element.type === "text" && !element.customData?.tildeWireframe) {
+      texts.push(box);
+    } else {
+      bodies.push({
+        minX: box.minX - labelReach,
+        minY: box.minY - labelReach,
+        maxX: box.maxX + labelReach,
+        maxY: box.maxY + labelReach,
+      });
+    }
+  }
+  let lone = 0;
+  for (const textBox of texts) {
+    if (!bodies.some((body) => rectsIntersect(body, textBox))) {
+      lone += 1;
+    }
+  }
+  return bodies.length + lone;
+}
+
 export function groupChanged() {
   if (!api || drawState.isSettling) return;
   const appState = api.getAppState();
   const unfinished = new Set([drawState.clickArrow?.id, appState.newElement?.id, appState.multiElement?.id, appState.editingTextElement?.id]);
   const untaken = live().filter((element) => !taken.has(element.id) && !unfinished.has(element.id));
-  // Post wireframe presence before group presence so Tilde never sees a freshly drawn
-  // wireframe component as a non-wireframe Draw group in between the two messages.
+  // Post wireframe presence and shape count before group presence so Tilde has fresh counts
+  // synchronously on Escape without an async JS round-trip.
   const hasWF = !drawState.editing && untaken.some((element) => Boolean(element.customData?.tildeWireframe));
   if (hasWF !== drawState.hasWireframeGroup) {
     drawState.hasWireframeGroup = hasWF;
     post(hasWF ? "hasWireframes" : "noWireframes");
+  }
+  const shapeCount = (!drawState.editing && untaken.length > 0) ? countUntakenShapes(untaken) : 0;
+  if (shapeCount !== drawState.untakenShapeCount) {
+    drawState.untakenShapeCount = shapeCount;
+    post(`shapeCount:${shapeCount}`);
   }
   const isGroup = !drawState.editing && untaken.length > 0;
   if (isGroup !== drawState.hasGroup) {

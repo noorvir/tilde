@@ -186,38 +186,59 @@ extension AnnotationController {
             return
         }
         let hasWireframes = DrawingShapes.containsWireframe(drawn.shapes)
-        let note: NewNote?
+        let willOpenComposer = replaces == nil && isDrawing && flowGeneration == generation
+        var note: NewNote?
         if hasWireframes {
-            note = await wireframe.captureNote(of: drawn, window: targetWindow)
+            note = await wireframe.captureNote(of: drawn, window: targetWindow, awaitCapture: !willOpenComposer)
         } else {
-            note = await drawing.note(of: drawn)
+            note = await drawing.note(of: drawn, awaitCapture: !willOpenComposer)
         }
-        guard let note else {
+        guard var note else {
             drawing.panel.remove(drawn.ids)
             return
         }
         guard session?.id == sessionID, drawLifecycle.epoch == epoch else {
+            note.captureTask?.cancel()
             drawing.panel.remove(note.drawingIDs)
             return
         }
         if let replaces {
+            if let captureTask = note.captureTask {
+                note.captures = await captureTask.value
+                note.captureTask = nil
+            }
             keepWireframe(note, replacing: replaces)
             return
         }
         guard isDrawing, flowGeneration == generation else {
             // Mode switched while taking the shapes: keep them as a note rather than dropping them.
             if hasWireframes {
+                if let captureTask = note.captureTask {
+                    note.captures = await captureTask.value
+                    note.captureTask = nil
+                }
                 keepWireframe(note, replacing: nil)
             } else {
                 add(Pending(note, browser: browser, withContext: false), comment: "", isUnfinished: false)
-                drawing.panel.remove(note.drawingIDs)
                 saver.save()
             }
             return
         }
         openComposer(note)
         if !hasWireframes {
-            drawing.panel.editShapes(note.drawingIDs)
+            let ids = note.drawingIDs
+            if let captureTask = note.captureTask {
+                // Enable selection handles only after the clean capture completes.
+                Task { [weak self] in
+                    _ = await captureTask.value
+                    guard let self, !Task.isCancelled, self.commentBox.pending?.drawingIDs == ids else {
+                        return
+                    }
+                    self.drawing.panel.editShapes(ids)
+                }
+            } else {
+                drawing.panel.editShapes(ids)
+            }
         }
     }
 

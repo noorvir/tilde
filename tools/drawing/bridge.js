@@ -72,6 +72,12 @@ function remove(ids) {
   changeElements(withGroups(ids), () => ({ isDeleted: true }));
 }
 
+// Removes all untaken shapes in place without serializing them back to Swift.
+function discardNewShapes() {
+  const ids = live().filter((element) => !taken.has(element.id)).map((element) => element.id);
+  if (ids.length) remove(ids);
+}
+
 // The lines under the pointer, which Tilde found after the pointer got there.
 function setSnapTargetsHere(targets) {
   setSnapTargets(targets);
@@ -132,7 +138,7 @@ async function showPreview({ shapes, state, background, size: [width, height] })
 
 window.tildeDraw = {
   setTool, editShapes, endEditing, endGroup, setOverLabel, setColor, setNoTool, deselect,
-  shapesOf, clear, newShapes, takeNewShapes, remove, takesPointer, hasCanvasItem, pointerWentThrough, pointerCameBack,
+  shapesOf, clear, newShapes, takeNewShapes, remove, discardNewShapes, takesPointer, hasCanvasItem, pointerWentThrough, pointerCameBack,
   setWireframeIcons, resetWireframe: resetWireframeSession, setComponentComment, undoCanvas, redoCanvas, restoreWireframe,
   setWireframeWindow, setSnapTargets: setSnapTargetsHere, showPreview,
 };
@@ -168,5 +174,6 @@ export function escapePressed(event) {
     cancelClickArrow();
     return;
   }
+  groupChanged();
   post("escape");
 }

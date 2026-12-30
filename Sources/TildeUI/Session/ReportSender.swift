@@ -23,8 +23,14 @@ struct ReportSender {
         for draft in drafts {
             let captures = await draft.capture.value
             let annotation = draft.annotation
+            let target: Target
+            if let enrichment = draft.enrichment {
+                target = .element(await enrichment.value.element)
+            } else {
+                target = annotation.target
+            }
             annotations.append(Annotation(
-                id: annotation.id, comment: annotation.comment, target: annotation.target, frame: annotation.frame,
+                id: annotation.id, comment: annotation.comment, target: target, frame: annotation.frame,
                 image: captures.image, contextImage: captures.contextImage
             ))
         }

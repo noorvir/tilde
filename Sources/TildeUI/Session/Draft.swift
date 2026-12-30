@@ -26,6 +26,8 @@ struct Draft: Identifiable {
     var sourcePID: pid_t?
     /// The part of its window that the picture check looks at, when that is not its frame.
     var pictureArea: CGRect?
+    /// Background AX ancestor/tracking enrichment for a native element selected from hover.
+    var enrichment: Task<Picked, Never>? = nil
 
     var id: UUID { annotation.id }
 }
@@ -59,6 +61,8 @@ struct Pending {
     var isDrawingEdited = false
     /// Where the shape is; `frame` is what its label is attached to.
     var drawingBounds: CGRect?
+    /// Background AX ancestor/tracking enrichment for a native element selected from hover.
+    var enrichment: Task<Picked, Never>? = nil
 }
 
 /// A target the user picked or drew, before its comment box opens.
@@ -77,9 +81,13 @@ struct NewNote {
     var pictureArea: CGRect?
     /// Its screenshots when they are taken already, as for a drawing.
     var captures: Captures?
+    /// In-flight screenshot capture started before the comment box opens.
+    var captureTask: Task<Captures, Never>? = nil
     var drawingIDs: [String] = []
     /// Where a drawing's shapes are, in Quartz screen coordinates.
     var drawingBounds: CGRect?
+    /// Background AX ancestor/tracking enrichment started on click when selecting a hovered element.
+    var enrichment: Task<Picked, Never>? = nil
 }
 
 extension NewNote {
@@ -104,7 +112,8 @@ extension Draft {
         let annotation = Annotation(comment: comment, target: pending.target, frame: pending.frame, image: nil, contextImage: nil)
         self.init(
             annotation: annotation, marker: pending.marker, chip: pending.chip, capture: capture, anchor: pending.anchor,
-            sourceWindow: pending.sourceWindow, fingerprint: pending.fingerprint, page: pending.page, sourcePID: pending.sourcePID, pictureArea: pending.pictureArea
+            sourceWindow: pending.sourceWindow, fingerprint: pending.fingerprint, page: pending.page, sourcePID: pending.sourcePID,
+            pictureArea: pending.pictureArea, enrichment: pending.enrichment
         )
     }
 }
@@ -121,7 +130,7 @@ extension Pending {
         let isInBrowserPage = note.window != nil && note.window?.number == browser.windowNumber
         // For native element clicks with context, share ONE ScreenCaptureKit window capture across
         // close-up PNG, context PNG and fingerprint instead of firing three concurrent captures.
-        if note.captures == nil, !isInBrowserPage, ScreenCapture.isAllowed,
+        if note.captures == nil, note.captureTask == nil, !isInBrowserPage, ScreenCapture.isAllowed,
            note.anchor == nil, let outline = note.outline, let window = note.window, withContext
         {
             let windowID = CGWindowID(window.number)
@@ -157,7 +166,9 @@ extension Pending {
             }
             page = Task.detached { PageIdentity.read(pid: window.pid, windowFrame: windowFrame) }
         } else {
-            if let captures = note.captures {
+            if let captureTask = note.captureTask {
+                capture = captureTask
+            } else if let captures = note.captures {
                 capture = Task { captures }
             } else {
                 capture = NoteCaptures.start(of: note.frame, outline: note.outline, window: note.window, browser: browser, withContext: withContext)
@@ -174,7 +185,7 @@ extension Pending {
         self.init(
             target: note.target, frame: note.frame, marker: note.marker, chip: note.chip, capture: capture, anchor: note.anchor,
             tracked: note.tracked, sourceWindow: note.window?.number, fingerprint: fingerprint, page: page, sourcePID: note.window?.pid,
-            pictureArea: note.pictureArea, drawingIDs: note.drawingIDs, drawingBounds: note.drawingBounds
+            pictureArea: note.pictureArea, drawingIDs: note.drawingIDs, drawingBounds: note.drawingBounds, enrichment: note.enrichment
         )
     }
 }

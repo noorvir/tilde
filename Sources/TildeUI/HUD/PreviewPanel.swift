@@ -189,6 +189,10 @@ private final class KeyPanel: FloatingPanel {
 }
 
 struct PreviewView: View {
+    /// Retina-sharp pixel cap for non-enlarged Close-up preview slots; enlarged keeps full resolution.
+    nonisolated static let closeUpMaxPixelSize = 1800
+    nonisolated static let contextMaxPixelSize = 640
+
     /// The notes, and the flow for whether they can change.
     @ObservedObject var controller: AnnotationController
     @ObservedObject private var previewCard: PreviewCard
@@ -262,7 +266,7 @@ struct PreviewView: View {
                 if previewCard.expandedImage == nil {
                     CommentEditor(controller: controller, id: draft.id, initial: annotation.comment)
                         .id(draft.id)
-                    footer(id: draft.id)
+                    footer(draft: draft)
                 }
             }
             .padding([.horizontal, .bottom], 18)
@@ -277,8 +281,9 @@ struct PreviewView: View {
         }
     }
 
-    private func footer(id: Draft.ID) -> some View {
-        HStack(spacing: 6) {
+    private func footer(draft: Draft) -> some View {
+        let id = draft.id
+        return HStack(spacing: 6) {
             CardButton(symbol: "chevron.left", keys: ["←"], help: "Previous") {
                 previewCard.step(-1, in: controller.drafts)
             }
@@ -286,13 +291,13 @@ struct PreviewView: View {
                 previewCard.step(1, in: controller.drafts)
             }
             Spacer()
-            if controller.drafts.first(where: { $0.id == id })?.isEditableDrawing == true {
+            if draft.isEditableDrawing {
                 CardButton(symbol: "pencil", title: "Edit Drawing", help: "Edit the drawing on the screen") {
                     controller.editWireframe(id)
                 }
                 .disabled(!controller.canEditNotes || (!controller.isDrawing && !controller.accepts(.startDrawing)))
             }
-            if case .recording(let video, _, _) = controller.drafts.first(where: { $0.id == id })?.annotation.target {
+            if case .recording(let video, _, _) = draft.annotation.target {
                 CardButton(
                     symbol: "square.and.arrow.down", title: "Save video", isLoading: savedVideos.saving == video,
                     help: "Save the video with its background to Downloads"
@@ -327,12 +332,12 @@ struct PreviewView: View {
                             .id(video)
                     }
                 } else {
-                    Screenshot(title: "Close-up", data: annotation.image) {
+                    Screenshot(title: "Close-up", data: annotation.image, maxPixelSize: Self.closeUpMaxPixelSize) {
                         previewCard.expandedImage = .closeUp
                     }
                 }
                 if annotation.contextImage != nil {
-                    Screenshot(title: "Context", data: annotation.contextImage, maxPixelSize: 640) {
+                    Screenshot(title: "Context", data: annotation.contextImage, maxPixelSize: Self.contextMaxPixelSize) {
                         previewCard.expandedImage = .context
                     }
                     .frame(width: 240, height: 180)

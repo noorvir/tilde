@@ -137,6 +137,7 @@ struct PerformanceTests {
             panel.close()
         }
         let elapsed = started.duration(to: .now)
+        panel.window.close()
         #expect(elapsed < .seconds(2), "20 CommentPanel open/close cycles took \(elapsed)")
     }
 
@@ -439,6 +440,203 @@ struct PerformanceTests {
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim5_archive_save_read_40=%.2f ms", elapsed))
             #expect(elapsed < 10_000)
+        }
+    }
+
+    @Test func benchmarkInteractiveHotPaths() async throws {
+        // Path 1a: Wireframe Enter -> CommentPanel open (simulated 120 ms ScreenCaptureKit capture)
+        do {
+            let store = SessionStore()
+            let controller = AnnotationController(
+                store: store,
+                browser: BrowserController(),
+                archive: Fixtures.archive(),
+                defaults: MemoryDefaults()
+            )
+            let session = store.start(client: "You", url: nil, isLocal: true)
+            controller.setStateForTesting(session: session, drafts: [], mode: .open(SessionFlow.Open(isDrawing: true)))
+            let expectedImage = Data([0x89, 0x50, 0x4E, 0x47])
+            controller.wireframe.pictures = { _ in
+                try? await Task.sleep(for: .milliseconds(120))
+                return Captures(image: expectedImage, contextImage: expectedImage)
+            }
+            let drawn = DrawingPanel.Drawing(
+                shapes: [[
+                    "id": .string("wf-1"),
+                    "type": .string("card"),
+                    "rect": .array([.double(100), .double(100), .double(300), .double(200)]),
+                ]],
+                ids: ["wf-1"],
+                bounds: CGRect(x: 100, y: 100, width: 300, height: 200)
+            )
+            let started = ContinuousClock.now
+            let note = await controller.wireframe.captureNote(of: drawn, awaitCapture: false)
+            controller.openComposer(note)
+            let elapsed = Self.ms(started.duration(to: .now))
+            print(String(format: "BENCH path1_wireframe_enter_to_comment=%.2f ms (isOpen=%@)", elapsed, controller.commentBox.isOpen ? "true" : "false"))
+            #expect(controller.commentBox.isOpen)
+            #expect(elapsed < 100, "Wireframe Enter -> CommentPanel open took \(elapsed) ms (should not block on capture)")
+            let pending = try #require(controller.commentBox.pending)
+            let captures = await pending.capture.value
+            #expect(captures.image == expectedImage)
+            #expect(captures.contextImage == expectedImage)
+            controller.discardComposer()
+        }
+
+        // Path 1b: CommentPanel reopen latency (5 cycles, closing window after to release overlay scroller animations)
+        do {
+            let controller = AnnotationController(
+                store: SessionStore(),
+                browser: BrowserController(),
+                archive: Fixtures.archive(),
+                defaults: MemoryDefaults()
+            )
+            let panel = CommentPanel(controller: controller)
+            let marker = CGPoint(x: 300, y: 300)
+            let target = CGRect(x: 200, y: 260, width: 100, height: 40)
+            panel.show(chip: "Drawing", near: marker, below: target)
+            panel.close()
+
+            let started = ContinuousClock.now
+            for _ in 0..<5 {
+                panel.show(chip: "Drawing", near: marker, below: target)
+                panel.close()
+            }
+            let elapsed = Self.ms(started.duration(to: .now))
+            panel.window.close()
+            print(String(format: "BENCH path1_comment_panel_reopen_5=%.2f ms (avg=%.2f ms)", elapsed, elapsed / 5.0))
+            #expect(elapsed < 500)
+        }
+
+        // Path 2a: Draw Escape dispatch latency (0 JS round-trips)
+        do {
+            let store = SessionStore()
+            let controller = AnnotationController(
+                store: store,
+                browser: BrowserController(),
+                archive: Fixtures.archive(),
+                defaults: MemoryDefaults()
+            )
+            let session = store.start(client: "You", url: nil, isLocal: true)
+            controller.setStateForTesting(session: session, drafts: [], mode: .open(SessionFlow.Open(isDrawing: true)))
+            let started = ContinuousClock.now
+            for _ in 0..<100 {
+                controller.setDrawingTool("arrow")
+                controller.escapePressed()
+            }
+            let elapsed = Self.ms(started.duration(to: .now))
+            print(String(format: "BENCH path2_draw_escape_100=%.2f ms (avg=%.3f ms)", elapsed, elapsed / 100.0))
+            #expect(controller.drawing.isToolDown)
+            #expect(elapsed < 500)
+        }
+
+        // Path 2b: Element click with existing hover opens CommentPanel synchronously
+        do {
+            let store = SessionStore()
+            let controller = AnnotationController(
+                store: store,
+                browser: BrowserController(),
+                archive: Fixtures.archive(),
+                defaults: MemoryDefaults()
+            )
+            let session = store.start(client: "You", url: nil, isLocal: true)
+            controller.setStateForTesting(session: session, drafts: [], mode: .open(SessionFlow.Open()))
+            let rect = CGRect(x: 200, y: 200, width: 140, height: 40)
+            let native = NativeElement(
+                app: "Safari", bundleID: nil, window: "Docs", role: "AXButton",
+                title: "Save", value: nil, label: nil, identifier: nil, url: nil, path: []
+            )
+            // Warm up CommentPanel once without triggering ScreenCaptureKit.
+            controller.openComposer(NewNote(
+                target: .element(.native(native)), frame: rect, marker: CGPoint(x: rect.maxX, y: rect.minY), chip: "Button",
+                captures: Captures(image: nil, contextImage: nil)
+            ))
+            controller.escapePressed()
+
+            let started = ContinuousClock.now
+            controller.hover = Picked(frame: rect, element: .native(native), chip: "Button", details: ["Button"])
+            controller.click(at: CGPoint(x: rect.midX, y: rect.midY))
+            let opened = controller.commentBox.isOpen
+            let elapsed = Self.ms(started.duration(to: .now))
+            #expect(opened)
+            controller.escapePressed()
+            print(String(format: "BENCH path2_hover_click=%.2f ms", elapsed))
+            #expect(elapsed < 100)
+        }
+
+        // Path 3: Note switching in PreviewPanel/DecodedImage (8 notes x 2400x1600 close-up + 1920x1080 context)
+        do {
+            var closeUps: [Data] = []
+            var contexts: [Data] = []
+            for i in 0..<8 {
+                let closeUpImg = try Self.makeTestCGImage(width: 2400, height: 1600, phase: i)
+                let contextImg = try Self.makeTestCGImage(width: 1920, height: 1080, phase: i + 10)
+                closeUps.append(try #require(ScreenCapture.encodePNG(closeUpImg)))
+                contexts.append(try #require(ScreenCapture.encodePNG(contextImg)))
+            }
+
+            DecodedImage.clearCache()
+            let closeUpSlot = DecodedImage()
+            let contextSlot = DecodedImage()
+
+            // Cold pass: first visit to each note
+            let coldStart = ContinuousClock.now
+            for i in 0..<8 {
+                let img = closeUpSlot.image(of: closeUps[i], maxPixelSize: PreviewView.closeUpMaxPixelSize)
+                let ctx = contextSlot.image(of: contexts[i], maxPixelSize: PreviewView.contextMaxPixelSize)
+                #expect(img != nil)
+                #expect(ctx != nil)
+            }
+            let coldMs = Self.ms(coldStart.duration(to: .now))
+
+            // Warm pass: switching back through the same 8 notes (shared cache hits)
+            let warmStart = ContinuousClock.now
+            for i in 0..<8 {
+                let img = closeUpSlot.image(of: closeUps[i], maxPixelSize: PreviewView.closeUpMaxPixelSize)
+                let ctx = contextSlot.image(of: contexts[i], maxPixelSize: PreviewView.contextMaxPixelSize)
+                #expect(img != nil)
+                #expect(ctx != nil)
+            }
+            let warmMs = Self.ms(warmStart.duration(to: .now))
+            print(String(format: "BENCH path3_note_switch_cold_8=%.2f ms (avg=%.2f ms)", coldMs, coldMs / 8.0))
+            print(String(format: "BENCH path3_note_switch_warm_8=%.2f ms (avg=%.2f ms)", warmMs, warmMs / 8.0))
+            #expect(warmMs < 15, "Warm note switching across 8 notes took \(warmMs) ms (expected shared cache hits)")
+
+            // Pre-decoded step pass: PreviewCard pre-decodes adjacent notes on background task
+            DecodedImage.clearCache()
+            let drafts: [Draft] = (0..<4).map { i in
+                let annotation = Annotation(
+                    comment: "Note \(i)", target: .region, frame: CGRect(x: 10, y: 10, width: 100, height: 100),
+                    image: closeUps[i], contextImage: contexts[i]
+                )
+                return Draft(annotation: annotation, marker: .zero, chip: "Region", capture: Task { Captures(image: closeUps[i], contextImage: contexts[i]) })
+            }
+            let card = PreviewCard {
+                PreviewPanel(
+                    controller: AnnotationController(store: SessionStore(), browser: BrowserController(), archive: Fixtures.archive(), defaults: MemoryDefaults()),
+                    defaults: MemoryDefaults()
+                )
+            }
+            card.setStateForTesting(id: drafts[0].id)
+            card.predecodeAdjacent(around: drafts[0].id, in: drafts)
+            // Wait up to 1 s for background pre-decode of neighbor 1 (both close-up and context) to populate cache.
+            let deadline = ContinuousClock.now + .seconds(1)
+            while (DecodedImage.cachedImage(of: closeUps[1], maxPixelSize: PreviewView.closeUpMaxPixelSize) == nil
+                   || DecodedImage.cachedImage(of: contexts[1], maxPixelSize: PreviewView.contextMaxPixelSize) == nil),
+                  ContinuousClock.now < deadline
+            {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            let predecodedSlot = DecodedImage()
+            let predecodedCtxSlot = DecodedImage()
+            let stepStart = ContinuousClock.now
+            let nextImg = predecodedSlot.image(of: closeUps[1], maxPixelSize: PreviewView.closeUpMaxPixelSize)
+            let nextCtx = predecodedCtxSlot.image(of: contexts[1], maxPixelSize: PreviewView.contextMaxPixelSize)
+            let stepMs = Self.ms(stepStart.duration(to: .now))
+            print(String(format: "BENCH path3_predecoded_step=%.3f ms", stepMs))
+            #expect(nextImg != nil)
+            #expect(nextCtx != nil)
+            #expect(stepMs < 5, "Pre-decoded note step took \(stepMs) ms")
         }
     }
 }

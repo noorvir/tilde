@@ -66,6 +66,9 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     /// Draw has shapes or wireframe components that no comment has taken yet.
     private(set) var hasGroup = false {
         didSet {
+            if !hasGroup {
+                untakenShapeCount = 0
+            }
             if hasGroup != oldValue {
                 owner?.onGroupChanged()
             }
@@ -80,6 +83,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             }
         }
     }
+    /// Untaken shape count synced from JS on every scene change, matching `DrawingShapes.count(of:)`.
+    private(set) var untakenShapeCount = 0
 
     var windowNumber: Int? {
         panel?.windowNumber
@@ -152,6 +157,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         passThrough.isActive = false
         hasGroup = false
         hasWireframes = false
+        untakenShapeCount = 0
         run("clear()")
         underBlur?.forget()
     }
@@ -170,6 +176,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         openedAt = nil
         hasGroup = false
         hasWireframes = false
+        untakenShapeCount = 0
     }
 
     func setTool(_ tool: String) {
@@ -251,7 +258,7 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
     }
 
     private enum CanvasEvent {
-        case ready, escape, group(Bool), wireframes(Bool), edited, canvasChanged, addComment, clickAway, typing(Bool), noTool(Bool)
+        case ready, escape, group(Bool), wireframes(Bool), shapeCount(Int), edited, canvasChanged, addComment, clickAway, typing(Bool), noTool(Bool)
         case componentComment(ComponentCommentTarget)
         case pointer(CGPoint), under(Substring), error(String)
 
@@ -278,6 +285,9 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             case "notTyping": self = .typing(false)
             case "noTool": self = .noTool(true)
             case "tool": self = .noTool(false)
+            case _ where text.hasPrefix("shapeCount:"):
+                guard let count = Int(text.dropFirst("shapeCount:".count)) else { return nil }
+                self = .shapeCount(max(0, count))
             case _ where text.hasPrefix("componentComment:"):
                 let json = String(text.dropFirst("componentComment:".count))
                 guard let payload = try? JSONDecoder().decode(ComponentCommentPayload.self, from: Data(json.utf8)),
@@ -322,6 +332,8 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
             self.hasGroup = hasGroup
         case .wireframes(let hasWireframes):
             self.hasWireframes = hasWireframes
+        case .shapeCount(let count):
+            self.untakenShapeCount = count
         case .edited:
             owner?.onEdited()
         case .canvasChanged:

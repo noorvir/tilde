@@ -111,6 +111,8 @@ extension AnnotationController {
             showComposer(note)
         }])
         if !isShown {
+            note.captureTask?.cancel()
+            note.enrichment?.cancel()
             drawing.panel.remove(note.drawingIDs)
         }
     }
@@ -171,6 +173,22 @@ extension AnnotationController {
         if let tracked = pending.tracked {
             tracker.follow(draft.id, element: tracked)
         }
+        if let enrichment = pending.enrichment {
+            Task { [id = draft.id] in
+                let completed = await enrichment.value
+                guard let index = drafts.firstIndex(where: { $0.id == id }) else {
+                    return
+                }
+                let current = drafts[index].annotation
+                drafts[index].annotation = Annotation(
+                    id: current.id, comment: current.comment, target: .element(completed.element), frame: current.frame,
+                    image: current.image, contextImage: current.contextImage
+                )
+                if !completed.isWholeWindow, let tracked = completed.tracked {
+                    tracker.follow(id, element: tracked)
+                }
+            }
+        }
         Task { [id = draft.id] in
             let captures = await capture.value
             guard let index = drafts.firstIndex(where: { $0.id == id }) else {
@@ -216,6 +234,7 @@ extension AnnotationController {
     func discardComposer() {
         if let pending = commentBox.pending {
             pending.capture.cancel()
+            pending.enrichment?.cancel()
             drawing.panel.remove(pending.drawingIDs)
         }
         log.notice("comment discarded")
@@ -278,7 +297,7 @@ extension AnnotationController {
         }
         dispatch(.openPreview, with: [.showPreview: { [self] in
             hover = nil
-            previewCard.open(id)
+            previewCard.open(id, in: drafts)
         }])
     }
 

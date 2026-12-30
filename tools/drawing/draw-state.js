@@ -19,6 +19,7 @@ export const drawState = {
   lastPointer: null,
   hasGroup: false,
   hasWireframeGroup: false,
+  untakenShapeCount: 0,
   isSettling: false,
 };
 

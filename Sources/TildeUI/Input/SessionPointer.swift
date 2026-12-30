@@ -131,15 +131,20 @@ extension AnnotationController {
             return
         }
 
+        if let existing = hover, existing.frame.contains(point) {
+            var note = NewNote(existing, at: point)
+            if existing.hoverElement != nil {
+                let picker = self.picker
+                note.enrichment = Task { await picker.complete(existing) }
+            }
+            openComposer(note)
+            return
+        }
+
         let sessionID = session?.id
         let generation = flowGeneration
         Task {
-            var picked = hover
-            if let existing = picked, existing.frame.contains(point) {
-                picked = await picker.complete(existing)
-            } else {
-                picked = await picker.pick(at: point, in: scope.window)
-            }
+            let picked = await picker.pick(at: point, in: scope.window)
             guard self.session?.id == sessionID, self.flowGeneration == generation,
                   isOpen, !isDrawing, !isPickingWindow, pauses.isEmpty, !commentBox.isOpen,
                   let picked

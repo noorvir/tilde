@@ -221,15 +221,32 @@ final class WireframeMode {
     // MARK: - Notes and restore
 
     /// Builds a note for a drawing containing wireframe components, capturing both the screen
-    /// with the canvas and the clean screen underneath.
-    func captureNote(of drawn: DrawingPanel.Drawing, window explicitWindow: ElementPicker.WindowInfo? = nil) async -> NewNote {
+    /// with the canvas and the clean screen underneath. When `awaitCapture` is false, capture runs
+    /// asynchronously in `NewNote.captureTask` so the comment box opens immediately.
+    func captureNote(
+        of drawn: DrawingPanel.Drawing,
+        window explicitWindow: ElementPicker.WindowInfo? = nil,
+        awaitCapture: Bool = true
+    ) async -> NewNote {
         canvas.deselect()
-        // Allow the canvas to repaint without selection handles before capture.
-        try? await Task.sleep(for: .milliseconds(100))
         let chosen = (explicitWindow ?? window).flatMap { picker.currentWindow(number: $0.number) }
         let place = place(of: drawn.bounds, chosen: chosen, scope: scope())
-        let captures = await pictures(place.area)
-        return Self.note(of: drawn, chosen: chosen, place: place, captures: captures, ids: drawn.ids)
+        if awaitCapture {
+            // Allow the canvas to repaint without selection handles before capture.
+            try? await Task.sleep(for: .milliseconds(100))
+            let captures = await pictures(place.area)
+            return Self.note(of: drawn, chosen: chosen, place: place, captures: captures, captureTask: nil, ids: drawn.ids)
+        }
+        let area = place.area
+        let captureTask = Task { [weak self] in
+            // Allow the canvas to repaint without selection handles before capture.
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled, let self else {
+                return Captures(image: nil, contextImage: nil)
+            }
+            return await self.pictures(area)
+        }
+        return Self.note(of: drawn, chosen: chosen, place: place, captures: nil, captureTask: captureTask, ids: drawn.ids)
     }
 
     /// Encodes live wireframe+drawing shapes for crash-recovery autosave without taking screenshots.
@@ -252,13 +269,18 @@ final class WireframeMode {
     }
 
     private static func note(
-        of drawn: DrawingPanel.Drawing, chosen: ElementPicker.WindowInfo?, place: (window: ElementPicker.WindowInfo?, area: CGRect), captures: Captures?, ids: [String]
+        of drawn: DrawingPanel.Drawing,
+        chosen: ElementPicker.WindowInfo?,
+        place: (window: ElementPicker.WindowInfo?, area: CGRect),
+        captures: Captures?,
+        captureTask: Task<Captures, Never>?,
+        ids: [String]
     ) -> NewNote {
         let bounds = drawn.bounds
         let target = Target.drawing(shapes: report(of: drawn.shapes, origin: place.area.origin, isOnWindow: chosen != nil))
         return NewNote(
             target: target, frame: bounds, marker: CGPoint(x: bounds.maxX, y: bounds.minY), chip: chip, window: place.window,
-            captures: captures, drawingIDs: ids
+            captures: captures, captureTask: captureTask, drawingIDs: ids
         )
     }
 
