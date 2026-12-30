@@ -240,22 +240,28 @@ final class HUDPanel {
     }
 
     /// Whether the event is part of a press that closed the list outside the HUD, which Tilde
-    /// then ignores.
+    /// then ignores. Right-clicks still close the list but are never swallowed so right-click
+    /// pass-through can reach apps beneath.
     private func swallowsListPress(_ type: NSEvent.EventType, windowNumber: Int) -> Bool {
         switch type {
-        case .leftMouseDown, .rightMouseDown:
+        case .leftMouseDown:
             // Other windows of Tilde, such as the preview, take the press as usual.
             guard closeListOutside(at: NSEvent.mouseLocation), NSApp.window(withWindowNumber: windowNumber) is AnnotationSurface else {
                 return false
             }
             isSwallowingPress = true
             return true
-        case .leftMouseUp, .rightMouseUp:
+        case .rightMouseDown:
+            _ = closeListOutside(at: NSEvent.mouseLocation)
+            return false
+        case .leftMouseUp:
             guard isSwallowingPress else {
                 return false
             }
             isSwallowingPress = false
             return true
+        case .rightMouseUp:
+            return false
         default:
             return isSwallowingPress
         }

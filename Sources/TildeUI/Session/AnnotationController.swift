@@ -211,6 +211,8 @@ final class AnnotationController: ObservableObject {
             self.overlays.makeKey()
         }
         selection.isOverPanel = { [weak self] point in self?.isOverPanel(point) ?? false }
+        selection.takesRightClick = { [weak self] point in self?.takesRightClick(at: point) ?? false }
+        selection.modeLabel = { [weak self] in self?.mode.logLabel ?? "area" }
         selection.hintDisplayID = { [weak self] in self?.hud.display }
         return selection
     }()
@@ -271,6 +273,8 @@ final class AnnotationController: ObservableObject {
     /// size across launches.
     let defaults: UserDefaults
     let log = Logger(subsystem: "dev.tilde.app", category: "annotate")
+    /// Optional observer invoked when a HUD/user action is refused by `SessionFlow`.
+    var onHUDActionRefused: ((SessionFlow.Event, String, String) -> Void)?
     private var subscription: AnyCancellable?
     /// The app that was in front when an agent's session opened Tilde's browser. The session
     /// ends with the browser closed and this app in front again, so the user is back in the chat.
@@ -496,6 +500,10 @@ final class AnnotationController: ObservableObject {
         canvas.onPress = { [weak self] in self?.canvasPressed(at: $0) ?? false }
         canvas.onKey = { [weak self] in self?.handleKey($0, in: .canvas) ?? false }
         canvas.isCommentOpen = { [weak self] in self?.commentBox.isOpen == true }
+        canvas.takesRightClick = { [weak self] point, isOverCanvasItem in
+            self?.takesRightClick(at: point, isOverCanvasItem: isOverCanvasItem) ?? false
+        }
+        canvas.modeLabel = { [weak self] in self?.mode.logLabel ?? "draw" }
     }
 
     // MARK: - The flow
@@ -558,8 +566,15 @@ final class AnnotationController: ObservableObject {
     private func runDispatch(_ event: SessionFlow.Event, with data: [SessionFlow.Effect: () -> Void]) {
         dispatchCount += 1
         var next = flow
+        let currentFacts = facts
         let wasDeleteConfirmation = flow.session?.question == .deleteNote
-        let effects = next.handle(event, facts)
+        let effects = next.handle(event, currentFacts)
+        if effects.isEmpty && next == flow && event.isHUDAction {
+            let modeSummary = flow.mode.logLabel
+            let reason = flow.refusalReason(for: event, facts: currentFacts) ?? "notAllowedInMode"
+            log.notice("hud action refused event=\(String(describing: event), privacy: .public) mode=\(modeSummary, privacy: .public) reason=\(reason, privacy: .public)")
+            onHUDActionRefused?(event, modeSummary, reason)
+        }
         let questionChanged = next.session?.question != flow.session?.question
         if next.choosesInPicker != flow.choosesInPicker {
             defaults.set(next.choosesInPicker, forKey: "ChoosesInPicker")

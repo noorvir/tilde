@@ -78,12 +78,18 @@ class FloatingPanel: NSPanel {
                 isShownWhenActive = false
                 super.orderFrontRegardless()
             }
-        } else if isVisible, !staysWhileInactive {
-            isShownWhenActive = true
-            super.orderOut(nil)
-            updateActivation()
+        } else {
+            sessionDidDeactivate()
+            if isVisible, !staysWhileInactive {
+                isShownWhenActive = true
+                super.orderOut(nil)
+                updateActivation()
+            }
         }
     }
+
+    /// Called when the session becomes inactive so subclasses can clear in-flight pointer state.
+    func sessionDidDeactivate() {}
 
     /// Whether the panel can go on screen now; if not, notes that it does when the session
     /// is active.

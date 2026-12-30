@@ -45,6 +45,18 @@ extension AnnotationController {
         isOverTildeChrome(point.flipped) || picker.windows.isOverTildeWindow(point)
     }
 
+    /// Single shared rule for right-clicks across every mode: true only when `point` is over a
+    /// Tilde-owned element (chrome, Tilde window, note marker, note card, or canvas item).
+    func takesRightClick(at point: CGPoint, isOverNoteCard: Bool = false, isOverCanvasItem: Bool = false) -> Bool {
+        RightClickHit(
+            isOverTildeChrome: isOverTildeChrome(point.flipped),
+            isOverTildeWindow: picker.windows.isOverTildeWindow(point),
+            isOverNoteMarker: tracker.label(at: point) != nil,
+            isOverNoteCard: isOverNoteCard,
+            isOverCanvasItem: isOverCanvasItem
+        ).takesRightClick
+    }
+
     func mouseMoved(to point: CGPoint) {
         // In Draw and Wireframe nothing behind the shapes is highlighted.
         if isDrawing {

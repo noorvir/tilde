@@ -1347,3 +1347,115 @@ extension SessionFlow.Activity {
         return false
     }
 }
+
+extension SessionFlow.Mode {
+    /// Concise mode label for diagnostic logs.
+    public var logLabel: String {
+        switch self {
+        case .idle:
+            return "idle"
+        case .sending:
+            return "sending"
+        case .sent:
+            return "sent"
+        case .open(let open):
+            let base: String
+            if open.isDrawing {
+                base = "draw"
+            } else {
+                switch open.activity {
+                case .annotating:
+                    base = "annotating"
+                case .recording(let clip):
+                    let clipLabel: String
+                    switch clip {
+                    case .ready: clipLabel = "ready"
+                    case .starting: clipLabel = "starting"
+                    case .recording: clipLabel = "recording"
+                    case .paused: clipLabel = "paused"
+                    case .finishing: clipLabel = "finishing"
+                    }
+                    base = "recording(\(clipLabel))"
+                case .picking(let kind):
+                    base = "picking(\(kind.rawValue))"
+                }
+            }
+            var qualifiers: [String] = []
+            if open.isInactive {
+                qualifiers.append("inactive")
+            }
+            if !open.pauses.isEmpty, open.activity == .annotating {
+                let list = open.pauses.sorted().map(\.rawValue).joined(separator: ",")
+                qualifiers.append("paused:\(list)")
+            }
+            if let panel = open.panel {
+                qualifiers.append("panel:\(panel.rawValue)")
+            }
+            if let question = open.question {
+                qualifiers.append("question:\(question.rawValue)")
+            }
+            return qualifiers.isEmpty ? base : "\(base)[\(qualifiers.joined(separator: " "))]"
+        }
+    }
+}
+
+extension SessionFlow.Event {
+    /// Whether this event is a direct user/HUD action whose refusal should be logged.
+    public var isHUDAction: Bool {
+        switch self {
+        case .escape, .togglePause, .resume, .startShortcut, .requestClearAll, .requestCancel,
+             .confirm, .dismissConfirmation, .requestDeleteNote, .toggleAnnotating, .restore,
+             .openBrowser, .deleteNote, .editNote, .activate, .openComment, .clickAway,
+             .submitComment, .openPreview, .closePreview, .toggleList, .startDrawing,
+             .finishDrawing, .undoDrawing, .redoDrawing, .toggleRecordingMode, .record, .stop,
+             .pickSource, .openSourceDropdown, .openPicker, .selectArea, .choose, .chooseAndRecord,
+             .send:
+            return true
+        case .begin, .ended, .holdBegan, .holdEnded, .otherAppInFront, .scopeAppInFront,
+             .keyboardLeft, .shapeFinished, .clipStarted, .clipStartFailed, .clipFinished,
+             .clipFailed, .captureStopped, .windowClosed, .sendFinished, .sendFailed,
+             .sentShown, .pushFailed:
+            return false
+        }
+    }
+}
+
+extension SessionFlow {
+    /// Concise reason why `event` was refused in the current mode and facts, or nil if accepted.
+    public func refusalReason(for event: Event, facts: Facts) -> String? {
+        if accepts(event, facts) {
+            return nil
+        }
+        switch mode {
+        case .idle:
+            return "sessionIdle"
+        case .sending:
+            return "sending"
+        case .sent:
+            return "sentConfirmation"
+        case .open(let open):
+            if let question = open.question {
+                return "questionOpen(\(question.rawValue))"
+            }
+            if case .picking(let kind) = open.activity {
+                return "picking(\(kind.rawValue))"
+            }
+            if open.panel == .comment {
+                return "commentOpen"
+            }
+            if !open.canPick, event == .restore || event == .openBrowser || event == .pickSource || event == .openPicker || event == .selectArea {
+                return "clipInProgress"
+            }
+            if facts.notes == 0, event == .requestClearAll || event == .deleteNote || event == .requestDeleteNote || event == .editNote {
+                return "noNotes"
+            }
+            if event == .send, !canSend(facts) {
+                return "cannotSend"
+            }
+            if open.isInactive {
+                return "sessionInactive"
+            }
+            return "notAllowedInMode"
+        }
+    }
+}

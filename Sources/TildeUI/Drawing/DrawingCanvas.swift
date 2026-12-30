@@ -360,6 +360,32 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         return nil
     }
 
+    /// Synchronous answer for right-clicks: true over Tilde chrome/windows/note markers or open
+    /// canvas typing/context menu, false when the canvas has no items, nil when JS must hit-test.
+    private func takesRightClickSync(at point: CGPoint) -> Bool? {
+        let isTyping = (panel as? CanvasPanel)?.isTyping == true
+        if owner?.takesRightClick(point, isTyping) == true {
+            return true
+        }
+        if !hasGroup && !hasWireframes {
+            return false
+        }
+        return nil
+    }
+
+    private func takesRightClickAsync(at point: CGPoint) async -> Bool {
+        if let sync = takesRightClickSync(at: point) {
+            return sync
+        }
+        guard let webView else {
+            return false
+        }
+        let origin = frame.flipped.origin
+        let call = "window.tildeDraw && window.tildeDraw.hasCanvasItem ? window.tildeDraw.hasCanvasItem(\(point.x - origin.x), \(point.y - origin.y)) : false"
+        let hasItem = (try? await webView.evaluateJavaScript(call) as? Bool) ?? false
+        return owner?.takesRightClick(point, hasItem) ?? hasItem
+    }
+
     /// Whether a press at a Quartz point is for the canvas: never over one of Tilde's lower
     /// windows; else with a tool every press, and with none a press on a note's label or on what
     /// the page takes a press on.
@@ -474,6 +500,9 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
         passThrough.window = panel
         panel.onPress = { [weak self] in self?.owner?.onPress($0) ?? false }
         panel.onKey = { [weak self] in self?.owner?.onKey($0) ?? false }
+        panel.takesRightClickSync = { [weak self] point in self?.takesRightClickSync(at: point) }
+        panel.takesRightClickAsync = { [weak self] point in await self?.takesRightClickAsync(at: point) ?? false }
+        panel.modeLabel = { [weak self] in self?.owner?.modeLabel() ?? "draw" }
 
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -503,28 +532,80 @@ final class DrawingCanvas: NSObject, WKScriptMessageHandler {
 /// Excalidraw ignores a press on a page without focus, so a press first gives the canvas the
 /// keyboard, and reaches the page once the page has focus. The comment box gets the keyboard
 /// back when the press ends.
-private final class CanvasPanel: FloatingPanel, AnnotationSurface {
+class CanvasPanel: FloatingPanel, AnnotationSurface {
     private enum PointerState {
         case idle
         case takenByOverlay
         case holdingForKey(events: [NSEvent], observer: NSObjectProtocol?, timeout: Countdown)
     }
 
+    private struct PendingRightClick {
+        let task: Task<Void, Never>
+        var events: [NSEvent]
+    }
+
     var onPress: (CGPoint) -> Bool = { _ in false }
     /// Tilde's keys come before the page's, unless a text field on the page has the keyboard.
     var onKey: (NSEvent) -> Bool = { _ in false }
+    /// Synchronous right-click hit check; returning `nil` falls back to `takesRightClickAsync`.
+    var takesRightClickSync: (CGPoint) -> Bool? = { _ in false }
+    var takesRightClickAsync: (CGPoint) async -> Bool = { _ in false }
+    var modeLabel: () -> String = { "draw" }
+    /// Optional delivery seam for unit tests; defaults to `super.sendEvent`.
+    var onDeliverEvent: ((NSEvent) -> Void)?
+    var holdTimeoutDuration: TimeInterval = 0.06
     var isTyping = false
     nonisolated(unsafe) private var pointerState = PointerState.idle
+    private var isTakingRightClick = false
+    nonisolated(unsafe) private var pendingRightClick: PendingRightClick?
+
+    var isHoldingForKey: Bool {
+        if case .holdingForKey = pointerState {
+            return true
+        }
+        return false
+    }
+
+    var isTakenByOverlay: Bool {
+        if case .takenByOverlay = pointerState {
+            return true
+        }
+        return false
+    }
 
     deinit {
         if case .holdingForKey(_, let observer, _) = pointerState, let observer {
             NotificationCenter.default.removeObserver(observer)
         }
+        pendingRightClick?.task.cancel()
     }
 
     override func orderOut(_ sender: Any?) {
         resetPointerState()
         super.orderOut(sender)
+    }
+
+    override func close() {
+        resetPointerState()
+        super.close()
+    }
+
+    override func sessionDidDeactivate() {
+        resetPointerState()
+    }
+
+    override func resignKey() {
+        super.resignKey()
+        cancelPendingRightClick()
+        isTakingRightClick = false
+        switch pointerState {
+        case .idle:
+            break
+        case .takenByOverlay:
+            pointerState = .idle
+        case .holdingForKey:
+            sendHeldEvents()
+        }
     }
 
     /// ⌘ keys come here before the main menu, whose Undo would go to the page.
@@ -539,27 +620,81 @@ private final class CanvasPanel: FloatingPanel, AnnotationSurface {
         if event.type == .keyDown, !isTyping, onKey(event) {
             return
         }
+        switch event.type {
+        case .rightMouseDown:
+            handleRightMouseDown(event)
+            return
+        case .rightMouseDragged:
+            if pendingRightClick != nil {
+                pendingRightClick?.events.append(event)
+            } else if isTakingRightClick {
+                deliver(event)
+            }
+            return
+        case .rightMouseUp:
+            if pendingRightClick != nil {
+                pendingRightClick?.events.append(event)
+            } else if isTakingRightClick {
+                isTakingRightClick = false
+                deliver(event)
+            }
+            return
+        default:
+            break
+        }
+
         switch pointerState {
         case .takenByOverlay:
-            if event.type == .leftMouseUp || event.type == .leftMouseDown {
+            switch event.type {
+            case .leftMouseUp:
                 pointerState = .idle
-            }
-            if event.type != .leftMouseDown {
+                return
+            case .leftMouseDragged:
+                return
+            case .leftMouseDown:
+                pointerState = .idle
+            default:
+                if event.type == .otherMouseDown {
+                    InputLog.clickTaken(window: "canvas", event: event, mode: modeLabel())
+                }
+                deliver(event)
                 return
             }
         case .holdingForKey(var events, let observer, let timeout):
-            events.append(event)
-            pointerState = .holdingForKey(events: events, observer: observer, timeout: timeout)
-            return
+            switch event.type {
+            case .leftMouseDragged, .leftMouseUp:
+                events.append(event)
+                pointerState = .holdingForKey(events: events, observer: observer, timeout: timeout)
+                return
+            case .leftMouseDown:
+                // Flush the prior held click before starting a new one so no click is dropped.
+                sendHeldEvents()
+            default:
+                if event.type == .otherMouseDown {
+                    InputLog.clickTaken(window: "canvas", event: event, mode: modeLabel())
+                }
+                deliver(event)
+                return
+            }
         case .idle:
             break
         }
-        if event.type == .leftMouseDown, onPress(NSEvent.mouseLocation.flipped) {
+
+        guard event.type == .leftMouseDown else {
+            if event.type == .otherMouseDown {
+                InputLog.clickTaken(window: "canvas", event: event, mode: modeLabel())
+            }
+            deliver(event)
+            return
+        }
+
+        InputLog.clickTaken(window: "canvas", event: event, mode: modeLabel())
+        if onPress(eventPoint(event)) {
             pointerState = .takenByOverlay
             return
         }
-        guard event.type == .leftMouseDown, !isKeyWindow else {
-            super.sendEvent(event)
+        guard !isKeyWindow, canBecomeKey else {
+            deliver(event)
             return
         }
         makeKey()
@@ -576,13 +711,73 @@ private final class CanvasPanel: FloatingPanel, AnnotationSurface {
                 self?.sendHeldEvents()
             }
         }
-        timeout.start(0.06) { [weak self] in
+        timeout.start(holdTimeoutDuration) { [weak self] in
             self?.sendHeldEvents()
         }
         pointerState = .holdingForKey(events: [event], observer: observer, timeout: timeout)
     }
 
+    private func handleRightMouseDown(_ event: NSEvent) {
+        if PointerPassThrough.isRepostedRightClick(event) {
+            return
+        }
+        cancelPendingRightClick()
+        let point = eventPoint(event)
+        if let sync = takesRightClickSync(point) {
+            if sync {
+                isTakingRightClick = true
+                InputLog.clickTaken(window: "canvas", event: event, mode: modeLabel())
+                deliver(event)
+            } else {
+                isTakingRightClick = false
+                PointerPassThrough.passThroughRightClick(event, at: point)
+            }
+            return
+        }
+        let task = Task { [weak self] in
+            let takes = await self?.takesRightClickAsync(point) ?? false
+            guard let self, !Task.isCancelled else {
+                return
+            }
+            let events = self.pendingRightClick?.events ?? [event]
+            self.pendingRightClick = nil
+            if takes, self.isVisible {
+                InputLog.clickTaken(window: "canvas", event: event, mode: self.modeLabel())
+                self.isTakingRightClick = !events.contains { $0.type == .rightMouseUp }
+                for buffered in events {
+                    self.deliver(buffered)
+                }
+            } else if !takes {
+                self.isTakingRightClick = false
+                PointerPassThrough.passThroughRightClick(event, at: point)
+            }
+        }
+        pendingRightClick = PendingRightClick(task: task, events: [event])
+    }
+
+    private func eventPoint(_ event: NSEvent) -> CGPoint {
+        if event.window === self {
+            return convertPoint(toScreen: event.locationInWindow).flipped
+        }
+        return NSEvent.mouseLocation.flipped
+    }
+
+    private func deliver(_ event: NSEvent) {
+        if let onDeliverEvent {
+            onDeliverEvent(event)
+        } else {
+            super.sendEvent(event)
+        }
+    }
+
+    private func cancelPendingRightClick() {
+        pendingRightClick?.task.cancel()
+        pendingRightClick = nil
+    }
+
     private func resetPointerState() {
+        cancelPendingRightClick()
+        isTakingRightClick = false
         if case .holdingForKey(_, let observer, let timeout) = pointerState {
             if let observer {
                 NotificationCenter.default.removeObserver(observer)
@@ -605,7 +800,7 @@ private final class CanvasPanel: FloatingPanel, AnnotationSurface {
             return
         }
         for event in events {
-            super.sendEvent(event)
+            deliver(event)
         }
     }
 }

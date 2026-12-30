@@ -55,6 +55,8 @@ final class AreaSelectionController {
     /// Called when leaving interactive mode (e.g. starting recording) so another Tilde window takes key focus.
     var onRelinquishKey: () -> Void = {}
     var isOverPanel: (CGPoint) -> Bool = { _ in false }
+    var takesRightClick: (CGPoint) -> Bool = { _ in false }
+    var modeLabel: () -> String = { "area" }
     /// Preferred display for the empty-state hint (typically the HUD's or pointer's display).
     var hintDisplayID: () -> CGDirectDisplayID? = { nil }
 
@@ -236,6 +238,14 @@ final class AreaSelectionController {
         onCancel()
     }
 
+    func cancelDrag() {
+        guard state.drag != nil else {
+            return
+        }
+        state.drag = nil
+        refreshPanels()
+    }
+
     func showsHint(on displayID: CGDirectDisplayID) -> Bool {
         guard presentation.isInteractive, state.displayed == nil else {
             return false
@@ -271,10 +281,13 @@ final class AreaSelectionController {
 private final class AreaSelectionPanel: FloatingPanel, AnnotationSurface {
     let display: DisplayBounds
     let selectionView: AreaSelectionView
+    private weak var areaController: AreaSelectionController?
     private let passThrough = PointerPassThrough()
+    private var isTakingRightClick = false
 
     init(frame: CGRect, display: DisplayBounds, controller: AreaSelectionController) {
         self.display = display
+        self.areaController = controller
         selectionView = AreaSelectionView(display: display, controller: controller)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         configureBorderlessChrome(level: OverlayWindow.overlayLevel, collectionBehavior: NSPanel.chromeCollectionBehavior)
@@ -308,13 +321,58 @@ private final class AreaSelectionPanel: FloatingPanel, AnnotationSurface {
         passThrough.update()
     }
 
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .rightMouseDown:
+            if PointerPassThrough.isRepostedRightClick(event) {
+                return
+            }
+            let point = convertPoint(toScreen: event.locationInWindow).flipped
+            if areaController?.takesRightClick(point) == true {
+                isTakingRightClick = true
+                InputLog.clickTaken(window: "area", event: event, mode: areaController?.modeLabel() ?? "area")
+                super.sendEvent(event)
+            } else {
+                isTakingRightClick = false
+                PointerPassThrough.passThroughRightClick(event, at: point)
+            }
+            return
+        case .rightMouseDragged:
+            if isTakingRightClick {
+                super.sendEvent(event)
+            }
+            return
+        case .rightMouseUp:
+            if isTakingRightClick {
+                isTakingRightClick = false
+                super.sendEvent(event)
+            }
+            return
+        case .leftMouseDown, .otherMouseDown:
+            InputLog.clickTaken(window: "area", event: event, mode: areaController?.modeLabel() ?? "area")
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
     override func orderOut(_ sender: Any?) {
+        isTakingRightClick = false
         passThrough.isActive = false
+        areaController?.cancelDrag()
         super.orderOut(sender)
     }
 
-    override func close() {
+    override func sessionDidDeactivate() {
+        isTakingRightClick = false
         passThrough.isActive = false
+        areaController?.cancelDrag()
+    }
+
+    override func close() {
+        isTakingRightClick = false
+        passThrough.isActive = false
+        areaController?.cancelDrag()
         super.close()
     }
 

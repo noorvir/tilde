@@ -125,6 +125,7 @@ extension AnnotationController {
         clips.discard()
         keyMonitors.stopHold()
         PlainClickTap.stop()
+        PointerPassThrough.endRightClickPassThrough()
         dispatch(.holdEnded)
         picker.windows.stop()
         MainThreadWatch.stop()

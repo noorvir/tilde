@@ -78,12 +78,19 @@ function setSnapTargetsHere(targets) {
   snapAgain();
 }
 
+// Whether a canvas-owned item (shape stroke/handle/chip, wireframe component/handle, open
+// context menu, or active text editor) is at this point, in points from the top left of the canvas.
+function hasCanvasItem(x, y) {
+  if (isContextMenuOpen() || api?.getAppState().editingTextElement) return true;
+  return wireframeTakesPointer(x, y) || isNoToolDragging() || isDrawChipAt(x, y) || isDrawHit(x, y, null, false);
+}
+
 // Whether a press at this point, in points from the top left of the canvas, is for the page.
 // With a tool, every press is; with none, only presses on wireframe components, their handles,
 // or Draw shapes' strokes/handles/chip (letting hollow interiors pass through to apps behind).
 function takesPointer(x, y) {
-  if (!isSelectMode || isContextMenuOpen() || api?.getAppState().editingTextElement) return true;
-  return wireframeTakesPointer(x, y) || isNoToolDragging() || isDrawChipAt(x, y) || isDrawHit(x, y, null, false);
+  if (!isSelectMode) return true;
+  return hasCanvasItem(x, y);
 }
 
 // The pointer went through the canvas to a window behind, such as one of Tilde's own.
@@ -125,7 +132,7 @@ async function showPreview({ shapes, state, background, size: [width, height] })
 
 window.tildeDraw = {
   setTool, editShapes, endEditing, endGroup, setOverLabel, setColor, setNoTool, deselect,
-  shapesOf, clear, newShapes, takeNewShapes, remove, takesPointer, pointerWentThrough, pointerCameBack,
+  shapesOf, clear, newShapes, takeNewShapes, remove, takesPointer, hasCanvasItem, pointerWentThrough, pointerCameBack,
   setWireframeIcons, resetWireframe: resetWireframeSession, setComponentComment, undoCanvas, redoCanvas, restoreWireframe,
   setWireframeWindow, setSnapTargets: setSnapTargetsHere, showPreview,
 };

@@ -61,6 +61,10 @@ final class DrawingPanel {
     /// Whether the session's comment box is open, so clicks on the canvas dismiss it even when
     /// the tool is down.
     var isCommentOpen: () -> Bool = { false }
+    /// Single shared right-click rule: true only over Tilde-owned elements.
+    var takesRightClick: (_ point: CGPoint, _ isOverCanvasItem: Bool) -> Bool = { _, _ in false }
+    /// Current session mode label for click diagnostics.
+    var modeLabel: () -> String = { "draw" }
     /// Tilde's windows that the blurred screen under the wireframe's components shows.
     var underKeeps: () -> Set<CGWindowID> = { [] }
     /// Wireframe kind-menu icons JSON passed to each canvas once it loads.

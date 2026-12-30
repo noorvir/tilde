@@ -10,6 +10,8 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
 
     /// On one window, ordered just above it, instead of on a whole screen.
     let isWindowSized: Bool
+    private weak var controller: AnnotationController?
+    private var isTakingRightClick = false
 
     override var staysWhileInactive: Bool { true }
 
@@ -35,6 +37,7 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
     /// `frame` in AppKit screen coordinates.
     init(frame: CGRect, level: NSWindow.Level, isWindowSized: Bool, controller: AnnotationController) {
         self.isWindowSized = isWindowSized
+        self.controller = controller
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         // A window's overlay stays on that window's Space; screen overlays show on every Space.
         configureBorderlessChrome(
@@ -60,7 +63,55 @@ final class OverlayWindow: FloatingPanel, AnnotationSurface {
         passThrough.isActive = true
     }
 
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .rightMouseDown:
+            if PointerPassThrough.isRepostedRightClick(event) {
+                return
+            }
+            let point = convertPoint(toScreen: event.locationInWindow).flipped
+            let overNoteCard = (contentView as? OverlayView)?.isOverNoteCard(at: point) == true
+            if controller?.takesRightClick(at: point, isOverNoteCard: overNoteCard) == true {
+                isTakingRightClick = true
+                InputLog.clickTaken(window: "overlay", event: event, mode: controller?.mode.logLabel ?? "unknown")
+                super.sendEvent(event)
+            } else {
+                isTakingRightClick = false
+                PointerPassThrough.passThroughRightClick(event, at: point)
+            }
+            return
+        case .rightMouseDragged:
+            if isTakingRightClick {
+                super.sendEvent(event)
+            }
+            return
+        case .rightMouseUp:
+            if isTakingRightClick {
+                isTakingRightClick = false
+                super.sendEvent(event)
+            }
+            return
+        case .leftMouseDown, .otherMouseDown:
+            InputLog.clickTaken(window: "overlay", event: event, mode: controller?.mode.logLabel ?? "unknown")
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    override func orderOut(_ sender: Any?) {
+        isTakingRightClick = false
+        (contentView as? OverlayView)?.resetInteraction()
+        super.orderOut(sender)
+    }
+
+    override func sessionDidDeactivate() {
+        isTakingRightClick = false
+        (contentView as? OverlayView)?.resetInteraction()
+    }
+
     override func close() {
+        isTakingRightClick = false
         passThrough.isActive = false
         (contentView as? OverlayView)?.resetInteraction()
         super.close()
@@ -244,6 +295,11 @@ final class OverlayView: NSView {
         } else {
             dragState = .idle
         }
+    }
+
+    func isOverNoteCard(at point: CGPoint) -> Bool {
+        let viewPoint = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+        return noteCards.contains { $0.rect.contains(viewPoint) }
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
