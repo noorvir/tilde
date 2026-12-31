@@ -207,7 +207,7 @@ struct PerformanceTests {
             NSGraphicsContext.restoreGraphicsState()
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim1_overlay_draw_250=%.2f ms", elapsed))
-            #expect(elapsed < 10_000)
+            #expect(elapsed < 1_500, "OverlayView.draw 250 frames took \(elapsed) ms")
         }
 
         // 1b. Hover & Picking: NoteTracker.label(at:) at pointer rate
@@ -226,7 +226,7 @@ struct PerformanceTests {
             }
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim1_label_hittest_10k=%.2f ms (hits=%d)", elapsed, hits))
-            #expect(elapsed < 5_000)
+            #expect(elapsed < 200, "NoteTracker.label 10k calls took \(elapsed) ms (pre-opt baseline: 767 ms)")
         }
 
         // 1c. Hover & Picking: WindowStack.read
@@ -239,7 +239,7 @@ struct PerformanceTests {
             }
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim1_windowstack_read_40=%.2f ms (count=%d)", elapsed, count))
-            #expect(elapsed < 5_000)
+            #expect(elapsed < 500, "WindowStack.read 40 calls took \(elapsed) ms")
         }
 
         // 2a. Drawing & Wireframe: shape JSON decode + encode + bounds + count
@@ -287,6 +287,7 @@ struct PerformanceTests {
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim2_drawing_shapes_100=%.2f ms (bounds=%.0f count=%d)", elapsed, totalBounds, totalCount))
             #expect(totalCount > 0)
+            #expect(elapsed < 1_000, "DrawingShapes JSON round-trip 100x took \(elapsed) ms (pre-opt baseline: 1295 ms)")
         }
 
         // 2b. Drawing & Wireframe: UnderBlur picture + blur
@@ -303,6 +304,7 @@ struct PerformanceTests {
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim2_underblur_10=%.2f ms (ok=%d)", elapsed, blurredCount))
             #expect(blurredCount == 10)
+            #expect(elapsed < 200, "UnderBlurView 10x took \(elapsed) ms")
         }
 
         // 3a. Capture & Fingerprinting: downscale fingerprint + similarity + isPlain
@@ -328,6 +330,7 @@ struct PerformanceTests {
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim3_fingerprint_120_sim_800=%.2f ms (sim=%.2f plain=%d)", elapsed, simSum, plainCount))
             #expect(plainCount == 0)
+            #expect(elapsed < 1_000, "NoteFingerprint 120 + 800 sim took \(elapsed) ms")
         }
 
         // 3b. Capture & Fingerprinting: NoteCaptures.cropAndEncode
@@ -349,6 +352,8 @@ struct PerformanceTests {
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim3_crop_and_encode_8=%.2f ms (bytes=%d)", elapsed, bytes))
             #expect(bytes > 0)
+            #expect(bytes < 5_000_000, "NoteCaptures 8x PNG bytes grew to \(bytes) (pre-opt baseline: 6.78 MB)")
+            #expect(elapsed < 600, "NoteCaptures.cropAndEncode 8x took \(elapsed) ms")
         }
 
         // 3c. Capture & Thumbnails: DecodedImage thumbnail decode + pixel footprint
@@ -366,6 +371,8 @@ struct PerformanceTests {
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim3_thumbnail_decode_20=%.2f ms (pixels=%d)", elapsed, totalPixels))
             #expect(totalPixels > 0)
+            #expect(totalPixels <= 500_000, "Decoded thumbnail pixels grew to \(totalPixels) (pre-opt baseline: 21.6M)")
+            #expect(elapsed < 100, "DecodedImage 20x thumbnail decode took \(elapsed) ms")
         }
 
         // 4. Session lifecycle & panels: HUDPanel init + OverlayView invalidations on HUD toggles
@@ -394,6 +401,8 @@ struct PerformanceTests {
             }
             print(String(format: "BENCH dim4_hud_panel_init=%.2f ms", panelMs))
             print(String(format: "BENCH dim4_hud_overlay_invalidations=%d/50", invalidations))
+            #expect(panelMs < 400, "HUDPanel.init took \(panelMs) ms")
+            #expect(invalidations == 0, "HUD list toggles invalidated OverlayView \(invalidations)/50 times")
         }
 
         // 6. Idle CPU: NoteTracker.refreshCovers() with unchanged window stack
@@ -412,7 +421,7 @@ struct PerformanceTests {
             }
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim6_idle_covers_2000=%.2f ms", elapsed))
-            #expect(elapsed < 5_000)
+            #expect(elapsed < 15, "NoteTracker.refreshCovers 2k idle ticks took \(elapsed) ms (pre-opt baseline: 23.3 ms)")
         }
 
         // 5. Persistence: SessionArchive save + flush + readAll
@@ -439,7 +448,7 @@ struct PerformanceTests {
             }
             let elapsed = Self.ms(started.duration(to: .now))
             print(String(format: "BENCH dim5_archive_save_read_40=%.2f ms", elapsed))
-            #expect(elapsed < 10_000)
+            #expect(elapsed < 400, "SessionArchive save/flush/read 40x took \(elapsed) ms")
         }
     }
 

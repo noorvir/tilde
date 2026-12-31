@@ -25,6 +25,7 @@ struct CorePerformanceTests {
         let httpMs = Self.ms(httpStart.duration(to: .now))
         print(String(format: "BENCH dim5_http_parse_3000=%.2f ms (ok=%d)", httpMs, parsedHTTP))
         #expect(parsedHTTP == 3000)
+        #expect(httpMs < 300, "HTTPServer.parse 3k calls took \(httpMs) ms")
 
         // 5b. JSONRPCRequest.parse
         let rpcPayload = Data("""
@@ -41,6 +42,7 @@ struct CorePerformanceTests {
         let rpcMs = Self.ms(rpcStart.duration(to: .now))
         print(String(format: "BENCH dim5_jsonrpc_parse_3000=%.2f ms (ok=%d)", rpcMs, parsedRPC))
         #expect(parsedRPC == 3000)
+        #expect(rpcMs < 250, "JSONRPCRequest.parse 3k calls took \(rpcMs) ms (pre-opt baseline: 369 ms)")
 
         // 5c. SessionStore.isSessionID
         let idStart = ContinuousClock.now
@@ -52,5 +54,6 @@ struct CorePerformanceTests {
         let idMs = Self.ms(idStart.duration(to: .now))
         print(String(format: "BENCH dim5_session_id_100k=%.2f ms (valid=%d)", idMs, validIDs))
         #expect(validIDs == 50_000)
+        #expect(idMs < 150, "SessionStore.isSessionID 100k calls took \(idMs) ms (pre-opt baseline: 2331 ms)")
     }
 }
